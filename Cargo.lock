@@ -3458,7 +3458,7 @@ dependencies = [
 
 [[package]]
 name = "localwriter"
-version = "0.12.2"
+version = "0.12.3"
 dependencies = [
  "arboard",
  "chrono",
@@ -3495,7 +3495,7 @@ dependencies = [
 
 [[package]]
 name = "localwriter-ai"
-version = "0.12.2"
+version = "0.12.3"
 dependencies = [
  "local-ai",
  "log",
@@ -3505,7 +3505,7 @@ dependencies = [
 
 [[package]]
 name = "localwriter-cli"
-version = "0.12.2"
+version = "0.12.3"
 dependencies = [
  "craft-mcp",
  "localwriter-doc",
@@ -3519,11 +3519,11 @@ dependencies = [
 
 [[package]]
 name = "localwriter-control-key"
-version = "0.12.2"
+version = "0.12.3"
 
 [[package]]
 name = "localwriter-doc"
-version = "0.12.2"
+version = "0.12.3"
 dependencies = [
  "base64 0.23.1",
  "localwriter-geom",
@@ -3538,7 +3538,7 @@ dependencies = [
 
 [[package]]
 name = "localwriter-docbin"
-version = "0.12.2"
+version = "0.12.3"
 dependencies = [
  "cfb",
  "chrono",
@@ -3555,7 +3555,7 @@ dependencies = [
 
 [[package]]
 name = "localwriter-docx"
-version = "0.12.2"
+version = "0.12.3"
 dependencies = [
  "aes 0.9.3",
  "base64 0.23.1",
@@ -3579,7 +3579,7 @@ dependencies = [
 
 [[package]]
 name = "localwriter-engine"
-version = "0.12.2"
+version = "0.12.3"
 dependencies = [
  "cfb",
  "chrono",
@@ -3609,7 +3609,7 @@ dependencies = [
 
 [[package]]
 name = "localwriter-fonts"
-version = "0.12.2"
+version = "0.12.3"
 dependencies = [
  "brotli-decompressor",
  "harfrust 0.13.3",
@@ -3623,7 +3623,7 @@ dependencies = [
 
 [[package]]
 name = "localwriter-formats"
-version = "0.12.2"
+version = "0.12.3"
 dependencies = [
  "cfb",
  "chardetng",
@@ -3640,7 +3640,7 @@ dependencies = [
 
 [[package]]
 name = "localwriter-geom"
-version = "0.12.2"
+version = "0.12.3"
 dependencies = [
  "image",
  "serde",
@@ -3648,7 +3648,7 @@ dependencies = [
 
 [[package]]
 name = "localwriter-layout"
-version = "0.12.2"
+version = "0.12.3"
 dependencies = [
  "image",
  "kurbo 0.13.1",
@@ -3667,7 +3667,7 @@ dependencies = [
 
 [[package]]
 name = "localwriter-mcp"
-version = "0.12.2"
+version = "0.12.3"
 dependencies = [
  "localwriter-control-key",
  "localwriter-doc",
@@ -3679,7 +3679,7 @@ dependencies = [
 
 [[package]]
 name = "localwriter-metafile"
-version = "0.12.2"
+version = "0.12.3"
 dependencies = [
  "kurbo 0.13.1",
  "thiserror 2.0.21",
@@ -3687,7 +3687,7 @@ dependencies = [
 
 [[package]]
 name = "localwriter-pdf"
-version = "0.12.2"
+version = "0.12.3"
 dependencies = [
  "chrono",
  "craft-pdf",
@@ -3707,7 +3707,7 @@ dependencies = [
 
 [[package]]
 name = "localwriter-proof"
-version = "0.12.2"
+version = "0.12.3"
 dependencies = [
  "log",
  "miniz_oxide 0.9.1",
@@ -3717,7 +3717,7 @@ dependencies = [
 
 [[package]]
 name = "localwriter-render"
-version = "0.12.2"
+version = "0.12.3"
 dependencies = [
  "image",
  "localwriter-doc",
@@ -3731,7 +3731,7 @@ dependencies = [
 
 [[package]]
 name = "localwriter-ui-egui"
-version = "0.12.2"
+version = "0.12.3"
 dependencies = [
  "cfb",
  "chrono",
@@ -3765,7 +3765,7 @@ dependencies = [
 
 [[package]]
 name = "localwriter-zotero"
-version = "0.12.2"
+version = "0.12.3"
 dependencies = [
  "localwriter-doc",
  "localwriter-docx",
@@ -8106,7 +8106,7 @@ checksum = "9440ea3e5aeabb0ac63af70daf835274065238cdd0cec83418f417eae38bacee"
 
 [[package]]
 name = "xtask"
-version = "0.12.2"
+version = "0.12.3"
 dependencies = [
  "serde_json",
 ]
