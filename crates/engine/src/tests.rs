@@ -11087,7 +11087,8 @@ fn scale_font_sizes_reaches_char_table_and_cs_sizes_and_unset_default() {
 }
 
 /// What an assistant reply looks like when it lands in the document: Markdown becomes formatting.
-const MARKDOWN_REPLY: &str = "# Plan\n\nSome **bold** and *italic* words.\n\n- first\n- second\n\n1. one\n2. two\n\n| Name | Qty |\n|---|---|\n| Apple | 3 |\n| Pear | 5 |\n";
+const MARKDOWN_REPLY: &str =
+    "# Plan\n\nSome **bold** and *italic* words.\n\n- first\n- second\n\n1. one\n2. two\n\n| Name | Qty |\n|---|---|\n| Apple | 3 |\n| Pear | 5 |\n";
 
 #[test]
 fn paste_markdown_turns_markdown_into_real_formatting() {
@@ -11124,12 +11125,7 @@ fn paste_markdown_turns_markdown_into_real_formatting() {
     };
     assert!(italic, "*italic* is italic");
     // Lists carry numbering; the table is a real table with its cells.
-    let numbered = s
-        .doc
-        .body
-        .iter()
-        .filter(|b| matches!(b.as_ref(), localwriter_doc::Block::Para(p) if p.props.numbering.is_some()))
-        .count();
+    let numbered = s.doc.body.iter().filter(|b| matches!(b.as_ref(), localwriter_doc::Block::Para(p) if p.props.numbering.is_some())).count();
     assert_eq!(numbered, 4, "two bullets and two numbered items");
     let table = s.doc.body.iter().find_map(|b| match b.as_ref() {
         localwriter_doc::Block::Table(t) => Some(t),

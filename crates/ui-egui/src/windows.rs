@@ -36,9 +36,21 @@ use serde_json::{Value, json};
 
 use crate::{WordApp, documents, window_ui::WindowUi};
 
+/// The app's name as people read it. `LocalWriter` (no space) is an id of folders and ProgIds,
+/// never a title.
+const APP_NAME: &str = "Local Writer";
+
 /// The window title for a document called `name`.
 pub(crate) fn title(name: &str, dirty: bool) -> String {
-    format!("{name}{} - LocalWriter", if dirty { " •" } else { "" })
+    format!("{name}{} - {APP_NAME}", if dirty { " •" } else { "" })
+}
+
+/// The title a native window opens with: its document's, or the app's own name while it has none.
+fn viewport_title(titles: &HashMap<u64, String>, key: u64) -> String {
+    match titles.get(&key).filter(|t| !t.is_empty()) {
+        Some(t) => t.clone(),
+        None => APP_NAME.to_string(),
+    }
 }
 
 /// An open window.
@@ -563,7 +575,7 @@ impl WordApp {
     /// The drawn window's title: its document's name as View › Window › Switch Windows gives it.
     pub(crate) fn window_title(&self) -> String {
         if !self.has_document() {
-            return "Local Writer".to_string();
+            return APP_NAME.to_string();
         }
         let name = self.windows.menu_title(self.windows.shown).map(str::to_string).unwrap_or_else(|| self.title_stem());
         title(&name, self.session.dirty)
@@ -591,15 +603,8 @@ impl WordApp {
         let titles: HashMap<u64, String> = self.windows.open.iter().map(|w| (w.key, w.title.clone())).collect();
         let base = self.windows.builder.clone();
         self.windows.showing = true;
-        let events = viewports.show(
-            ui,
-            &mut list,
-            |_, key| match titles.get(key).filter(|t| !t.is_empty()) {
-                Some(t) => base.clone().with_title(t.clone()),
-                None => base.clone().with_title("LocalWriter"),
-            },
-            |ui, _, key| self.draw_window(ui, *key),
-        );
+        let events =
+            viewports.show(ui, &mut list, |_, key| base.clone().with_title(viewport_title(&titles, *key)), |ui, _, key| self.draw_window(ui, *key));
         self.windows.showing = false;
         self.windows.list = list;
         self.windows.viewports = Some(viewports);
@@ -775,6 +780,20 @@ mod tests {
     use serde_json::json;
 
     use crate::{Services, WordApp};
+
+    /// The visible name is "Local Writer", with the space: the window's title, with or without a
+    /// document, never says "LocalWriter" (that is the id of folders and ProgIds, not a name).
+    #[test]
+    fn window_titles_use_the_visible_name_with_its_space() {
+        assert_eq!(super::title("Report", false), "Report - Local Writer");
+        assert_eq!(super::title("Report", true), "Report • - Local Writer");
+        let mut titles = HashMap::new();
+        assert_eq!(super::viewport_title(&titles, 7), "Local Writer", "no document yet");
+        titles.insert(7, String::new());
+        assert_eq!(super::viewport_title(&titles, 7), "Local Writer", "an empty title is no title");
+        titles.insert(7, "Report - Local Writer".to_string());
+        assert_eq!(super::viewport_title(&titles, 7), "Report - Local Writer");
+    }
 
     thread_local! {
         /// What the test backend tells each viewport about itself (focus, close requests).
