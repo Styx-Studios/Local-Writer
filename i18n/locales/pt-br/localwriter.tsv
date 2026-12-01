@@ -2045,3 +2045,8 @@
 	Paste the API key first: this provider asks for one.	Cole a chave de API primeiro: este provedor exige uma.
 	Choose a provider or type its address first.	Escolha um provedor ou digite o endereço dele primeiro.
 	Choose a model first (Fetch models lists them).	Escolha um modelo primeiro (Buscar modelos mostra a lista).
+	Answer inserted into the document.	Resposta inserida no documento.
+	Checked against github.com/{repo}	Consultado em github.com/{repo}
+	Insert at cursor	Inserir no cursor
+	Replace selection	Substituir a seleção
+	There is no answer to insert.	Não há resposta para inserir.

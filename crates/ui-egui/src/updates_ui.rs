@@ -170,4 +170,21 @@ mod tests {
         assert!(repo.contains('/'));
         let _line = h.get_by_label_contains(repo);
     }
+
+    /// Visual QA for the request 031 (ignored in CI): the dialog in both themes, to `LOCALWRITER_QA_DIR`
+    /// (the temp folder when unset).
+    #[test]
+    #[ignore = "visual QA: renders the update dialog to PNGs"]
+    fn renders_the_update_dialog_for_visual_qa() {
+        let _gpu = crate::gpu_lock::gpu_lock();
+        let dir = std::env::var_os("LOCALWRITER_QA_DIR").map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir);
+        std::fs::create_dir_all(&dir).expect("the QA folder");
+        for (name, theme) in [("light", egui::Theme::Light), ("dark", egui::Theme::Dark)] {
+            let mut h = harness(app_up_to_date());
+            h.ctx.set_theme(theme);
+            answered(&mut h);
+            let image = h.render().expect("render");
+            image.save(dir.join(format!("atualizacoes-{name}.png"))).expect("save");
+        }
+    }
 }

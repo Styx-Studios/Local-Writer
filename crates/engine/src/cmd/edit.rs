@@ -412,8 +412,7 @@ fn paste_markdown(s: &mut Session, v: &Value) -> CmdResult {
     if text.trim().is_empty() {
         return Err(CmdError::Failed("there is no text to paste".into()));
     }
-    let mut frag = localwriter_formats::markdown::import(text).body_fragment();
-    super::paste::unlink_sections(&mut frag.blocks);
+    let frag = super::paste::markdown_fragment(s, text);
     super::paste::insert(s, frag)?;
     sel_result(s)
 }

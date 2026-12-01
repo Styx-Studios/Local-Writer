@@ -450,6 +450,12 @@ pub(crate) fn unlink_sections(blocks: &mut [Block]) {
     }
 }
 
+/// Markdown as a fragment of the session's document: the `.md` importer's result, with its lists
+/// and styles brought into the document so the bullets, numbers and headings show.
+pub fn markdown_fragment(s: &mut Session, text: &str) -> Fragment {
+    adopt(s, localwriter_formats::markdown::import(text))
+}
+
 /// Turn an imported document into a fragment of the session's document: bring over the media,
 /// lists and styles it refers to (renumbered so they can't collide with ours).
 fn adopt(s: &mut Session, src: Document) -> Fragment {

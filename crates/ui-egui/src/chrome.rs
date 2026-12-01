@@ -1100,4 +1100,26 @@ mod tests {
         assert!(h.state().autosaves(), "and clicking it again turns it back on");
         let _ = std::fs::remove_dir_all(dir);
     }
+
+    /// The status bar names the page count from the very first frame of an opened document: the
+    /// layout the canvas needs anyway is the same one that counts the pages, so nothing waits for a click.
+    #[test]
+    fn the_status_bar_shows_the_page_count_from_the_first_frame() {
+        use egui_kittest::kittest::Queryable;
+        let pages = "A line of text.\n".repeat(400);
+        let app = WordApp::new(localwriter_engine::Session::new(localwriter_doc::Document::from_text(&pages)), crate::Services::default());
+        let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1400.0, 800.0)).build_ui_state(
+            |ui, app: &mut WordApp| {
+                let ctx = ui.ctx().clone();
+                app.logic(&ctx);
+                app.ui(ui);
+            },
+            app,
+        );
+        h.step();
+        let total = h.state_mut().session.layout().pages.len();
+        assert!(total > 1, "the document spans several pages ({total})");
+        let label = format!("Page 1 of {total}");
+        assert!(h.query_by_label(&label).is_some(), "the first frame already says {label:?}");
+    }
 }

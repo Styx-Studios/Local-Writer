@@ -469,6 +469,7 @@ mod tests {
                 a,
             );
             h.run_steps(8);
+            assert!(h.query_by_label_contains("To the end").is_none(), "{height}: at the end of the roll the way down is not offered");
             // A question of four lines grows the composer to its tallest.
             h.get_by_role(egui::accesskit::Role::MultilineTextInput).click();
             h.run_steps(2);
@@ -500,6 +501,7 @@ mod tests {
             // The way down brings the newest line back above the composer.
             h.get_by_label_contains("To the end").click();
             h.run_steps(6);
+            assert!(h.query_by_label_contains("To the end").is_none(), "{height}: back at the end, the way down goes away");
             let composer = h.get_by_role(egui::accesskit::Role::MultilineTextInput).rect();
             let last = h.get_by_label_contains("THE-LAST-LINE").rect();
             assert!(
@@ -560,6 +562,53 @@ mod tests {
             self.panel.push_answer(
                 "The **Open Studio Handbook** in *plain* words:\n\n- **Objective:** a shared atelier.\n- `Rule`: clean as you go.\n\n### Notes\nAnyone can join.",
             );
+        }
+    }
+
+    /// Visual QA for the request 031 (ignored in CI): the panel with a long reply, and the document
+    /// after the reply with a table is inserted, in both themes. PNGs go to `LOCALWRITER_QA_DIR`
+    /// (the temp folder when unset).
+    #[test]
+    #[ignore = "visual QA: renders the long reply and the inserted table to PNGs"]
+    fn renders_the_long_reply_and_the_inserted_table_for_visual_qa() {
+        let _gpu = crate::gpu_lock::gpu_lock();
+        let dir = std::env::var_os("LOCALWRITER_QA_DIR").map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir);
+        std::fs::create_dir_all(&dir).expect("the QA folder");
+        let reply = "Here is the stock list for the document:\n\n| Item | Qty | Notes |\n|---|---|---|\n| **Apples** | 3 | *fresh* |\n| Pears | 5 | ripe |\n\n## Next steps\n\n1. Count again on Friday.\n2. Order more **pears**.\n\n- Keep the receipts\n- Ask for a discount\n";
+        let filler: String =
+            (1..=12).map(|n| format!("Point {n}: a long answer keeps going over several lines so that the panel has to scroll.\n\n")).collect();
+        for (name, theme) in [("light", egui::Theme::Light), ("dark", egui::Theme::Dark)] {
+            let shell = |ui: &mut egui::Ui, app: &mut WordApp| {
+                let ctx = ui.ctx().clone();
+                app.logic(&ctx);
+                app.ui(ui);
+            };
+            let mut a = app();
+            a.ai.open = true;
+            a.ai.seed_for_visual_qa();
+            a.ai.panel.set_context(context_source(&a.session));
+            assert!(a.ai.panel.ask("Write a long answer with a table"));
+            let _request = a.ai.panel.take_request();
+            a.ai.panel.finish(Ok(format!("{filler}{reply}")));
+            let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1400.0, 800.0)).build_ui_state(shell, a);
+            h.ctx.set_theme(theme);
+            h.run_steps(8);
+            let image = h.render().expect("render");
+            image.save(dir.join(format!("chat-resposta-longa-{name}.png"))).expect("save");
+
+            let mut b =
+                WordApp::new(localwriter_engine::Session::new(localwriter_doc::Document::from_text("Inventory\n\nTODO")), crate::Services::default());
+            b.ai.open = true;
+            b.ai.seed_for_visual_qa();
+            b.ai.panel.push_answer(reply);
+            b.run("select.text", json!({"text": "TODO"})).expect("select");
+            let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1400.0, 800.0)).build_ui_state(shell, b);
+            h.ctx.set_theme(theme);
+            h.run_steps(4);
+            h.get_by_label("Replace selection").click();
+            h.run_steps(8);
+            let image = h.render().expect("render");
+            image.save(dir.join(format!("inserir-com-tabela-{name}.png"))).expect("save");
         }
     }
 

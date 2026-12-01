@@ -11127,6 +11127,14 @@ fn paste_markdown_turns_markdown_into_real_formatting() {
     // Lists carry numbering; the table is a real table with its cells.
     let numbered = s.doc.body.iter().filter(|b| matches!(b.as_ref(), localwriter_doc::Block::Para(p) if p.props.numbering.is_some())).count();
     assert_eq!(numbered, 4, "two bullets and two numbered items");
+    // The list definitions came along: every numbered paragraph points at one the document has.
+    for b in s.doc.body.iter() {
+        if let localwriter_doc::Block::Para(p) = b.as_ref()
+            && let Some(n) = p.props.numbering.as_ref()
+        {
+            assert!(s.doc.numbering.nums.iter().any(|d| d.id == n.num), "list {} is defined in the document", n.num);
+        }
+    }
     let table = s.doc.body.iter().find_map(|b| match b.as_ref() {
         localwriter_doc::Block::Table(t) => Some(t),
         _ => None,

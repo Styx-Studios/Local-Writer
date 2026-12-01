@@ -351,6 +351,7 @@ impl ChatPanel {
                 // The way down is a scroll to the end of the content: `vertical_scroll_offset` ignores an
                 // infinite offset (it has to be a real position), so it cannot say "the end".
                 let to_end = std::mem::take(&mut self.scroll_end);
+                let away = self.away;
                 let output = area.show(ui, |ui| {
                     if self.lines.is_empty() && self.answer.is_empty() && self.error.is_none() {
                         ui.add_space(6.0);
@@ -379,7 +380,9 @@ impl ChatPanel {
                             },
                         );
                     }
-                    if to_end {
+                    // Only when the reader is away: at the end the roll is already stuck to it, and an
+                    // explicit scroll would only unstick it by the width of a gap.
+                    if to_end && away {
                         ui.scroll_to_cursor(Some(egui::Align::BOTTOM));
                     }
                 });
