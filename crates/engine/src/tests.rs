@@ -11085,3 +11085,72 @@ fn scale_font_sizes_reaches_char_table_and_cs_sizes_and_unset_default() {
     assert_eq!(grid.header_chr.size, Some(16.0));
     assert_eq!(grid.regions.get(&TablePart::Band2Horz).unwrap().chr.size, Some(10.0));
 }
+
+/// What an assistant reply looks like when it lands in the document: Markdown becomes formatting.
+const MARKDOWN_REPLY: &str = "# Plan\n\nSome **bold** and *italic* words.\n\n- first\n- second\n\n1. one\n2. two\n\n| Name | Qty |\n|---|---|\n| Apple | 3 |\n| Pear | 5 |\n";
+
+#[test]
+fn paste_markdown_turns_markdown_into_real_formatting() {
+    let mut s = s();
+    run(&mut s, "document.setText", json!({"text": ""}));
+    run(&mut s, "edit.pasteMarkdown", json!({"text": MARKDOWN_REPLY}));
+    let body = text(&s);
+    for raw in ["**", "# Plan", "|---|", "| Name"] {
+        assert!(!body.contains(raw), "no literal Markdown left: {raw:?} in {body:?}");
+    }
+    assert!(body.contains("Plan") && body.contains("Some bold and italic words."), "{body:?}");
+    // Heading: a paragraph style, not a literal `#`.
+    let heading = s.doc.body.iter().find_map(|b| match b.as_ref() {
+        localwriter_doc::Block::Para(p) if p.text == "Plan" => Some(p.props.style.clone()),
+        _ => None,
+    });
+    assert!(heading.flatten().is_some_and(|id| id.to_lowercase().contains("heading")), "the title is a Heading paragraph");
+    // Bold and italic runs.
+    let (para, offset) = s
+        .doc
+        .body
+        .iter()
+        .enumerate()
+        .find_map(|(i, b)| match b.as_ref() {
+            localwriter_doc::Block::Para(p) => p.text.find("bold").map(|off| (i, off)),
+            _ => None,
+        })
+        .expect("the sentence");
+    assert!(bold_at(&s, para, offset), "**bold** is bold");
+    assert!(!bold_at(&s, para, 0), "the rest is not");
+    let italic = {
+        let pos = Pos { story: StoryRef::Body, path: localwriter_doc::Path::top(para), off: offset + 9 };
+        s.doc.para_at(&pos).and_then(|p| p.props_of_char(offset + 9).italic).unwrap_or(false)
+    };
+    assert!(italic, "*italic* is italic");
+    // Lists carry numbering; the table is a real table with its cells.
+    let numbered = s
+        .doc
+        .body
+        .iter()
+        .filter(|b| matches!(b.as_ref(), localwriter_doc::Block::Para(p) if p.props.numbering.is_some()))
+        .count();
+    assert_eq!(numbered, 4, "two bullets and two numbered items");
+    let table = s.doc.body.iter().find_map(|b| match b.as_ref() {
+        localwriter_doc::Block::Table(t) => Some(t),
+        _ => None,
+    });
+    let table = table.expect("the pipe table became a table");
+    assert_eq!(table.rows.len(), 3, "header and two rows");
+    assert_eq!(table.rows[0].cells.len(), 2);
+}
+
+#[test]
+fn paste_markdown_replaces_the_selection_in_one_undo_step() {
+    let mut s = s();
+    run(&mut s, "document.setText", json!({"text": "before OLD after"}));
+    run(&mut s, "select.text", json!({"text": "OLD"}));
+    let depth = s.undo_depth();
+    run(&mut s, "edit.pasteMarkdown", json!({"text": "**new**"}));
+    assert_eq!(text(&s), "before new after");
+    assert_eq!(s.undo_depth(), depth + 1, "one step");
+    assert!(s.undo());
+    assert_eq!(text(&s), "before OLD after", "undo brings the selection's text back");
+    assert!(s.run("edit.pasteMarkdown", &json!({"text": "   "})).is_err(), "nothing to paste is refused");
+    assert!(s.run("edit.pasteMarkdown", &json!({})).is_err());
+}

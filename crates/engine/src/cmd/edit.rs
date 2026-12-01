@@ -77,6 +77,8 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("edit.pasteText", "Paste: Keep Text Only", "Home › Clipboard › Paste", paste_text)
             .params(r#"{"text"?: string}"#)
             .key("Mod+Shift+Alt+V"),
+        CommandSpec::new("edit.pasteMarkdown", "Paste: Markdown", "Home › Clipboard › Paste", paste_markdown)
+            .params(r#"{"text": string (Markdown: headings, bold, italic, lists and tables become real formatting; replaces the selection, one undo step)}"#),
         CommandSpec::new("edit.pasteMerge", "Paste: Merge Formatting", "Home › Clipboard › Paste", paste_merge)
             .params(r#"{"text"?: string, "html"?: string, "rtf"?: string}"#),
         CommandSpec::new("edit.clipboardPane", "Clipboard Pane", "Home › Clipboard", |s, v| {
@@ -400,6 +402,19 @@ fn paste_text(s: &mut Session, v: &Value) -> CmdResult {
         return Err(CmdError::Failed("the clipboard is empty".into()));
     }
     super::paste_text(s, &text.replace("\r\n", "\r").replace('\n', "\r"))?;
+    sel_result(s)
+}
+
+/// Paste Markdown as formatted content: the same importer that opens `.md` files, then the paste
+/// path of every other source (replaces the selection, tracked under Track Changes, one undo step).
+fn paste_markdown(s: &mut Session, v: &Value) -> CmdResult {
+    let text = p::req_str(v, "text")?;
+    if text.trim().is_empty() {
+        return Err(CmdError::Failed("there is no text to paste".into()));
+    }
+    let mut frag = localwriter_formats::markdown::import(text).body_fragment();
+    super::paste::unlink_sections(&mut frag.blocks);
+    super::paste::insert(s, frag)?;
     sel_result(s)
 }
 
