@@ -449,6 +449,7 @@ mod tests {
     #[test]
     #[ignore = "visual QA: renders the AI surfaces to PNGs for review"]
     fn renders_the_ai_surfaces_for_visual_qa() {
+        let _gpu = crate::gpu_lock::gpu_lock();
         fn save(h: &mut egui_kittest::Harness<'_, WordApp>, name: &str) {
             h.run_steps(3);
             let image = h.render().expect("render");

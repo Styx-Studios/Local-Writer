@@ -1086,6 +1086,7 @@ mod tests {
     /// page: its preview has its red outline and nothing dark inside.
     #[test]
     fn a_dragged_shape_leaves_the_text_behind_it() {
+        let _gpu = crate::gpu_lock::gpu_lock();
         use crate::table_resize::tests::{H, button, steps};
         let text = "MMMMMMMMMMMM ".repeat(12);
         let mut a = WordApp::new(localwriter_engine::Session::new(Document::from_text(&text)), Default::default());
@@ -1282,6 +1283,7 @@ mod tests {
     /// pictures whose cached preview already contains a rotation and either reflection.
     #[test]
     fn rotation_drag_turns_picture_pixels_live_and_commits_once_or_cancels() {
+        let _gpu = crate::gpu_lock::gpu_lock();
         use crate::table_resize::tests::{H, button, steps};
         for (initial, flip_h, flip_v) in [(0.0, false, false), (30.0, true, false), (90.0, false, true), (315.0, true, true)] {
             // Four original colour quadrants make both accidental extra rotation and reflected
