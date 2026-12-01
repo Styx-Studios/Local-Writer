@@ -86,8 +86,13 @@ pub(crate) fn show(app: &mut WordApp, ctx: &egui::Context) {
                 } else {
                     ui.label(tl!("Checking for updates…"));
                 }
+                ui.add_space(4.0);
+                // Where the answer came from: which repository was asked (a quiet line).
+                let source = craft_update::suite::LOCALWRITER.repo;
+                ui.label(egui::RichText::new(crate::i18n::fmt(tl!("Checked against github.com/{repo}"), &[("repo", source)])).small().weak());
                 ui.add_space(8.0);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                // A plain row: `with_layout` would take the whole free height of the screen.
+                ui.horizontal(|ui| {
                     if ui.button(tl!("Close")).clicked() {
                         close = true;
                     }
@@ -102,5 +107,67 @@ pub(crate) fn show(app: &mut WordApp, ctx: &egui::Context) {
     // Closing the window dismisses the outcome it showed.
     if !app.updates_rt.manual_window_open {
         app.updates_rt.updater.dismiss_status();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use craft_update::updater::Updater;
+    use egui_kittest::kittest::Queryable;
+
+    use super::*;
+
+    /// An app whose updater answers "nothing newer" without touching the network or the user's
+    /// version choices.
+    fn app_up_to_date() -> WordApp {
+        let mut app = WordApp::new(localwriter_engine::Session::new(localwriter_engine::sample::sample_document()), crate::Services::default());
+        let pins = std::env::temp_dir().join("localwriter-updates-ui-tests-no-such-dir").join("versions.json");
+        app.updates_rt.updater =
+            Updater::new(&craft_update::suite::LOCALWRITER, env!("CARGO_PKG_VERSION")).with_source(Arc::new(|| Ok(None))).with_pins_path(pins);
+        app
+    }
+
+    fn harness(app: WordApp) -> egui_kittest::Harness<'static, WordApp> {
+        egui_kittest::Harness::builder().with_size(egui::vec2(1100.0, 760.0)).build_ui_state(
+            |ui, app: &mut WordApp| {
+                let ctx = ui.ctx().clone();
+                tick(app, &ctx);
+                show(app, &ctx);
+            },
+            app,
+        )
+    }
+
+    /// Runs frames until the check has answered and the dialog shows the outcome.
+    fn answered(h: &mut egui_kittest::Harness<'static, WordApp>) {
+        check(h.state_mut());
+        for _ in 0..200 {
+            h.run_steps(2);
+            if h.state().updates_rt.status_message.is_some() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        h.run_steps(4);
+        assert!(h.state().updates_rt.status_message.is_some(), "the check answered");
+    }
+
+    /// Help › Check for Updates opens a small dialog that fits its message and its button, not a
+    /// window as big as the screen, and says which repository it asked.
+    #[test]
+    fn the_check_dialog_shrinks_to_its_content_and_names_the_repo() {
+        let mut h = harness(app_up_to_date());
+        answered(&mut h);
+        let title = h.get_by_label("Check for Updates").rect();
+        let message = h.get_by_label_contains("is currently the newest version").rect();
+        let close = h.get_by_label("Close").rect();
+        let size = egui::Rect::from_min_max(title.min, close.max).size();
+        assert!(size.y < 160.0 && size.x < 520.0, "the dialog spans {size:?} from its title to its button: it should hug its content");
+        assert!(close.min.y >= message.max.y, "the button sits under the message");
+        let repo = craft_update::suite::LOCALWRITER.repo;
+        assert!(repo.contains('/'));
+        let _line = h.get_by_label_contains(repo);
     }
 }
