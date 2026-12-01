@@ -168,20 +168,25 @@ impl AiState {
         self.stream = Some(ai::Stream::start(connection, messages));
     }
 
-    /// Writes the last answer into the document at the caret (typed text, so it is one edit).
-    fn insert_answer(&mut self, session: &mut Session) -> bool {
-        let Some(answer) = self.panel.last_answer().map(str::to_string) else { return false };
-        if answer.trim().is_empty() {
-            return false;
-        }
-        session.run("edit.pasteText", &serde_json::json!({ "text": answer.trim() })).is_ok()
+    /// Writes the last answer into the document: at the caret, or over the selection, and as real
+    /// formatting (the engine's Markdown paste), in one undo step. Why it failed, if it did.
+    fn insert_answer(&mut self, session: &mut Session) -> Result<(), String> {
+        let answer = self
+            .panel
+            .last_answer()
+            .map(str::trim)
+            .filter(|answer| !answer.is_empty())
+            .ok_or_else(|| tl!("There is no answer to insert.").to_string())?;
+        session.run("edit.pasteMarkdown", &serde_json::json!({ "text": answer })).map(|_| ()).map_err(|error| error.to_string())
     }
 
-    /// The panel itself, drawn inside the app's right side panel.
-    fn draw(&mut self, ui: &mut egui::Ui, session: &mut Session, context: Option<ui::ContextSource>, model: &str, ready: bool) {
+    /// The panel itself, drawn inside the app's right side panel. What it has to say to the status
+    /// bar (an answer put in the document, or why it could not be) is returned.
+    fn draw(&mut self, ui: &mut egui::Ui, session: &mut Session, context: Option<ui::ContextSource>, model: &str, ready: bool) -> Option<String> {
+        let mut notice = None;
         self.panel.set_system(SYSTEM_PROMPT);
         self.panel.set_context(context);
-        let labels = chat_labels(model, ready);
+        let labels = chat_labels(model, ready, session.sel.is_collapsed());
         if self.strip.show(ui, ui::StripLabels { stop: tl!("Stop"), dismiss: tl!("Dismiss") }) == ui::StripAction::Stop {
             self.stop();
         }
@@ -192,11 +197,15 @@ impl AiState {
             ui::ChatAction::Stop => self.stop(),
             ui::ChatAction::Clear => self.panel.clear(),
             ui::ChatAction::Insert => {
-                self.insert_answer(session);
+                notice = Some(match self.insert_answer(session) {
+                    Ok(()) => tl!("Answer inserted into the document.").to_string(),
+                    Err(error) => error,
+                });
             }
             ui::ChatAction::Settings => self.settings_open = true,
             ui::ChatAction::Close => self.close(),
         }
+        notice
     }
 
     /// The connections form: the suite's dialog, with this app's store and keychain behind it.
@@ -255,10 +264,13 @@ impl AiState {
 }
 
 /// The system prompt: the same for every turn of the conversation (model-facing text, not UI).
-const SYSTEM_PROMPT: &str = "You are a writing assistant inside a word processor. Answer in the \
-     language of the user's message, briefly, in whole sentences. When the user asks for the \
-     document's text, write it as text they can insert; never claim to have changed the document \
-     yourself.";
+const SYSTEM_PROMPT: &str = "You are a writing assistant inside a word processor: a rich-text \
+     editor, not a chat window. Answer in the language of the user's message, briefly, in whole \
+     sentences. The user can put your last answer into the document with one click, and Markdown \
+     in it becomes real formatting there (# headings, **bold**, *italic*, - bullet and 1. numbered \
+     lists, | pipe | tables). So when the user asks for text for the document, answer with just that \
+     text, in Markdown, without a code block around it and without remarks before or after it. \
+     You cannot edit the document yourself; never claim to have changed it.";
 
 /// The document as the panel's context: the head of the body, within the budget.
 fn context_source(session: &Session) -> Option<ui::ContextSource> {
@@ -270,7 +282,9 @@ fn context_source(session: &Session) -> Option<ui::ContextSource> {
 }
 
 /// The chat labels, in the app's language.
-fn chat_labels<'a>(model: &'a str, ready: bool) -> ui::ChatLabels<'a> {
+///
+/// The insert button says what it will do: replace the selection, or insert at the cursor.
+fn chat_labels<'a>(model: &'a str, ready: bool, caret_only: bool) -> ui::ChatLabels<'a> {
     ui::ChatLabels {
         title: tl!("AI assistant"),
         not_configured: if ready { "" } else { tl!("Configure a connection first.") },
@@ -280,7 +294,7 @@ fn chat_labels<'a>(model: &'a str, ready: bool) -> ui::ChatLabels<'a> {
         close: tl!("Close"),
         send: tl!("Send"),
         stop: tl!("Stop"),
-        insert: tl!("Insert"),
+        insert: if caret_only { tl!("Insert at cursor") } else { tl!("Replace selection") },
         retry: tl!("Retry"),
         dismiss: tl!("Dismiss"),
         empty: tl!("Ask about the document."),
@@ -358,10 +372,14 @@ pub fn panel(app: &mut WordApp, ui: &mut egui::Ui) {
     let WordApp { ai, session, .. } = app;
     let model = ai.model().to_string();
     let ready = ai.ready();
+    let mut notice = None;
     egui::Panel::right("ai-chat").resizable(true).default_size(360.0).max_size(560.0).show(ui, |ui| {
         ai.artifact.controls(ui);
-        ai.draw(ui, session, context, &model, ready);
+        notice = ai.draw(ui, session, context, &model, ready);
     });
+    if let Some(notice) = notice {
+        app.status(notice);
+    }
 }
 
 /// The connections dialog (a modal over the window), the artifact dialog and the requests in
@@ -384,6 +402,7 @@ pub fn show(app: &mut WordApp, ctx: &egui::Context) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use egui_kittest::kittest::Queryable;
     use serde_json::json;
 
     fn app() -> WordApp {
@@ -424,6 +443,107 @@ mod tests {
         let policy = a.ai.panel.policy();
         assert_eq!(policy.turns, ui::Turns::LastN(8));
         assert_eq!(policy.total_budget_chars, BUDGET_CHARS);
+    }
+
+    /// A reply as long as the panel is tall must not push the composer out of the window: the roll
+    /// scrolls, sticks to the newest message, and the composer and its buttons stay below it.
+    #[test]
+    fn a_long_reply_scrolls_above_the_composer() {
+        let long: String =
+            (1..=120).map(|n| format!("Paragraph {n} of a long answer that wraps over more than one line of the panel.\n\n")).collect();
+        for height in [900.0, 640.0] {
+            let mut a = app();
+            a.ai.open = true;
+            a.ai.seed_for_visual_qa();
+            // A real exchange, so the chip above the composer is there too.
+            a.ai.panel.set_context(context_source(&a.session));
+            assert!(a.ai.panel.ask("Write a long answer"));
+            let _request = a.ai.panel.take_request();
+            a.ai.panel.finish(Ok(format!("{long}THE-LAST-LINE")));
+            let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1100.0, height)).build_ui_state(
+                |ui, app: &mut WordApp| {
+                    let ctx = ui.ctx().clone();
+                    app.logic(&ctx);
+                    app.ui(ui);
+                },
+                a,
+            );
+            h.run_steps(8);
+            // A question of four lines grows the composer to its tallest.
+            h.get_by_role(egui::accesskit::Role::MultilineTextInput).click();
+            h.run_steps(2);
+            for line in ["one", "two", "three", "four"] {
+                h.get_by_role(egui::accesskit::Role::MultilineTextInput).type_text(line);
+                h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::Enter);
+                h.run_steps(2);
+            }
+            h.run_steps(4);
+            // The reader scrolls up: the way down appears under the roll and the composer stays put.
+            let roll = h.get_by_label_contains("THE-LAST-LINE").rect();
+            h.event(egui::Event::PointerMoved(egui::pos2(roll.center().x, roll.max.y - 40.0)));
+            h.event(egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, 300.0),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Wheel,
+                modifiers: egui::Modifiers::NONE,
+            });
+            h.run_steps(6);
+            h.get_by_label_contains("To the end");
+            let window = h.ctx.content_rect();
+            let composer = h.get_by_role(egui::accesskit::Role::MultilineTextInput).rect();
+            let send = h.get_by_label("Send").rect();
+            assert!(
+                composer.max.y <= window.max.y && send.max.y <= window.max.y,
+                "{height}: the composer {composer:?} and Send {send:?} stay in the window"
+            );
+            // The way down brings the newest line back above the composer.
+            h.get_by_label_contains("To the end").click();
+            h.run_steps(6);
+            let composer = h.get_by_role(egui::accesskit::Role::MultilineTextInput).rect();
+            let last = h.get_by_label_contains("THE-LAST-LINE").rect();
+            assert!(
+                last.max.y <= composer.min.y + 0.5,
+                "{height}: the newest line ({last:?}) is seen above the composer ({composer:?}), not behind it"
+            );
+        }
+    }
+
+    /// The system prompt tells the model the output goes into a rich-text editor and that Markdown
+    /// there becomes formatting.
+    #[test]
+    fn the_system_prompt_says_the_output_goes_into_a_rich_text_editor() {
+        assert!(SYSTEM_PROMPT.contains("rich-text"));
+        assert!(SYSTEM_PROMPT.contains("Markdown"));
+    }
+
+    /// The insert button puts the last answer into the document as formatting (a real table, bold
+    /// runs), over the selection when there is one, and Undo takes it back in one step.
+    #[test]
+    fn the_insert_button_puts_the_answer_in_as_formatting_in_one_undo_step() {
+        let mut a =
+            WordApp::new(localwriter_engine::Session::new(localwriter_doc::Document::from_text("Hello OLD world")), crate::Services::default());
+        a.ai.open = true;
+        a.ai.seed_for_visual_qa();
+        a.ai.panel.push_answer("## Stock\n\n| Item | Qty |\n|---|---|\n| Apple | **3** |\n");
+        a.run("select.text", json!({"text": "OLD"})).expect("select");
+        let before = a.session.undo_depth();
+        let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1100.0, 760.0)).build_ui_state(
+            |ui, app: &mut WordApp| {
+                let ctx = ui.ctx().clone();
+                app.logic(&ctx);
+                app.ui(ui);
+            },
+            a,
+        );
+        h.run_steps(4);
+        h.get_by_label("Replace selection").click();
+        h.run_steps(4);
+        let session = &h.state().session;
+        let text = session.doc.plain_text(localwriter_doc::StoryRef::Body);
+        assert!(!text.contains("OLD") && !text.contains('|') && !text.contains("**") && !text.contains("##"), "{text:?}");
+        assert!(session.doc.body.iter().any(|b| matches!(b.as_ref(), localwriter_doc::Block::Table(_))), "a real table");
+        assert_eq!(session.undo_depth(), before + 1, "one undo step");
     }
 
     impl AiState {

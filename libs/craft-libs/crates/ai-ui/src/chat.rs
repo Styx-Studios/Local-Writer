@@ -285,94 +285,108 @@ impl ChatPanel {
         });
         ui.separator();
 
-        // The roll. `stick_to_bottom` follows the stream only while the reader is at the end.
-        let height = (ui.available_height() - 96.0).max(80.0);
-        let mut area = egui::ScrollArea::vertical().id_salt("ai-chat-roll").max_height(height).auto_shrink([false, false]);
-        area = area.stick_to_bottom(true);
-        if std::mem::take(&mut self.scroll_end) {
-            area = area.vertical_scroll_offset(f32::INFINITY);
-        }
-        let output = area.show(ui, |ui| {
-            if self.lines.is_empty() && self.answer.is_empty() && self.error.is_none() {
-                ui.add_space(6.0);
-                ui.label(egui::RichText::new(labels.empty).weak());
-                for suggestion in labels.suggestions {
-                    if ui.button(suggestion).clicked() {
-                        self.input = suggestion.clone();
+        // The footer is laid out from the bottom up, first, so that whatever its height (the chip,
+        // a composer of four rows, the way down) the composer is always inside the panel, and the
+        // roll takes only what is left above it. A fixed share for the footer let a long reply
+        // push the composer out of the panel.
+        ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
+            // The composer's buttons, the lowest line.
+            ui.horizontal(|ui| {
+                let can_send = !self.input.trim().is_empty() && !self.busy;
+                if ui.add_enabled(can_send, egui::Button::new(labels.send)).clicked() && self.submit() {
+                    action = ChatAction::Send;
+                }
+                if self.busy && ui.button(labels.stop).clicked() {
+                    action = ChatAction::Stop;
+                }
+                if !self.busy && ui.add_enabled(self.last_answer().is_some(), egui::Button::new(labels.insert)).clicked() {
+                    action = ChatAction::Insert;
+                }
+            });
+
+            // The composer: one line that grows to four, Enter sends, Shift+Enter breaks.
+            let rows = self.input.lines().count().clamp(1, 4);
+            let response = ui.add(
+                egui::TextEdit::multiline(&mut self.input)
+                    .id_salt("ai-chat-input")
+                    .hint_text(labels.input_hint)
+                    .desired_rows(rows)
+                    .desired_width(f32::INFINITY),
+            );
+            // An Enter that belongs to an IME composition is the IME's, not ours.
+            for event in ui.input(|input| input.events.clone()) {
+                if let egui::Event::Ime(ime) = event {
+                    match ime {
+                        egui::ImeEvent::Preedit { text, .. } => self.composing = !text.is_empty(),
+                        egui::ImeEvent::Commit(_) => self.composing = false,
+                        _ => {}
                     }
                 }
             }
-            for line in &self.lines {
-                turn(ui, line.role, &line.text);
+            let pressed_enter = response.has_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+            let shift = ui.input(|input| input.modifiers.shift);
+            if pressed_enter && !shift && !self.composing && !self.busy && self.submit() {
+                action = ChatAction::Send;
             }
-            if !self.answer.is_empty() {
-                turn(ui, Role::Assistant, &self.answer);
+
+            // The chip: what the last request really sent.
+            if let Some(info) = &self.last_context {
+                ui.label(egui::RichText::new((labels.chip)(info)).small().weak());
             }
-            if let Some((error, _)) = &self.error {
-                ui.add_space(4.0);
-                egui::Frame::new().fill(ui.visuals().warn_fg_color.gamma_multiply(0.12)).inner_margin(6.0).corner_radius(4.0).show(ui, |ui| {
-                    ui.label(egui::RichText::new(error).small().color(ui.visuals().warn_fg_color));
-                    if ui.small_button(labels.retry).clicked() {
-                        action = ChatAction::Retry;
+
+            if self.away {
+                // The way down: the reader scrolled up and stays there until they say otherwise.
+                ui.horizontal(|ui| {
+                    if ui.button(egui::RichText::new(format!("↓ {}", labels.to_end))).clicked() {
+                        self.stick = true;
+                        self.scroll_end = true;
                     }
                 });
             }
-        });
-        let at_bottom = output.state.clamped_offset().y >= (output.content_size.y - output.inner_rect.height() - 2.0).max(0.0);
-        self.stick = at_bottom;
-        self.away = !at_bottom;
 
-        if self.away {
-            // The way down: the reader scrolled up and stays there until they say otherwise.
-            ui.horizontal(|ui| {
-                if ui.button(egui::RichText::new(format!("↓ {}", labels.to_end))).clicked() {
-                    self.stick = true;
-                    self.scroll_end = true;
-                }
+            // The roll, in what is left above. `stick_to_bottom` follows the stream only while the
+            // reader is at the end.
+            ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+                let area = egui::ScrollArea::vertical().id_salt("ai-chat-roll").auto_shrink([false, false]).stick_to_bottom(true);
+                // The way down is a scroll to the end of the content: `vertical_scroll_offset` ignores an
+                // infinite offset (it has to be a real position), so it cannot say "the end".
+                let to_end = std::mem::take(&mut self.scroll_end);
+                let output = area.show(ui, |ui| {
+                    if self.lines.is_empty() && self.answer.is_empty() && self.error.is_none() {
+                        ui.add_space(6.0);
+                        ui.label(egui::RichText::new(labels.empty).weak());
+                        for suggestion in labels.suggestions {
+                            if ui.button(suggestion).clicked() {
+                                self.input = suggestion.clone();
+                            }
+                        }
+                    }
+                    for line in &self.lines {
+                        turn(ui, line.role, &line.text);
+                    }
+                    if !self.answer.is_empty() {
+                        turn(ui, Role::Assistant, &self.answer);
+                    }
+                    if let Some((error, _)) = &self.error {
+                        ui.add_space(4.0);
+                        egui::Frame::new().fill(ui.visuals().warn_fg_color.gamma_multiply(0.12)).inner_margin(6.0).corner_radius(4.0).show(
+                            ui,
+                            |ui| {
+                                ui.label(egui::RichText::new(error).small().color(ui.visuals().warn_fg_color));
+                                if ui.small_button(labels.retry).clicked() {
+                                    action = ChatAction::Retry;
+                                }
+                            },
+                        );
+                    }
+                    if to_end {
+                        ui.scroll_to_cursor(Some(egui::Align::BOTTOM));
+                    }
+                });
+                let at_bottom = output.state.clamped_offset().y >= (output.content_size.y - output.inner_rect.height() - 2.0).max(0.0);
+                self.stick = at_bottom;
+                self.away = !at_bottom;
             });
-        }
-
-        // The chip: what the last request really sent.
-        if let Some(info) = &self.last_context {
-            ui.label(egui::RichText::new((labels.chip)(info)).small().weak());
-        }
-
-        // The composer: one line that grows to four, Enter sends, Shift+Enter breaks.
-        let rows = self.input.lines().count().clamp(1, 4);
-        let response = ui.add(
-            egui::TextEdit::multiline(&mut self.input)
-                .id_salt("ai-chat-input")
-                .hint_text(labels.input_hint)
-                .desired_rows(rows)
-                .desired_width(f32::INFINITY),
-        );
-        // An Enter that belongs to an IME composition is the IME's, not ours.
-        for event in ui.input(|input| input.events.clone()) {
-            if let egui::Event::Ime(ime) = event {
-                match ime {
-                    egui::ImeEvent::Preedit { text, .. } => self.composing = !text.is_empty(),
-                    egui::ImeEvent::Commit(_) => self.composing = false,
-                    _ => {}
-                }
-            }
-        }
-        let pressed_enter = response.has_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
-        let shift = ui.input(|input| input.modifiers.shift);
-        if pressed_enter && !shift && !self.composing && !self.busy && self.submit() {
-            action = ChatAction::Send;
-        }
-
-        ui.horizontal(|ui| {
-            let can_send = !self.input.trim().is_empty() && !self.busy;
-            if ui.add_enabled(can_send, egui::Button::new(labels.send)).clicked() && self.submit() {
-                action = ChatAction::Send;
-            }
-            if self.busy && ui.button(labels.stop).clicked() {
-                action = ChatAction::Stop;
-            }
-            if !self.busy && ui.add_enabled(self.last_answer().is_some(), egui::Button::new(labels.insert)).clicked() {
-                action = ChatAction::Insert;
-            }
         });
 
         action
