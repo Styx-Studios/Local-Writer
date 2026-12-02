@@ -1,6 +1,6 @@
 //! Software updates, background check at startup, and startup prompt modal.
 
-use crate::WordApp;
+use crate::{UiState, WordApp};
 
 use craft_update::updater::{Action, Status, Updater};
 
@@ -42,12 +42,19 @@ pub(crate) fn check(app: &mut WordApp) {
     }
 }
 
+/// Whether the check at start runs: the option, on by default. The decision is a function of its
+/// own because really calling the check goes to the network, which tests don't.
+fn check_at_start(ui: &UiState, startup_check: bool) -> bool {
+    startup_check && ui.check_updates_at_startup
+}
+
 pub(crate) fn tick(app: &mut WordApp, ctx: &egui::Context) {
+    let run_start = check_at_start(&app.ui, app.updates_rt.startup_check);
     let rt = &mut app.updates_rt;
     rt.repaint = Some(ctx.clone());
     if std::mem::take(&mut rt.check_requested) {
         rt.updater.check_now(ctx);
-    } else if rt.startup_check {
+    } else if run_start {
         rt.updater.check_at_start(ctx);
     }
     rt.updater.tick(ctx);
@@ -102,5 +109,23 @@ pub(crate) fn show(app: &mut WordApp, ctx: &egui::Context) {
     // Closing the window dismisses the outcome it showed.
     if !app.updates_rt.manual_window_open {
         app.updates_rt.updater.dismiss_status();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::check_at_start;
+    use crate::UiState;
+
+    /// The check at start is on by default and off with the option; the desktop app's own gate
+    /// still turns it off for tests and for hosts that don't ship the updater.
+    #[test]
+    fn the_startup_check_follows_the_option() {
+        let default = UiState::default();
+        assert!(default.check_updates_at_startup, "on by default");
+        assert!(check_at_start(&default, true));
+        assert!(!check_at_start(&default, false), "the desktop app's gate still applies");
+        let off = UiState { check_updates_at_startup: false, ..UiState::default() };
+        assert!(!check_at_start(&off, true), "off, the check at start doesn't run");
     }
 }

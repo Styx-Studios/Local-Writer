@@ -276,6 +276,7 @@ impl WordApp {
             mini_toolbar: _,
             alignment_guides: _,
             start_screen: _,
+            check_updates_at_startup: _,
             print_backgrounds: _,
             update_fields_before_print: _,
             dictionary: _,

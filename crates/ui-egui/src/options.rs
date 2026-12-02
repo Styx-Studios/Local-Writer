@@ -207,7 +207,8 @@ fn flag(app: &mut WordApp, ui: &mut Ui, label: &str, key: &str, value: bool) {
 }
 
 /// Draws General options: interface theme and size, mini toolbar, dark page, community button and
-/// default apps; the Start screen; and personalization such as user name and initials.
+/// default apps; the Start screen and the check for updates at start; and personalization such as
+/// user name and initials.
 fn general(app: &mut WordApp, ui: &mut Ui) {
     section(ui, "Interface");
     theme_picker(app, ui);
@@ -234,6 +235,7 @@ fn general(app: &mut WordApp, ui: &mut Ui) {
     {
         let _ = app.run("ui.startScreen", json!({"value": start}));
     }
+    ui.checkbox(&mut app.ui.check_updates_at_startup, tl!("Check for updates at startup"));
     ui.add_space(8.0);
     section(ui, "Personalize");
     egui::Grid::new("options_user").num_columns(2).spacing(vec2(8.0, 6.0)).show(ui, |ui| {
@@ -1064,6 +1066,22 @@ mod tests {
         assert!(!b.session.view.proofing, "spelling stays off after a restart");
     }
 
+    /// File › Options › General › Start-up: the check for updates at start is kept between runs,
+    /// and a `ui.json` written before it opens with it on.
+    #[test]
+    fn the_update_check_at_start_survives_a_restart() {
+        let older = UiState::from_json(br#"{"startScreen": false}"#).unwrap();
+        assert!(older.check_updates_at_startup, "on by default when the key is missing");
+        assert!(!older.start_screen, "the rest of the file still reads");
+        let mut a = app();
+        a.ui.check_updates_at_startup = false;
+        let saved = serde_json::to_value(a.prefs()).unwrap();
+        assert_eq!(saved["checkUpdatesAtStartup"], false, "saved in ui.json");
+        let mut b = app();
+        b.apply_prefs(UiState::from_json(&serde_json::to_vec(&saved).unwrap()).unwrap());
+        assert!(!b.ui.check_updates_at_startup, "stays off after a restart");
+    }
+
     /// Settings saved before #838 kept the unit under `editing.units` (default inches): a unit
     /// the user chose carries over to `measurementUnits`; inches, junk or a newer value don't.
     #[test]
@@ -1208,6 +1226,28 @@ mod tests {
         h.get_by_label("Show the Start screen when Local Writer starts").click();
         h.run_steps(4);
         assert!(h.state().ui.start_screen, "and on again");
+    }
+
+    /// File › Options › General › Start-up: the check for updates at start shows on by default,
+    /// and its checkbox turns it off.
+    #[test]
+    fn general_start_up_turns_the_update_check_off() {
+        let mut a = app();
+        a.run("file.options", json!({"pane": "general"})).unwrap();
+        let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1440.0, 900.0)).build_ui_state(
+            |ui, app: &mut WordApp| {
+                let ctx = ui.ctx().clone();
+                app.logic(&ctx);
+                app.ui(ui);
+            },
+            a,
+        );
+        h.run_steps(4);
+        let label = "Check for updates at startup";
+        assert_eq!(h.get_by_label(label).accesskit_node().toggled(), Some(egui::accesskit::Toggled::True), "on by default");
+        h.get_by_label(label).click();
+        h.run_steps(4);
+        assert!(!h.state().ui.check_updates_at_startup, "the checkbox turns it off");
     }
 
     /// File › Options › Advanced › Editing: the alignment guides checkbox is the
