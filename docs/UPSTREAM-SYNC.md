@@ -180,9 +180,11 @@ Forks de upstream que este app vendoriza e cujo sync este documento cobre; os de
 | `libs/winprint-gdi` | `storytold/winprint.rs` (`crates/gdi`) | `417ac3c` | não mudou neste sync: é o crate que o `craft-libs` pina no rev antigo, onde o gdi existe |
 
 O código do upstream entra com o `rustfmt` da suíte (150 colunas), como o resto de `libs/` aqui.
-Ficaram de fora: os commits de CI, StepSecurity e Harden-Runner do upstream, e `6758393` (deixa as
-build-dependencies do download do PDFium opcionais atrás da feature `pdfium`), que só mexe em
-`Cargo.toml`/`build.rs` de build — o `build.rs` aqui continua o do `5f80b9b`.
+Left out: the upstream's CI, StepSecurity and Harden-Runner commits. `6758393` (the PDFium download's
+build-dependencies optional behind the `pdfium` feature, with the `build.rs` code in a module under the same feature)
+entered apart from the `f084d35` rev, so `libs/winprint.rs` is `f084d35` + `6758393`. The app uses `winprint` through
+`craft-print` with `default-features = false`; `reqwest`, `sigstore-*` and `aws-lc-sys` are not compiled, and
+`deny.toml` bans `aws-lc-*` and `ring`.
 
 ## craft-update vendored: fork permanente da suíte (fora do sync)
 
