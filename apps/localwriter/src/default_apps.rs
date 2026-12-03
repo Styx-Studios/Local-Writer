@@ -1,7 +1,9 @@
 //! File › Options › General › Make LocalWriter the default for Word documents (#295).
 //!
 //! The installers register LocalWriter for Word, RTF and ODT files without taking over the
-//! defaults (`packaging/windows/localwriter.wxs`, the `.desktop` file's `MimeType=`, `Info.plist`).
+//! defaults (`packaging/windows/localwriter.wxs`, the `.desktop` file's `MimeType=`, `Info.plist`),
+//! except `.docx`'s class on Windows, which the MSI takes for Explorer's New menu and gives back on
+//! uninstall; the user's own choice in Settings still comes first.
 //! This is the button that makes it the default when the user asks:
 //! - **Windows** doesn't let apps set defaults: it opens Settings › Default apps on LocalWriter's
 //!   page (`ms-settings:defaultapps?registeredAppMachine=LocalWriter`; Windows 10 ignores the query
