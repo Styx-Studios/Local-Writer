@@ -17,6 +17,7 @@ pub mod a11y;
 pub mod a11y_pane;
 /// The AI artifact actions: a new document, or the open one rewritten into a copy beside it.
 pub mod ai_artifact;
+pub mod ai_edit;
 pub mod ai_ui;
 pub mod async_saves;
 pub mod autoscroll;

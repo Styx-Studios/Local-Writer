@@ -35,6 +35,14 @@ pub struct AiState {
     pub artifact: crate::ai_artifact::Artifact,
     /// The last error outside the panel (the store, the keychain).
     pub error: Option<String>,
+    /// The answer streamed so far, whole: the roll gets only what comes before a new document.
+    raw: String,
+    /// How much of `raw` the roll was given.
+    shown: usize,
+    /// The document the request in flight was built from, for an edit it may carry.
+    basis: Option<crate::ai_edit::Basis>,
+    /// The document as context, kept while the document does not change (document id, revision).
+    context: Option<((u64, u64), Option<ui::ContextSource>, Option<&'static str>)>,
 }
 
 impl Default for AiState {
@@ -53,6 +61,10 @@ impl Default for AiState {
             models_job: None,
             artifact: crate::ai_artifact::Artifact::default(),
             error: None,
+            raw: String::new(),
+            shown: 0,
+            basis: None,
+            context: None,
         }
     }
 }
@@ -102,8 +114,9 @@ impl AiState {
         self.stream.is_some() || self.panel.busy()
     }
 
-    /// What arrived since the last frame. Called once per frame from the app's own loop.
-    pub fn poll(&mut self) {
+    /// What arrived since the last frame. Called once per frame from the app's own loop. What the
+    /// status bar has to say (the document was edited, or why not) is returned.
+    pub fn poll(&mut self, session: &mut Session) -> Option<String> {
         if let Some(job) = &self.models_job {
             match job.try_recv() {
                 Ok(Ok(models)) => {
@@ -118,17 +131,69 @@ impl AiState {
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => self.models_job = None,
             }
         }
-        let Some(stream) = &self.stream else { return };
+        let stream = self.stream.as_ref()?;
         let (pieces, done) = stream.poll();
         for piece in pieces {
             self.strip.push(&piece);
-            self.panel.push(&piece);
+            self.raw.push_str(&piece);
+            let visible = crate::ai_edit::visible(&self.raw).len();
+            if visible > self.shown {
+                self.panel.push(&self.raw[self.shown..visible]);
+                self.shown = visible;
+            }
         }
-        if let Some(result) = done {
-            self.strip.finish();
-            self.panel.finish(result);
-            self.stream = None;
+        let result = done?;
+        self.strip.finish();
+        self.stream = None;
+        let basis = self.basis.take();
+        match result {
+            Ok(whole) => self.finish(session, basis, whole),
+            Err(error) => {
+                self.panel.finish(Err(error));
+                None
+            }
         }
+    }
+
+    /// The answer is whole: an edit it carries goes into the document, and the roll gets the
+    /// assistant's words and a line about the edit instead of the document's Markdown.
+    fn finish(&mut self, session: &mut Session, basis: Option<crate::ai_edit::Basis>, whole: String) -> Option<String> {
+        let raw = if self.raw.is_empty() { whole } else { std::mem::take(&mut self.raw) };
+        let reply = crate::ai_edit::split(&raw);
+        let Some(document) = reply.document else {
+            if self.shown < raw.len() {
+                self.panel.push(&raw[self.shown..]);
+            }
+            self.panel.finish(Ok(raw));
+            return None;
+        };
+        let outcome = match (document, basis) {
+            (Ok(markdown), Some(basis)) => crate::ai_edit::apply(session, &basis, &markdown),
+            (Ok(_), None) => Err(tl!("The document changed while the assistant was writing; ask again.").to_string()),
+            (Err(()), _) => Err(tl!("The answer ended before the document did.").to_string()),
+        };
+        let note = match &outcome {
+            Ok(()) => tl!("Edited the document. Undo brings the original back.").to_string(),
+            Err(reason) => crate::i18n::fmt(tl!("The document was not changed: {reason}"), &[("reason", reason)]),
+        };
+        let mut tail = String::new();
+        if self.shown == 0 && !reply.before.is_empty() {
+            tail.push_str(&reply.before);
+        }
+        for part in [reply.after.as_str(), note.as_str()] {
+            if !part.is_empty() {
+                if !tail.is_empty() || self.shown > 0 {
+                    tail.push_str("\n\n");
+                }
+                tail.push_str(part);
+            }
+        }
+        self.panel.push(&tail);
+        self.panel.finish(Ok(tail.clone()));
+        Some(match outcome {
+            Ok(()) => tl!("The AI edited the document.").to_string(),
+            Err(_) => note,
+        })
     }
 
     /// Closes the panel, stopping whatever was running.
@@ -142,13 +207,18 @@ impl AiState {
             stream.cancel();
         }
         self.stream = None;
+        self.basis = None;
         self.strip.finish();
         self.panel.stopped();
     }
 
-    /// Hands the panel's request to the shared client.
-    fn start(&mut self) {
+    /// Hands the panel's request to the shared client, noting the document it was built from.
+    fn start(&mut self, session: &Session) {
         let Some(lines) = self.panel.take_request() else { return };
+        let read_whole = self.panel.context_info().is_none_or(|info| info.sent >= info.total);
+        self.basis = Some(crate::ai_edit::Basis::of(session, read_whole));
+        self.raw.clear();
+        self.shown = 0;
         let connection = match self.ready_connection() {
             Ok(connection) => connection,
             Err(error) => {
@@ -185,9 +255,10 @@ impl AiState {
 
     /// The panel itself, drawn inside the app's right side panel. What it has to say to the status
     /// bar (an answer put in the document, or why it could not be) is returned.
-    fn draw(&mut self, ui: &mut egui::Ui, session: &mut Session, context: Option<ui::ContextSource>, model: &str, ready: bool) -> Option<String> {
+    fn draw(&mut self, ui: &mut egui::Ui, session: &mut Session, model: &str, ready: bool) -> Option<String> {
+        let (context, blocked) = self.context_for(session);
         let mut notice = None;
-        self.panel.set_system(SYSTEM_PROMPT);
+        self.panel.set_system(system_prompt(blocked));
         self.panel.set_context(context);
         let labels = chat_labels(model, ready, session.sel.is_collapsed());
         if self.strip.show(ui, ui::StripLabels { stop: tl!("Stop"), dismiss: tl!("Dismiss") }) == ui::StripAction::Stop {
@@ -196,7 +267,7 @@ impl AiState {
         ui.separator();
         match self.panel.show(ui, &labels) {
             ui::ChatAction::None => {}
-            ui::ChatAction::Send | ui::ChatAction::Retry => self.start(),
+            ui::ChatAction::Send | ui::ChatAction::Retry => self.start(session),
             ui::ChatAction::Stop => self.stop(),
             ui::ChatAction::Clear => self.panel.clear(),
             ui::ChatAction::Insert => {
@@ -209,6 +280,26 @@ impl AiState {
             ui::ChatAction::Close => self.close(),
         }
         notice
+    }
+
+    /// The document as context and why it cannot be rewritten from the chat, if it cannot; made
+    /// again only when the document changed (the panel is drawn every frame).
+    fn context_for(&mut self, session: &Session) -> (Option<ui::ContextSource>, Option<&'static str>) {
+        let key = (session.document_id(), session.rev());
+        if let Some((cached, context, blocked)) = &self.context
+            && *cached == key
+        {
+            return (context.clone(), *blocked);
+        }
+        let context = context_source(session);
+        let blocked = crate::ai_edit::blocker(&session.doc).or_else(|| {
+            context
+                .as_ref()
+                .is_some_and(|source| source.text.chars().count() > CONTEXT_LIMIT)
+                .then_some(tl!("The document is too long: the assistant read only its beginning."))
+        });
+        self.context = Some((key, context.clone(), blocked));
+        (context, blocked)
     }
 
     /// The connections form: the suite's dialog, with this app's store and keychain behind it.
@@ -266,18 +357,42 @@ impl AiState {
     }
 }
 
-/// The system prompt: the same for every turn of the conversation (model-facing text, not UI).
+/// The system prompt's head: the same for every turn of the conversation (model-facing text, not UI).
 const SYSTEM_PROMPT: &str = "You are a writing assistant inside a word processor: a rich-text \
      editor, not a chat window. Answer in the language of the user's message, briefly, in whole \
-     sentences. The user can put your last answer into the document with one click, and Markdown \
-     in it becomes real formatting there (# headings, **bold**, *italic*, - bullet and 1. numbered \
-     lists, | pipe | tables). So when the user asks for text for the document, answer with just that \
-     text, in Markdown, without a code block around it and without remarks before or after it. \
-     You cannot edit the document yourself; never claim to have changed it.";
+     sentences. The document is given to you in Markdown. The user can put your last answer into \
+     the document with one click, and Markdown in it becomes real formatting there (# headings, \
+     **bold**, *italic*, - bullet and 1. numbered lists, | pipe | tables). So when the user asks for \
+     a piece of text, answer with just that text, in Markdown, without a code block around it and \
+     without remarks before or after it. Never tell the user to copy and paste anything.";
 
-/// The document as the panel's context: the head of the body, within the budget.
+/// How the assistant edits the document (model-facing; the lines are [`crate::ai_edit::OPEN`] and
+/// [`crate::ai_edit::CLOSE`]).
+const EDIT_PROMPT: &str = "You can edit the document yourself. When the user asks you to change \
+     the document itself (rewrite, reorganize, reformat, shorten, translate, correct or extend it, \
+     or to keep only part of it), do it: answer with one short sentence saying what you changed, \
+     then a line with exactly <document>, then the whole new document in Markdown, then a line \
+     with exactly </document>. The app replaces the document with it as real formatting (# and ## \
+     headings become Heading 1 and Heading 2, **bold**, *italic*, lists and pipe tables become real \
+     ones) and the user can undo it. Write the whole document, not only the changed parts; keep \
+     what the user did not ask to change; add no emojis the document did not have. When the user \
+     only asks about the document, answer in the chat without those lines.";
+
+/// The system prompt, with the edit contract when the document can be rewritten from the chat.
+fn system_prompt(blocked: Option<&str>) -> String {
+    match blocked {
+        None => format!("{SYSTEM_PROMPT} {EDIT_PROMPT}"),
+        Some(_) => format!(
+            "{SYSTEM_PROMPT} You cannot edit this document from the chat (it is too long or has \
+             pictures, drawings or equations): when asked to change it, give the new text in the \
+             chat and say the Insert button puts it in the document; never claim to have changed it."
+        ),
+    }
+}
+
+/// The document as the panel's context: the head of the body as Markdown, within the budget.
 fn context_source(session: &Session) -> Option<ui::ContextSource> {
-    let text = session.doc.plain_text(localwriter_doc::StoryRef::Body);
+    let text = crate::ai_edit::markdown_of(&session.doc);
     if text.trim().is_empty() {
         return None;
     }
@@ -300,7 +415,7 @@ fn chat_labels<'a>(model: &'a str, ready: bool, caret_only: bool) -> ui::ChatLab
         insert: if caret_only { tl!("Insert at cursor") } else { tl!("Replace selection") },
         retry: tl!("Retry"),
         dismiss: tl!("Dismiss"),
-        empty: tl!("Ask about the document."),
+        empty: tl!("Ask about the document, or ask to change it."),
         input_hint: tl!("Write to the assistant."),
         chip: &chip,
         model,
@@ -371,14 +486,13 @@ pub fn panel(app: &mut WordApp, ui: &mut egui::Ui) {
         return;
     }
     app.ai.load();
-    let context = context_source(&app.session);
     let WordApp { ai, session, .. } = app;
     let model = ai.model().to_string();
     let ready = ai.ready();
     let mut notice = None;
     egui::Panel::right("ai-chat").resizable(true).default_size(360.0).max_size(560.0).show(ui, |ui| {
         ai.artifact.controls(ui);
-        notice = ai.draw(ui, session, context, &model, ready);
+        notice = ai.draw(ui, session, &model, ready);
     });
     if let Some(notice) = notice {
         app.status(notice);
@@ -388,12 +502,11 @@ pub fn panel(app: &mut WordApp, ui: &mut egui::Ui) {
 /// The connections dialog (a modal over the window), the artifact dialog and the requests in
 /// flight: drawn where the other dialogs are.
 pub fn show(app: &mut WordApp, ctx: &egui::Context) {
-    app.ai.poll();
-    let notice = {
+    let notices = {
         let WordApp { ai, session, .. } = app;
-        ai.artifact.poll(session)
+        [ai.poll(session), ai.artifact.poll(session)]
     };
-    if let Some(notice) = notice {
+    for notice in notices.into_iter().flatten() {
         app.status(notice);
     }
     let WordApp { ai, session, .. } = app;
@@ -515,11 +628,104 @@ mod tests {
     }
 
     /// The system prompt tells the model the output goes into a rich-text editor and that Markdown
-    /// there becomes formatting.
+    /// there becomes formatting; it gives the edit contract only when the document can take it.
     #[test]
     fn the_system_prompt_says_the_output_goes_into_a_rich_text_editor() {
         assert!(SYSTEM_PROMPT.contains("rich-text"));
         assert!(SYSTEM_PROMPT.contains("Markdown"));
+        let open = system_prompt(None);
+        assert!(open.contains(crate::ai_edit::OPEN) && open.contains(crate::ai_edit::CLOSE), "{open}");
+        let blocked = system_prompt(Some("pictures"));
+        assert!(!blocked.contains(crate::ai_edit::OPEN) && blocked.contains("never claim"), "{blocked}");
+    }
+
+    /// The report's case, through the panel: asked to reformat, the model answers with a sentence
+    /// and the new document between the lines. The document gets real headings, bold and a table
+    /// (no `#`, `**` or `|` typed in), the roll shows the sentence and a line about the edit (not
+    /// the Markdown), the status bar says so, and Undo restores the original in one step.
+    #[test]
+    fn an_edit_in_the_answer_becomes_the_document_and_undo_restores_it() {
+        let mut a = WordApp::new(
+            localwriter_engine::Session::new(localwriter_doc::Document::from_text(
+                "old notes
+new item one
+new item two",
+            )),
+            crate::Services::default(),
+        );
+        a.ai.open = true;
+        a.ai.seed_for_visual_qa();
+        let original = a.session.doc.plain_text(localwriter_doc::StoryRef::Body);
+        let (context, blocked) = a.ai.context_for(&a.session);
+        assert!(blocked.is_none(), "a plain document can be edited from the chat");
+        a.ai.panel.set_context(context);
+        assert!(a.ai.panel.ask("Keep only the new items, organized and formatted, with headings and bold"));
+        let _request = a.ai.panel.take_request();
+        let basis = crate::ai_edit::Basis::of(&a.session, true);
+        let depth = a.session.undo_depth();
+        let answer = "I kept only the new items and organized them.
+<document>
+# New items
+
+## List
+
+- **One**: the first
+- **Two**: the second
+
+| Item | State |
+|---|---|
+| One | new |
+</document>";
+        let WordApp { ai, session, .. } = &mut a;
+        let notice = ai.finish(session, Some(basis), answer.to_string());
+        assert_eq!(notice.as_deref(), Some("The AI edited the document."));
+        let text = a.session.doc.plain_text(localwriter_doc::StoryRef::Body);
+        assert!(!text.contains("old notes"), "{text:?}");
+        for literal in ["#", "**", "|", "<document>"] {
+            assert!(!text.contains(literal), "{literal} typed into {text:?}");
+        }
+        let styles: Vec<String> = a.session.doc.body.iter().filter_map(|b| b.as_para()).filter_map(|p| p.props.style.clone()).collect();
+        assert!(styles.iter().any(|s| s == "Heading1") && styles.iter().any(|s| s == "Heading2"), "{styles:?}");
+        assert!(a.session.doc.body.iter().any(|b| matches!(b.as_ref(), localwriter_doc::Block::Table(_))), "a real table");
+        let roll = a.ai.panel.last_answer().unwrap_or_default().to_string();
+        assert!(roll.starts_with("I kept only the new items") && roll.contains("Edited the document"), "{roll:?}");
+        assert!(!roll.contains("<document>") && !roll.contains("# New items"), "{roll:?}");
+        assert_eq!(a.session.undo_depth(), depth + 1, "one undo step");
+        a.run("edit.undo", json!({})).expect("undo");
+        assert_eq!(a.session.doc.plain_text(localwriter_doc::StoryRef::Body), original);
+    }
+
+    /// An answer cut before the closing line, or built from a document that changed since, leaves
+    /// the document alone and says why in the roll.
+    #[test]
+    fn a_cut_or_stale_edit_leaves_the_document_alone() {
+        let mut a = WordApp::new(localwriter_engine::Session::new(localwriter_doc::Document::from_text("keep me")), crate::Services::default());
+        let basis = crate::ai_edit::Basis::of(&a.session, true);
+        let WordApp { ai, session, .. } = &mut a;
+        let notice = ai.finish(
+            session,
+            Some(basis.clone()),
+            "Done.
+<document>
+# Half"
+                .to_string(),
+        );
+        assert!(notice.is_some_and(|n| n.contains("not changed")));
+        assert_eq!(a.session.doc.plain_text(localwriter_doc::StoryRef::Body), "keep me");
+        a.run("text.insert", json!({"text": "x"})).expect("type");
+        let text = a.session.doc.plain_text(localwriter_doc::StoryRef::Body);
+        let WordApp { ai, session, .. } = &mut a;
+        ai.finish(
+            session,
+            Some(basis),
+            "Done.
+<document>
+# New
+</document>"
+                .to_string(),
+        );
+        assert_eq!(a.session.doc.plain_text(localwriter_doc::StoryRef::Body), text);
+        assert!(a.ai.panel.last_answer().is_some_and(|roll| roll.contains("not changed")));
     }
 
     /// The insert button puts the last answer into the document as formatting (a real table, bold
@@ -612,6 +818,65 @@ mod tests {
             h.run_steps(8);
             let image = h.render().expect("render");
             image.save(dir.join(format!("inserir-com-tabela-{name}.png"))).expect("save");
+        }
+    }
+
+    /// Visual QA (ignored in CI): the report's case after the edit, the page with real headings,
+    /// bold and a table and the roll with the assistant's sentence, in both themes. PNGs go to
+    /// `LOCALWRITER_QA_DIR` (the temp folder when unset).
+    #[test]
+    #[ignore = "visual QA: renders the document the chat edited to PNGs"]
+    fn renders_the_chat_edit_for_visual_qa() {
+        let _gpu = crate::gpu_lock::gpu_lock();
+        let dir = std::env::var_os("LOCALWRITER_QA_DIR").map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir);
+        std::fs::create_dir_all(&dir).expect("the QA folder");
+        let answer = "I kept only the new items, with headings, bold and a table.
+<document>
+# New features
+
+The **December** release brings three changes.
+
+## Editing
+
+- **Chat edits**: the assistant rewrites the document itself.
+- **Undo**: one step brings the original back.
+
+## Summary
+
+| Feature | State |
+|---|---|
+| Chat edits | **done** |
+| Undo | *one step* |
+</document>";
+        for (name, theme) in [("light", egui::Theme::Light), ("dark", egui::Theme::Dark)] {
+            let mut a = WordApp::new(
+                localwriter_engine::Session::new(localwriter_doc::Document::from_text(
+                    "old: printing
+old: export
+new: chat edits
+new: undo",
+                )),
+                crate::Services::default(),
+            );
+            a.ai.open = true;
+            a.ai.seed_for_visual_qa();
+            assert!(a.ai.panel.ask("Edit the file to keep only the new ones, organized and formatted for docx, with headings, bold etc."));
+            let _request = a.ai.panel.take_request();
+            let basis = crate::ai_edit::Basis::of(&a.session, true);
+            let WordApp { ai, session, .. } = &mut a;
+            assert!(ai.finish(session, Some(basis), answer.to_string()).is_some());
+            let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1400.0, 860.0)).build_ui_state(
+                |ui, app: &mut WordApp| {
+                    let ctx = ui.ctx().clone();
+                    app.logic(&ctx);
+                    app.ui(ui);
+                },
+                a,
+            );
+            h.ctx.set_theme(theme);
+            h.run_steps(8);
+            let image = h.render().expect("render");
+            image.save(dir.join(format!("chat-edita-documento-{name}.png"))).expect("save");
         }
     }
 

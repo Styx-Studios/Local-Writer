@@ -12,6 +12,11 @@ Fork independente do wordcraft (ArtCraft), rebrandado para a suíte Local. Vers�
   Automático/Claro/Escuro, ícones do `craft-icons`, cartão de atualização do `craft-update`.
 - Agente nativo: cada ação é um comando com id (`localoffice-cli`, canal de controle e MCP —
   `docs/mcp.md`, `docs/control-protocol.md`).
+- Assistente de IA (BYOK, `craft-ai-ui`): o chat lê o documento em Markdown e, quando pedem para mudar o
+  documento, o reescreve no lugar com formatação real (Título 1/2, negrito, itálico, listas, tabelas), num
+  passo de desfazer (`crates/ui-egui/src/ai_edit.rs`); documento com imagens, desenhos ou equações, ou longo
+  demais para ir inteiro, não é reescrito pelo chat. "Write with AI" cria um documento novo ou reescreve uma
+  cópia ao lado do original.
 - Impressão direta no desktop (`craft-print`) e atualização assinada (`craft-update`).
 - Recuperação de trabalho não salvo (`docs/recovery.md`), Zotero (`docs/zotero.md`), dicionários
   Hunspell (`docs/spelling-dictionaries.md`).

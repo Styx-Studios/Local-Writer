@@ -2010,7 +2010,7 @@
 	AI connections	Conexões de IA
 	API key	Chave de API
 	Article	Artigo
-	Ask about the document.	Pergunte sobre o documento.
+	Ask about the document, or ask to change it.	Pergunte sobre o documento ou peça para mudá-lo.
 	Base URL	URL base
 	Choose a model first	Escolha um modelo primeiro
 	Configure a connection first.	Configure uma conexão primeiro.
@@ -2051,3 +2051,12 @@
 	Replace selection	Substituir a seleção
 	There is no answer to insert.	Não há resposta para inserir.
 	Could not insert the answer: {error}	Não foi possível inserir a resposta: {error}
+	The document has pictures, drawings or equations that a rewrite would lose.	O documento tem imagens, desenhos ou equações que uma reescrita perderia.
+	The document is too long: the assistant read only its beginning.	O documento é longo demais: o assistente leu só o começo.
+	The document changed while the assistant was writing; ask again.	O documento mudou enquanto o assistente escrevia; peça de novo.
+	The assistant sent an empty document.	O assistente mandou um documento vazio.
+	Could not edit the document: {error}	Não foi possível editar o documento: {error}
+	The answer ended before the document did.	A resposta terminou antes do fim do documento.
+	Edited the document. Undo brings the original back.	Documento editado. Desfazer traz o original de volta.
+	The document was not changed: {reason}	O documento não foi alterado: {reason}
+	The AI edited the document.	A IA editou o documento.
