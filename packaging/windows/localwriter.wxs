@@ -72,6 +72,42 @@ Manufacturer="Local Writer contributors"
           Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 AND NOT Installed" />
     </UI>
 
+    <!-- .docx belongs to Local Writer while it is installed (João, 2026-12-03), so Explorer's New
+         menu offers New › Local Writer Document (ShellNew, under LocalWriter.Document below), even
+         where Word or another app had it. The class it had before (the default value of
+         Software\Classes\.docx in this install's hive: HKLM per machine, HKCU per user) is kept
+         under Software\LocalWriter as DocxPreviousClass and given back on uninstall. An upgrade
+         keeps the value the first install saved, never LocalWriter.Document itself. -->
+    <Property Id="DOCXCLASSLM"><RegistrySearch Root="HKLM" Key="Software\Classes\.docx" Type="raw" /></Property>
+    <Property Id="DOCXCLASSCU"><RegistrySearch Root="HKCU" Key="Software\Classes\.docx" Type="raw" /></Property>
+    <Property Id="DOCXSAVEDLM"><RegistrySearch Root="HKLM" Key="Software\LocalWriter" Name="DocxPreviousClass" Type="raw" /></Property>
+    <Property Id="DOCXSAVEDCU"><RegistrySearch Root="HKCU" Key="Software\LocalWriter" Name="DocxPreviousClass" Type="raw" /></Property>
+    <SetProperty Id="DOCXPREVIOUS" Action="DocxPreviousSavedMachine" Value="[DOCXSAVEDLM]" After="AppSearch" Sequence="both"
+        Condition="ALLUSERS = 1 AND DOCXSAVEDLM" />
+    <SetProperty Id="DOCXPREVIOUS" Action="DocxPreviousClassMachine" Value="[DOCXCLASSLM]" After="DocxPreviousSavedMachine" Sequence="both"
+        Condition="ALLUSERS = 1 AND NOT DOCXSAVEDLM AND DOCXCLASSLM AND DOCXCLASSLM &lt;&gt; &quot;LocalWriter.Document&quot;" />
+    <SetProperty Id="DOCXPREVIOUS" Action="DocxPreviousSavedUser" Value="[DOCXSAVEDCU]" After="DocxPreviousClassMachine" Sequence="both"
+        Condition="NOT ALLUSERS = 1 AND DOCXSAVEDCU" />
+    <SetProperty Id="DOCXPREVIOUS" Action="DocxPreviousClassUser" Value="[DOCXCLASSCU]" After="DocxPreviousSavedUser" Sequence="both"
+        Condition="NOT ALLUSERS = 1 AND NOT DOCXSAVEDCU AND DOCXCLASSCU AND DOCXCLASSCU &lt;&gt; &quot;LocalWriter.Document&quot;" />
+    <!-- Uninstall (not the removal half of an upgrade): RemoveRegistryValues has deleted
+         LocalWriter.Document as the .docx class; reg.exe writes the saved class back. Nothing saved
+         means .docx had no class, and none is left. -->
+    <SetProperty Id="RestoreDocxClassMachine" Value="&quot;[SystemFolder]reg.exe&quot; add &quot;HKLM\Software\Classes\.docx&quot; /ve /t REG_SZ /d &quot;[DOCXPREVIOUS]&quot; /f"
+        Before="RestoreDocxClassMachine" Sequence="execute" />
+    <CustomAction Id="RestoreDocxClassMachine" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" DllEntry="WixQuietExec"
+        Execute="deferred" Impersonate="no" Return="ignore" />
+    <SetProperty Id="RestoreDocxClassUser" Value="&quot;[SystemFolder]reg.exe&quot; add &quot;HKCU\Software\Classes\.docx&quot; /ve /t REG_SZ /d &quot;[DOCXPREVIOUS]&quot; /f"
+        Before="RestoreDocxClassUser" Sequence="execute" />
+    <CustomAction Id="RestoreDocxClassUser" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" DllEntry="WixQuietExec"
+        Execute="deferred" Impersonate="yes" Return="ignore" />
+    <InstallExecuteSequence>
+      <Custom Action="RestoreDocxClassMachine" After="RemoveRegistryValues"
+          Condition="REMOVE ~= &quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE AND DOCXPREVIOUS AND ALLUSERS = 1" />
+      <Custom Action="RestoreDocxClassUser" After="RestoreDocxClassMachine"
+          Condition="REMOVE ~= &quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE AND DOCXPREVIOUS AND NOT ALLUSERS = 1" />
+    </InstallExecuteSequence>
+
     <StandardDirectory Id="ProgramFiles6432Folder">
       <Directory Id="INSTALLFOLDER" Name="Local Writer" />
     </StandardDirectory>
@@ -125,8 +161,8 @@ Manufacturer="Local Writer contributors"
            command) and is listed under the extension's OpenWithProgids, so LocalWriter shows in
            Explorer's "Open with". The Word, RTF and ODT types are also LocalWriter's Capabilities
            (RegisteredApplications), so it appears in Settings › Default apps, where the user
-           makes it the default (File › Options › General opens that page). Nothing here sets an
-           extension's default: the installer never takes over .docx from another app. Markdown, HTML,
+           makes it the default (File › Options › General opens that page). The one default set here is
+           .docx's class, for the New menu (see DOCXPREVIOUS above); the others stay the user's. Markdown, HTML,
            LaTeX and plain text are only "Open with" candidates, outside the Capabilities. Removed again on uninstall. -->
       <Component Id="LocalWriterFileTypes" Guid="EFF89E6A-F9B8-49F9-B3AE-E243347484B4">
         <RegistryValue Root="HKMU" Key="Software\RegisteredApplications" Name="LocalWriter" Value="Software\LocalWriter\Capabilities" Type="string" KeyPath="yes" />
@@ -140,9 +176,11 @@ Manufacturer="Local Writer contributors"
         <RegistryValue Root="HKMU" Key="Software\Classes\LocalWriter.Document\DefaultIcon" Value="&quot;[#LocalWriterExe]&quot;,-2" Type="string" />
         <!-- Explorer's New menu (right-click › New › Local Writer Document): a copy of the empty
              document installed below. Explorer reads ShellNew only under the ProgId that is the
-             extension's class (the default value of HKCR\.docx), the way Word does it under
-             Word.Document.12, and names the entry after that ProgId's description. -->
+             extension's class (the default value of HKCR\.docx, set right after), the way Word does
+             it under Word.Document.12, and names the entry after that ProgId's description. -->
         <RegistryValue Root="HKMU" Key="Software\Classes\.docx\LocalWriter.Document\ShellNew" Name="FileName" Value="[#LocalWriterNewDocument]" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\.docx" Value="LocalWriter.Document" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\LocalWriter" Name="DocxPreviousClass" Value="[DOCXPREVIOUS]" Type="string" />
         <RegistryValue Root="HKMU" Key="Software\Classes\LocalWriter.Document\shell\open\command" Value="&quot;[#LocalWriterExe]&quot; &quot;%1&quot;" Type="string" />
         <RegistryValue Root="HKMU" Key="Software\Classes\.docx\OpenWithProgids" Name="LocalWriter.Document" Value="" Type="string" />
         <RegistryValue Root="HKMU" Key="Software\Classes\Applications\localwriter.exe\SupportedTypes" Name=".docx" Value="" Type="string" />

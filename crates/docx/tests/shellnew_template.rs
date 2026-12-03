@@ -35,3 +35,23 @@ fn the_installer_registers_the_new_menu_entry() {
         "Explorer names the New entry after the ProgId's description"
     );
 }
+
+/// Explorer only reads the ShellNew of the extension's own class, so the installer makes
+/// LocalWriter.Document the `.docx` class, saves the one it replaces and gives it back on uninstall.
+#[test]
+fn the_installer_takes_docx_and_gives_it_back() {
+    for needle in [
+        r#"<RegistryValue Root="HKMU" Key="Software\Classes\.docx" Value="LocalWriter.Document" Type="string" />"#,
+        r#"<RegistryValue Root="HKMU" Key="Software\LocalWriter" Name="DocxPreviousClass" Value="[DOCXPREVIOUS]" Type="string" />"#,
+        r#"<Custom Action="RestoreDocxClassMachine" After="RemoveRegistryValues""#,
+        r#"<Custom Action="RestoreDocxClassUser" After="RestoreDocxClassMachine""#,
+        r#"add &quot;HKLM\Software\Classes\.docx&quot; /ve /t REG_SZ /d &quot;[DOCXPREVIOUS]&quot;"#,
+        r#"add &quot;HKCU\Software\Classes\.docx&quot; /ve /t REG_SZ /d &quot;[DOCXPREVIOUS]&quot;"#,
+    ] {
+        assert!(WXS.contains(needle), "localwriter.wxs lacks {needle}");
+    }
+    // An upgrade must never save LocalWriter.Document itself as the class to give back.
+    assert_eq!(WXS.matches(r#"&lt;&gt; &quot;LocalWriter.Document&quot;"#).count(), 2, "both scopes skip their own class");
+    // Restoring happens on a real uninstall only, not in the removal half of an upgrade.
+    assert_eq!(WXS.matches(r#"REMOVE ~= &quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE AND DOCXPREVIOUS"#).count(), 2);
+}
