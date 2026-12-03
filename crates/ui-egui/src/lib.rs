@@ -2039,7 +2039,7 @@ impl WordApp {
             // MCP get an error.
             "ui.makeDefaultApp" => {
                 return Some(Err(
-                    "making LocalWriter the default app needs a click in File › Settings › General; scripts and agents can't change system defaults"
+                    "making Local Writer the default app needs a click in File › Settings › General; scripts and agents can't change system defaults"
                         .into(),
                 ));
             }

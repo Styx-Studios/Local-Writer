@@ -87,9 +87,9 @@ pub(crate) fn show(app: &mut WordApp, ctx: &egui::Context) {
                     ui.label(tl!("Checking for updates…"));
                 }
                 ui.add_space(4.0);
-                // Where the answer came from: which repository was asked (a quiet line).
+                // Which repository is asked (a quiet line; also true while checking or after a failure).
                 let source = craft_update::suite::LOCALWRITER.repo;
-                ui.label(egui::RichText::new(crate::i18n::fmt(tl!("Checked against github.com/{repo}"), &[("repo", source)])).small().weak());
+                ui.label(egui::RichText::new(crate::i18n::fmt(tl!("Source: github.com/{repo}"), &[("repo", source)])).small().weak());
                 ui.add_space(8.0);
                 // A plain row: `with_layout` would take the whole free height of the screen.
                 ui.horizontal(|ui| {

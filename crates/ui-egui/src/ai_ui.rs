@@ -177,7 +177,10 @@ impl AiState {
             .map(str::trim)
             .filter(|answer| !answer.is_empty())
             .ok_or_else(|| tl!("There is no answer to insert.").to_string())?;
-        session.run("edit.pasteMarkdown", &serde_json::json!({ "text": answer })).map(|_| ()).map_err(|error| error.to_string())
+        session
+            .run("edit.pasteMarkdown", &serde_json::json!({ "text": answer }))
+            .map(|_| ())
+            .map_err(|error| crate::i18n::fmt(tl!("Could not insert the answer: {error}"), &[("error", &error.to_string())]))
     }
 
     /// The panel itself, drawn inside the app's right side panel. What it has to say to the status
