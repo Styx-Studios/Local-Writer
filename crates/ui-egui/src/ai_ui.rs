@@ -880,6 +880,38 @@ new: undo",
         }
     }
 
+    /// Visual QA (ignored in CI) for the request 033: the ribbon's Help tab (Check for Updates… and
+    /// About Local Writer) and the Start-up option that turns the check at start off.
+    #[test]
+    #[ignore = "visual QA: renders the Help tab and the start-up option to PNGs"]
+    fn renders_the_help_tab_for_visual_qa() {
+        let _gpu = crate::gpu_lock::gpu_lock();
+        let dir = std::env::var_os("LOCALWRITER_QA_DIR").map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir);
+        std::fs::create_dir_all(&dir).expect("the QA folder");
+        let shell = |ui: &mut egui::Ui, app: &mut WordApp| {
+            let ctx = ui.ctx().clone();
+            app.logic(&ctx);
+            app.ui(ui);
+        };
+        for (name, theme) in [("light", egui::Theme::Light), ("dark", egui::Theme::Dark)] {
+            let mut a = app();
+            a.run("ui.tab", json!({"tab": "Help"})).expect("the Help tab");
+            let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1400.0, 500.0)).build_ui_state(shell, a);
+            h.ctx.set_theme(theme);
+            h.run_steps(6);
+            let image = h.render().expect("render");
+            image.save(dir.join(format!("help-aba-{name}.png"))).expect("save");
+
+            let mut b = app();
+            b.run("file.options", json!({"pane": "general"})).expect("options");
+            let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_ui_state(shell, b);
+            h.ctx.set_theme(theme);
+            h.run_steps(6);
+            let image = h.render().expect("render");
+            image.save(dir.join(format!("help-opcao-inicio-{name}.png"))).expect("save");
+        }
+    }
+
     /// Visual QA (ignored in CI): renders the panel and the artifact dialog in both themes to PNGs
     /// for the vision pass. Run with
     /// `cargo test -p localwriter-ui-egui --lib ai_ui::tests::renders_the_ai_surfaces_for_visual_qa -- --ignored --nocapture`.
