@@ -2447,7 +2447,7 @@ fn outlining(app: &mut WordApp, ui: &mut Ui) {
 
 fn help(app: &mut WordApp, ui: &mut Ui) {
     group(ui, "Help", None, app, |ui, app| {
-        big(ui, app, "about", "About", "ui.dialog", json!({"name": "about"}), false);
+        big(ui, app, "about", "About Local Writer", "ui.dialog", json!({"name": "about"}), false);
         big(ui, app, "checkForUpdates", "Check for\nUpdates…", "ui.checkForUpdates", json!({}), false);
     });
     group(ui, "Agents", None, app, |ui, app| {
