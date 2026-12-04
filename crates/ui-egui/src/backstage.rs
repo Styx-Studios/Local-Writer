@@ -125,11 +125,17 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) {
             }
             ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
                 let (r, resp) = ui.allocate_exact_size(vec2(200.0, 32.0), Sense::click());
-                resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), tl!("About")));
+                resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), tl!("About Local Writer")));
                 if resp.hovered() {
                     ui.painter().rect_filled(r, 0.0, egui::Color32::from_white_alpha(26));
                 }
-                ui.painter().text(pos2(r.min.x + 22.0, r.center().y), Align2::LEFT_CENTER, tl!("About"), regular(13.0), egui::Color32::WHITE);
+                ui.painter().text(
+                    pos2(r.min.x + 22.0, r.center().y),
+                    Align2::LEFT_CENTER,
+                    tl!("About Local Writer"),
+                    regular(13.0),
+                    egui::Color32::WHITE,
+                );
                 if resp.clicked() {
                     app.dialog = crate::dialogs::Dialog::open("about", app);
                 }
@@ -754,6 +760,29 @@ mod tests {
             assert!(!out.shapes.is_empty(), "{id}: {icon} draws nothing");
             assert!(!out.shapes.iter().any(|s| has_text(&s.shape)), "{id}: {icon} is not a drawn icon");
         }
+    }
+
+    /// The File menu's About entry carries the app's name, as in every app of the suite, and a
+    /// click opens the About window.
+    #[test]
+    fn the_about_entry_names_the_app_and_opens_about() {
+        use egui_kittest::kittest::Queryable;
+        let mut app = WordApp::new(localwriter_engine::Session::new(localwriter_doc::Document::new()), Services::default());
+        app.ui.language = "en".into();
+        app.ui.backstage = true;
+        let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1440.0, 900.0)).build_ui_state(
+            |ui, app: &mut WordApp| {
+                let ctx = ui.ctx().clone();
+                app.logic(&ctx);
+                app.ui(ui);
+            },
+            app,
+        );
+        h.run_steps(4);
+        assert!(h.query_by_label("About").is_none(), "no bare About in the File menu");
+        h.get_by_label("About Local Writer").click();
+        h.run_steps(4);
+        assert!(h.state().dialog.is_some(), "the About window is open");
     }
 
     /// Regression test for #504: the side menu is a fixed 200 points wide, but egui drew a resize
