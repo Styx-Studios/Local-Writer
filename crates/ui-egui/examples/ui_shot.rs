@@ -27,6 +27,8 @@ fn main() {
         localwriter_engine::sample::sample_document()
     };
     let mut app = WordApp::new(Session::new(doc), Services::default()).with_control(rx);
+    // A QA shot never shows the user's AI provider or model: the panel gets no connection.
+    app.ai.use_connection(None);
     app.integrated_titlebar = true;
     if lines.first().is_some_and(|l| l.get("startScreen").is_some()) {
         app.start_screen();

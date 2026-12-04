@@ -44,7 +44,9 @@ fn main() {
     let mut session = Session::new(localwriter_doc::Document::new());
     session.run("file.open", &json!({"path": path})).expect("open");
     let open_ms = t_open.elapsed().as_secs_f64() * 1000.0;
-    let app = WordApp::new(session, Services::default());
+    let mut app = WordApp::new(session, Services::default());
+    // A probe never reads the user's AI connections.
+    app.ai.use_connection(None);
     let mut h =
         egui_kittest::Harness::builder().with_size(egui::vec2(1440.0, 900.0)).with_pixels_per_point(2.0).with_max_steps(1_000_000).build_ui_state(
             |ui, app: &mut WordApp| {
