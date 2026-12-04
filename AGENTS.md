@@ -1,77 +1,110 @@
 # AGENTS.md — Local Writer
 
-Fork independente do wordcraft (ArtCraft), rebrandado para a suíte Local do João.
-Rust puro + egui. Sem conta, sem telemetria, sem dependência de servidores de terceiros.
+Independent fork of wordcraft (ArtCraft), rebranded for João's Local suite.
+Pure Rust + egui. No account, no telemetry, no dependency on third-party servers.
 
-## Regras
-- **Dependências:** toda dep que entra/sai/atualiza exige `Cargo.lock` commitado +
-  linha no inventário do repo `Styx-Studios/local-deps` (regra completa em
-  `local-deps/WORKFLOW.md`). PR sem isso não mergea.
-- **Sem fontes git:** nenhuma dependência pode apontar para `git+` (o CI valida).
-  Tudo vem do crates.io (pinado pelo lock) ou de `libs/` (forks vendored nos revs
-  exatos que o upstream pina).
-- **Commits:** português, sem Co-Authored-By.
-- **Release:** tag `vX.Y.Z` → o Actions builda Windows + Linux e publica. Mínimo local.
-- **Disco:** no workspace do João vale a política de `target/` do dev-notes (`MEMORY.md` §4 — limpa o que
-  está frio ou feito, mantém durante iteração ativa); fora dele, `cargo clean` ao terminar. Builds pesados são do CI.
+## How work reaches `main` (common to every Local app)
 
-## Estrutura
-- `crates/` — engine e módulos (`localwriter-*`)
-- `apps/localwriter` — app desktop; `apps/localwriter-cli` — CLI/MCP
-- `apps/localwriter/src/legacy.rs` — o que o renome Local Word → Local Writer deixou (o app se chamou Local Word,
-  id `localoffice`): na partida move as pastas de nome antigo (preferências, dados e cache do atualizador, conexões de
-  IA, portátil), uma vez e sem sobrescrever, copia as chaves do chaveiro e lê `LOCALOFFICE_*` onde `LOCALWRITER_*`
-  não está. Nada disso se apaga: o antigo fica para trás. O MSI mantém UpgradeCode e GUIDs; os ProgIds antigos saem
-  com o produto antigo (MajorUpgrade) e os `LocalWriter.*` entram
-- `libs/` — forks vendored: `craft-libs` (b926b5c), `egui` (6d518fc), `winit` (a517b38),
-  `winprint.rs` (f084d35) e `winprint-gdi` (417ac3c - o craft-libs pina dois revs do
-  winprint.rs; o gdi só existe no rev antigo), `local-ai` (BYOK — chave de API/config;
-  fonte em `C:\Dev\Styx-Studios-Crates\local-ai`, NÃO é o app LocalAI da suíte antiga)
-- `i18n/locales/` — catálogos de tradução (common.tsv + localwriter.tsv por locale,
-  do craft-i18n @ 9205108), embutidos pelo `crates/ui-egui/build.rs`
-- `assets/craft-fonts/` — fontes CJK/árabe/etc. (craft-fonts @ b076417, build input
+This repository is one of the Local apps. The suite-wide rules live in the maintainer's private
+`dev-notes` repository (`AGENTS.md`, `MEMORY.md`, `docs/git-protocol.md`, `docs/planos/padrao-craft.md`).
+**If you are an agent and that repository is not on this machine, stop and ask the maintainer before
+changing anything:** the rules below are the summary, not the whole.
+
+- **Never in the main checkout.** Work in a worktree `<root>/worktree-claude/<repo>-<topic>` on a
+  branch `claude/<topic>`, created from an up-to-date `origin/main`; push the branch. The main
+  checkout stays clean on `main`. Nothing is committed directly to `main`.
+- **Commits:** in Portuguese, one intent per commit, no `Co-Authored-By`. Everything published in the
+  repository (README, ROADMAP, docs, code comments, this file) is in English.
+- **Local gate before every push:** `cargo xtask ci` (format, clippy with `-D warnings`, build, unit
+  and kittest tests, the app's own checks, `cargo deny`, the `local-libs` mirror check). Never
+  `cargo fmt --all`: it reformats the vendored code in `libs/`. Changed `packaging/`? The gate still
+  runs: tests read the `.wxs`, `.desktop` and metainfo files.
+- **Release only through `release.sh`** (`Styx-Studios-Crates/scripts/release.sh <app> <branch> <X.Y.Z>`
+  in `dev-notes`): it merges the green branch, bumps the version, waits for CI on `main` and pushes
+  the tag; GitHub Actions builds and publishes. Never create a tag or a release by hand. Changes that
+  do not alter the binary (docs, this file, README, workflows, `deny.toml`) need no release: open a
+  pull request from the `claude/<topic>` branch, wait for green CI and merge it; no version bump, no tag.
+- **Delivery standard** for code and UI:
+  - a clean-context review of each unit before the next one;
+  - a test that fails without the change for every bug, and a test for every new function;
+    `cargo test` never reads or writes the user's real settings, files or AI connections;
+  - UI: a visual pass in light and dark, at the window's minimum width and at about 1100 px, using
+    mouse **and** keyboard;
+  - accessibility: every new or touched control has a name, the right role and works from the
+    keyboard (visible focus, Tab order, Enter/Space, Esc), with an automatic kittest check on the
+    AccessKit tree;
+  - docs that the change made false (README, ROADMAP, this file) fixed in the same change.
+- **Dependencies:** every added, removed or updated dependency needs the committed `Cargo.lock` and a
+  line in the `Styx-Studios/local-deps` inventory. No git dependencies.
+- **Shared code** (`craft-update`, `craft-mcp`, `craft-ai-ui`, `craft-icons`, `craft-palette` under
+  `libs/craft-libs/crates/`, the fonts under `assets/craft-fonts/`, and `libs/local-ai/` where the app
+  has it): these are mirrors of `Styx-Studios/local-libs` and `Styx-Studios/local-ai`. Change them at
+  the source and sync; `scripts/check-mirror.sh` fails otherwise.
+- **Secrets:** never read, copy or print keys, keystores, passphrases or `.env` files.
+
+## Rules
+- **No git sources:** no dependency may point to `git+` (CI checks this).
+  Everything comes from crates.io (pinned by the lock) or from `libs/` (vendored forks at the
+  exact revs the upstream pins).
+- **Disk:** on the maintainer's workstation the `target/` policy of `dev-notes` (`MEMORY.md` §4) applies; elsewhere, `cargo clean` when done.
+
+## Structure
+- `crates/` — engine and modules (`localwriter-*`)
+- `apps/localwriter` — desktop app; `apps/localwriter-cli` — CLI/MCP
+- `apps/localwriter/src/legacy.rs` — what the Local Word → Local Writer rename left behind (the app was called Local Word,
+  id `localoffice`): at startup it moves the old-name folders (preferences, updater data and cache, AI
+  connections, portable), once and without overwriting, copies the keychain keys and reads `LOCALOFFICE_*` where `LOCALWRITER_*`
+  is not set. None of this is deleted: the old stays behind. The MSI keeps UpgradeCode and GUIDs; the old ProgIds leave
+  with the old product (MajorUpgrade) and the `LocalWriter.*` ones come in
+- `libs/` — vendored forks: `craft-libs` (b926b5c), `egui` (6d518fc), `winit` (a517b38),
+  `winprint.rs` (f084d35) and `winprint-gdi` (417ac3c - craft-libs pins two revs of
+  winprint.rs; gdi only exists in the old rev), `local-ai` (BYOK — API key/config;
+  source in `C:\Dev\Styx-Studios-Crates\local-ai`)
+- `i18n/locales/` — translation catalogs (common.tsv + localwriter.tsv per locale,
+  from craft-i18n @ 9205108), embedded by `crates/ui-egui/build.rs`
+- `assets/craft-fonts/` — CJK/Arabic/etc. fonts (craft-fonts @ b076417, build input
   `CRAFT_FONTS_DIR`)
-- `packaging/` — Windows (WiX/MSI), Linux (AppImage/deb/rpm/tar FHS com `install.sh`), Arch (PKGBUILD), macOS
-- `xtask/` — tarefas de build/CI (`cargo xtask ci`, `fmt`)
-- `scripts/check-mirror.sh` — confere as crates e os assets (`craft-fonts`) espelhados do `local-libs` contra a fonte (CI e `xtask ci`)
+- `packaging/` — Windows (WiX/MSI), Linux (AppImage/deb/rpm/FHS tar with `install.sh`), Arch (PKGBUILD), macOS
+- `xtask/` — build/CI tasks (`cargo xtask ci`, `fmt`)
+- `scripts/check-mirror.sh` — checks the crates and assets (`craft-fonts`) mirrored from `local-libs` against the source (CI and `xtask ci`)
 
 ## Agent-native (MCP)
-O app já é agent-native de origem (herdado do wordcraft): `crates/mcp` (servidor stdio + backends
-headless/remote), `crates/control-key` (chave do control channel, em arquivo ou
-`LOCALWRITER_CONTROL_KEY`), `localwriter-cli mcp` e `mcp --connect ADDR|PORT`. Com `--connect` o
-bridge fala com o app aberto (porta loopback; a chave só vai para 127.0.0.1) e re-tenta a cada
-chamada até ele abrir. O molde da suíte vive em **`craft-mcp`** (fonte `local-libs`, espelho em
-`libs/craft-libs/crates/mcp`) e é usado aqui para o `--connect` (porta nua/loopback). `run --script`
-aceita o job (`{file, template, commands, save}`), uma lista de passos ou JSON Lines;
-`commands --search TEXT` filtra o catálogo. Docs: `docs/mcp.md` e `docs/control-protocol.md`.
+The app is agent-native from its origin (inherited from wordcraft): `crates/mcp` (stdio server + headless/remote
+backends), `crates/control-key` (control channel key, in a file or
+`LOCALWRITER_CONTROL_KEY`), `localwriter-cli mcp` and `mcp --connect ADDR|PORT`. With `--connect` the
+bridge talks to the running app (loopback port; the key only goes to 127.0.0.1) and retries on every
+call until it opens. The suite's template lives in **`craft-mcp`** (source `local-libs`, mirror in
+`libs/craft-libs/crates/mcp`) and is used here for `--connect` (bare port/loopback). `run --script`
+accepts the job (`{file, template, commands, save}`), a list of steps or JSON Lines;
+`commands --search TEXT` filters the catalog. Docs: `docs/mcp.md` and `docs/control-protocol.md`.
 
 ## Build
 ```
 cargo build --locked          # debug
-cargo test --locked           # as fontes vendored entram sempre (.cargo/config.toml), igual ao CI
-cargo xtask ci                # o gate local: fmt, clippy, testes, i18n, assets, camadas,
-                              # cargo-deny e espelhos do local-libs
+cargo test --locked           # the vendored fonts are always included (.cargo/config.toml), same as CI
+cargo xtask ci                # the local gate: fmt, clippy, tests, i18n, assets, layers,
+                              # cargo-deny and local-libs mirrors
 packaging/windows/package.ps1 # MSI + portable (Windows)
 packaging/linux/package.sh    # AppImage/deb/rpm/tar (Linux)
 ```
 
-## Vendoring (como foi feito; reusar nos próximos apps)
-- `libs/<repo>` = clone do repo upstream **no rev exato** que o Cargo.toml original
-  pina, sem `.git`, com os git deps internos reescritos para path (ex.:
+## Vendoring (how it was done; reuse in the next apps)
+- `libs/<repo>` = clone of the upstream repo **at the exact rev** the original Cargo.toml
+  pins, without `.git`, with the internal git deps rewritten to path (e.g.:
   `libs/craft-libs/crates/print/Cargo.toml` → `../../../winprint.rs/`).
-- O `[patch.crates-io]` da raiz aponta egui/winit para `libs/`, krilla para
-  `libs/craft-libs/vendor/krilla/` (o patch do craft-libs não se aplica quando ele
-  é path dep de outro workspace — só o patch da raiz vale).
-- `libs/` mantém o estilo de origem: fmt do CI exclui `libs/`; o gate de assets
-  (`xtask assets`) também.
-- Ícones: `packaging/icons.sh` regenera tudo a partir de `assets/app-icon/localwriter.svg`
-  (viewBox 0 0 100 100, com width/height 1024; resvg + xtask ico + iconutil). Os outputs são commitados.
-- Ícones por tipo de arquivo: `packaging/file-icons.py` gera `assets/file-icons/` (um SVG por formato, variantes de
-  32 e 16 px e a folha de prova) e `icons.sh` empacota o `.ico` de cada um; a regra da família está no README de lá.
-  No Windows os `.ico` vão embutidos no `localwriter.exe` (ids 2 a 13, tabela no `build.rs`; o `DefaultIcon` de cada
-  ProgId no `.wxs` aponta `localwriter.exe,-<id>`); no Linux o `package.sh` instala o grupo Word/ODT/RTF no hicolor.
+- The root `[patch.crates-io]` points egui/winit to `libs/`, krilla to
+  `libs/craft-libs/vendor/krilla/` (craft-libs' patch does not apply when it
+  is a path dep of another workspace — only the root patch counts).
+- `libs/` keeps its origin style: CI's fmt excludes `libs/`; the assets gate
+  (`xtask assets`) does too.
+- Icons: `packaging/icons.sh` regenerates everything from `assets/app-icon/localwriter.svg`
+  (viewBox 0 0 100 100, with width/height 1024; resvg + xtask ico + iconutil). The outputs are committed.
+- Per-file-type icons: `packaging/file-icons.py` generates `assets/file-icons/` (one SVG per format, 32
+  and 16 px variants and the proof sheet) and `icons.sh` packs each one's `.ico`; the family rule is in the README there.
+  On Windows the `.ico` files are embedded in `localwriter.exe` (ids 2 to 13, table in `build.rs`; the `DefaultIcon` of each
+  ProgId in the `.wxs` points to `localwriter.exe,-<id>`); on Linux `package.sh` installs the Word/ODT/RTF group in hicolor.
 
 
-## Upstream e a pasta `C:\Dev\storytold`
+## Upstream and the `C:\Dev\storytold` folder
 
-Menções a `storytold/*` em código, comentários, docs e atribuições (NOTICE/ATTRIBUTION) são referência histórica e obrigação de licença. **Nada** é lido de `C:\Dev\storytold` em build, teste ou release: tudo vem do próprio repo (crates.io pinado pelo lock + `libs/`/`vendor/` vendored + CI que busca craft-fonts/craft-i18n do GitHub). Essa pasta existe somente como referência local para a skill `sync-upstream`.
+Mentions of `storytold/*` in code, comments, docs and attributions (NOTICE/ATTRIBUTION) are historical reference and a license obligation. **Nothing** is read from `C:\Dev\storytold` at build, test or release: everything comes from the repo itself (crates.io pinned by the lock + vendored `libs/`/`vendor/` + CI that fetches craft-fonts/craft-i18n from GitHub). That folder exists only as a local reference for the `sync-upstream` skill.
