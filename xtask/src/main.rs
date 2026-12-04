@@ -51,7 +51,7 @@ fn main() -> ExitCode {
         Some("fmt") => cmd_fmt(),
         Some("test") => cmd_test().and_then(|()| cmd_i18n_report()).and_then(|()| cmd_doctest()),
         Some("i18n-report") => cmd_i18n_report(),
-        Some("ci") => wix_check::run().and_then(|()| cmd_ci()),
+        Some("ci") => wix_check::around(cmd_ci),
         Some("wix") => wix_check::run(),
         Some("corpus") => cmd_corpus(rest.contains(&"--download")),
         Some("stats") => stats::run(&root(), rest.contains(&"--exact")),
