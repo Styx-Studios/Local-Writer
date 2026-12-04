@@ -56,7 +56,9 @@ impl Default for AiState {
             strip: ui::StatusStrip::default(),
             connections: ui::ConnectionsPanel::default(),
             connection: None,
-            loaded: false,
+            // A unit test never reads the user's store: it hands the panel a stub connection
+            // (`use_connection`) or none. The app reads the store the first time the panel opens.
+            loaded: cfg!(test),
             stream: None,
             models_job: None,
             artifact: crate::ai_artifact::Artifact::default(),
@@ -76,10 +78,19 @@ impl AiState {
             return;
         }
         self.loaded = true;
+        #[cfg(test)]
+        tests::STORE_READS.with(|reads| reads.set(reads.get() + 1));
         match ai::load_all() {
             Ok(all) => self.connection = all.into_iter().next(),
             Err(error) => self.error = Some(error),
         }
+    }
+
+    /// The connection in use: the settings dialog saves it, and a test replaces it with a stub so
+    /// no request leaves the machine. Once set, the store is not read again.
+    pub fn use_connection(&mut self, connection: Option<ai::Connection>) {
+        self.connection = connection;
+        self.loaded = true;
     }
 
     /// The connection in use, or why there is none.
@@ -525,6 +536,37 @@ mod tests {
         WordApp::new(localwriter_engine::Session::new(localwriter_engine::sample::sample_document()), crate::Services::default())
     }
 
+    thread_local! {
+        /// How many times this thread read the user's connections store (the kittest harness
+        /// draws on the test's own thread).
+        pub(super) static STORE_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+
+    /// `cargo test` never reads the user's AI connections: the whole shell with the panel open,
+    /// opened as the ribbon does (no stub) and as the visual QA does (a stub), draws without
+    /// touching the store, so a screenshot can't show the user's provider or model.
+    #[test]
+    fn the_tests_never_read_the_users_connections() {
+        STORE_READS.with(|reads| reads.set(0));
+        let mut plain = app();
+        plain.run("ui.ai", json!({"value": true})).expect("open the panel");
+        let mut seeded = app();
+        seeded.ai.open = true;
+        seeded.ai.seed_for_visual_qa();
+        for a in [plain, seeded] {
+            let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1100.0, 760.0)).build_ui_state(
+                |ui, app: &mut WordApp| {
+                    let ctx = ui.ctx().clone();
+                    app.logic(&ctx);
+                    app.ui(ui);
+                },
+                a,
+            );
+            h.run_steps(4);
+        }
+        assert_eq!(STORE_READS.with(std::cell::Cell::get), 0, "a test read the user's AI connections");
+    }
+
     /// Home ? AI is a UI command: no value toggles the panel, `value` opens or closes it, and a
     /// value of another type is refused.
     #[test]
@@ -761,13 +803,13 @@ new item two",
         /// Visual QA: a saved connection and a transcript with markdown, without a request.
         #[cfg(test)]
         pub(crate) fn seed_for_visual_qa(&mut self) {
-            self.connection = Some(ai::Connection {
+            self.use_connection(Some(ai::Connection {
                 id: "qa".into(),
                 provider: "custom".into(),
                 label: "Local QA".into(),
                 base_url: String::new(),
                 model: "qa-model".into(),
-            });
+            }));
             self.panel.push_answer(
                 "The **Open Studio Handbook** in *plain* words:\n\n- **Objective:** a shared atelier.\n- `Rule`: clean as you go.\n\n### Notes\nAnyone can join.",
             );
