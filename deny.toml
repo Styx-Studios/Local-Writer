@@ -1,10 +1,16 @@
+# Os trechos entre ">>> comum" e "<<< comum" são a política da suíte: vêm do deny.toml do molde
+# (local-app-template) e o check-workflows.py (dev-notes) acusa edição feita aqui. Exceção que vale para
+# todos muda no molde e propaga com `check-workflows.py --write`; a do app fica fora dos trechos.
+# >>> comum (molde)
 # cargo-deny: a política de dependências da suíte (o CI roda `cargo deny check bans licenses sources
 # advisories`; local: `cargo xtask ci`). Só licenças permissivas no código: copyleft (GPL, AGPL, LGPL)
 # nunca é linkado — ferramenta assim só roda como processo externo.
 
 [graph]
 all-features = true
+# <<< comum
 
+# >>> comum (molde)
 [licenses]
 confidence-threshold = 0.9
 allow = [
@@ -19,8 +25,10 @@ allow = [
     "Unicode-3.0",
     "BSL-1.0",
     "CC0-1.0",
+# <<< comum
 ]
 
+# >>> comum (molde)
 [licenses.private]
 ignore = true
 
@@ -29,6 +37,7 @@ ignore = true
 [[licenses.exceptions]]
 crate = "epaint_default_fonts"
 allow = ["OFL-1.1", "Ubuntu-font-1.0"]
+# <<< comum
 
 # A lista de CAs que o rustls-platform-verifier traz no Linux é dado CDLA-Permissive-2.0 (permissiva).
 [[licenses.exceptions]]
@@ -46,18 +55,22 @@ allow = ["CDLA-Permissive-2.0"]
 crate = "option-ext"
 allow = ["MPL-2.0"]
 
+
+# >>> comum (molde)
 [bans]
 multiple-versions = "allow"
 wildcards = "deny"
 allow-wildcard-paths = true
+# Sem C embutido (auditoria A-005): `aws-lc-*` compila C (CMake) e `ring` traz C e assembly; a suíte é
+# Rust puro. O `ring` pode aparecer no Cargo.lock como opção não usada do rustls-webpki.
 deny = [
-    # No embedded C (audit A-005): `aws-lc-*` is not in the lock; `ring` only sits there as an
-    # unused option of rustls-webpki.
     { crate = "aws-lc-sys" },
     { crate = "aws-lc-rs" },
     { crate = "ring" },
+# <<< comum
 ]
 
+# >>> comum (molde)
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
@@ -75,10 +88,11 @@ ignore = [
     # servidor com chave pública; não decifra, não assina, não opera chave privada.
     { id = "RUSTSEC-2023-0071", reason = "rsa sem patch (Marvin); o cliente só verifica com chave pública" },
     { id = "RUSTSEC-2026-0387", reason = "crypto-bigint/elliptic-curve via rustls-rustcrypto; sem operação com chave privada" },
-    { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained; sem vulnerabilidade, vem do código do app, não do craft-update (jiff)" },
     { id = "RUSTSEC-2024-0436", reason = "paste unmaintained; proc macro só em tempo de compilação" },
     { id = "RUSTSEC-2026-0370", reason = "zvariant unmaintained; pilha D-Bus do Linux (portal/acessibilidade)" },
     { id = "RUSTSEC-2026-0371", reason = "zbus_names unmaintained; pilha D-Bus do Linux (portal/acessibilidade)" },
     { id = "RUSTSEC-2026-0372", reason = "zvariant_derive unmaintained; pilha D-Bus do Linux (portal/acessibilidade)" },
+# <<< comum
+    { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained; sem vulnerabilidade, vem do código do app, não do craft-update (jiff)" },
     { id = "RUSTSEC-2024-0370", reason = "proc-macro-error unmaintained; proc macro só em tempo de compilação" },
 ]
