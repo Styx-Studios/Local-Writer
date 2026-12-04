@@ -1,64 +1,126 @@
 <p align="center">
-  <img src="assets/app-icon/hicolor/256x256/apps/com.local.localoffice.png" width="128" height="128" alt="Local Word icon: a document page and pen on a blue tile">
+  <img src="assets/app-icon/hicolor/256x256/apps/com.local.localwriter.png" width="96" height="96" alt="Local Writer icon">
 </p>
 
-<h1 align="center">Local Word</h1>
+<h1 align="center">Local Writer</h1>
 
 <p align="center">
-  <b>Writing and document design; an open-source, modern word processor, built in pure Rust.</b>
+  A word processor for Windows and Linux that reads and writes .docx. Works offline, needs no account, written in Rust.<br>
+  <a href="https://github.com/Styx-Studios/Local-Writer/releases/latest">Download</a> ·
+  <a href="ROADMAP.md">Roadmap and status</a> ·
+  <a href="#where-it-comes-from">Where it comes from</a> ·
+  <a href="#how-it-is-made">How it is made</a>
 </p>
 
-<p align="center">
-  A fast, open-source word processor with a familiar workflow: the ribbon, styles,
-  tables, track changes, references and mail merge. It reads and writes .docx, runs natively on
-  Windows and Linux (x86_64 and aarch64).<br>
-</p>
+<!-- README-SHOT: a real document open in the current shell; dark and light -->
 
-<p align="center">
-  <a href="https://github.com/Anon5T4R/local-office"><b>Local Word on GitHub</b></a>
-</p>
+## What it does
 
-<br>
+- A familiar workflow: the ribbon, styles with a live gallery, lists, tables, references, track
+  changes and comments, and mail merge.
+- Opens and saves `.docx`, and also `.odt`, `.rtf`, `.html`, `.md`, `.tex` (LaTeX) and `.txt`;
+  opens legacy 97-2003 `.doc`.
+- Exports PDF with real, selectable text, links and bookmarks. Prints.
+- Spelling and grammar checks that work offline.
+- An optional AI assistant with your own provider: it reads the document and, when you ask, rewrites
+  it with real formatting as one undo step.
+- Runs the same commands from the command line, or lets an AI agent drive the open app over MCP
+  ([docs/mcp.md](docs/mcp.md)).
 
+What works well, what is weak and what is planned is in the [roadmap](ROADMAP.md).
 
-## Why Local Word
+## Download
 
-- **Familiar.** Ribbon tabs, groups, shortcuts and behaviour: Enter continues a list,
-  Tab demotes it, Ctrl/⌘+B bolds the word under the caret, the Styles gallery previews styles live,
-  F4 repeats, F7 checks spelling, F8 extends the selection.
-- **Your files.** Opens and saves .docx (OOXML), and also .odt, .rtf, .html, .md, .tex (LaTeX), .txt; opens legacy 97-2003 .doc; exports PDF
-  with real, selectable text, links and bookmarks.
-- **Fast.** Paragraph layout is cached, so typing in a 188-page document re-lays it out in about
-  1.4 ms; pages render on demand.
-- **Everywhere.** One Rust codebase for Windows and Linux. No Electron, no
-  Tauri: native [egui](https://github.com/emilk/egui) on the GPU.
-- **Built for agents.** Every action is a command with an id. The same commands drive the
-  ribbon, keyboard shortcuts, the command search, a command-line tool, a JSON control channel and
-  an MCP server.
-- **Private.** Spelling, grammar and everything else work offline.
-- **Open.** MIT OR Apache-2.0. Clean-room: built from public specifications and observation, with
-  every asset original or openly licensed.
+Windows 10/11 (x64): `.msi` installer for all users (needs admin), `-user` `.msi` installer for your
+account only (no admin), or portable `.zip`. Linux (x86_64): `.AppImage`, `.deb`, `.rpm`, Arch
+`.pkg.tar.zst` or `.tar.gz`, and the command-line tool on its own. All in
+[Releases](https://github.com/Styx-Studios/Local-Writer/releases/latest). macOS is not published.
 
+Each release has a `SHA256SUMS.txt` with the SHA-256 of every file. To check a download, compare
+its hash with the file's line there (`sha256sum <file>` on Linux, `Get-FileHash <file>` in
+PowerShell). The in-app updater makes the same check and refuses a file that doesn't match.
+
+## Network and privacy
+
+- Your documents never leave the computer.
+- On start, the app asks GitHub if a newer version exists. If you accept an update, it downloads it
+  from this repository's releases. "Check for updates at startup" in File › Options turns the check
+  off.
+- The AI assistant does nothing until you add a provider and your own key (any OpenAI-compatible
+  service, or a local server such as llama.cpp or Ollama). The text you send goes only to that
+  provider.
+- No account, analytics or crash reporting.
+
+## Where it comes from
+
+Local Writer is a fork of [WordCraft](https://github.com/storytold/wordcraft) by
+[ArtCraft](https://getartcraft.com), licensed MIT or Apache-2.0. The document model, the layout
+engine and the `.docx` reader and writer are their work, and so is the decision to write it all in
+Rust.
+
+**Why a fork.** We wanted a set of desktop apps that look and behave the same, update the same way,
+and follow our own priorities: Windows and Linux first, files that stay local, AI only with your own
+key, and agents able to drive every app. A fork lets us decide that without asking the upstream to
+change direction.
+
+**What changed here:** name, icon and app identifiers (the app was called Local Word before); the
+shell shared by all Local apps (command palette, Automatic/Light/Dark themes, the AI panel, the
+update card); our own updater, which checks each download against its SHA-256, and our own release
+pipeline; live automation through `craft-mcp`, shared by every Local app.
+
+**What we still take from upstream:** bug fixes that matter to us (crashes, data loss, security,
+file compatibility), reviewed one by one and adapted. Each sync is recorded in
+[docs/UPSTREAM-SYNC.md](docs/UPSTREAM-SYNC.md).
+
+## How it is made
+
+Local Writer follows the same rules as every Local app: local files and no account, Rust only
+(including the UI and the cryptography), one self-contained repository per app, forks with selective
+sync, governed dependencies, releases built from a tag, optional AI with your own provider, and MCP
+so agents can use the app. Most of the code is written by AI coding agents from written plans,
+reviewed by the maintainer and held to the same checks and CI. The reasons for each decision:
+[How we make the Local apps](https://github.com/Styx-Studios/.github/blob/main/profile/README.md#how-we-make-the-local-apps).
+
+## Build from source
+
+Rust 1.95 or newer.
+
+```sh
+git clone https://github.com/Styx-Studios/Local-Writer
+cd Local-Writer
+cargo run --release -p localwriter     # the app
+cargo xtask ci                         # all local checks
+```
+
+How the code is organized: [docs/architecture.md](docs/architecture.md).
+
+## The Local apps
+
+[Local Writer](https://github.com/Styx-Studios/Local-Writer) ·
+[Local Sheets](https://github.com/Styx-Studios/Local-Sheets) ·
+[Local Slides](https://github.com/Styx-Studios/Local-Slides) ·
+[Local PDF](https://github.com/Styx-Studios/Local-PDF) ·
+[Local Keys](https://github.com/Styx-Studios/Local-Keys) ·
+[Local Image](https://github.com/Styx-Studios/Local-Image) ·
+[Local Photo](https://github.com/Styx-Studios/Local-Photo) ·
+[Local Raster](https://github.com/Styx-Studios/Local-Raster) ·
+[Local Vector](https://github.com/Styx-Studios/Local-Vector) ·
+[Local Player](https://github.com/Styx-Studios/Local-Player) ·
+[Local Sound](https://github.com/Styx-Studios/Local-Sound) ·
+[Local Notebook](https://github.com/Styx-Studios/Local-Notebook) ·
+[Local Mind](https://github.com/Styx-Studios/Local-Mindmap) ·
+[Local Agenda](https://github.com/Styx-Studios/Local-Agenda) ·
+[Local Utils](https://github.com/Styx-Studios/Local-Utils)
 
 ## License and credits
 
-Local Word is dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option.
-Copyright (c) 2026 ArtCraft Team and the Local Word contributors. Required notices are in [NOTICE](NOTICE).
-
-Bundled fonts, icons, images and other assets keep their own open licenses; each one is listed
-with its author, source and license in [ATTRIBUTION.md](ATTRIBUTION.md).
+MIT or Apache-2.0, at your option ([LICENSE-MIT](LICENSE-MIT), [LICENSE-APACHE](LICENSE-APACHE),
+[NOTICE](NOTICE)). The original WordCraft authors' credits, and every bundled font, icon and image
+with its license, are in [ATTRIBUTION.md](ATTRIBUTION.md).
 
 The English spelling dictionary and hyphenation come from Grady Ward's public-domain Moby
-Hyphenator II word list. Polish spelling reads the Hunspell `pl_PL` dictionary installed on the system (not bundled), as
-do Russian, Portuguese, Czech, Italian, Croatian and Turkish spelling (how to install them:
-[docs/spelling-dictionaries.md](docs/spelling-dictionaries.md)), and
-Polish hyphenation the TeX patterns by Hanna Kołodziejska, Bogusław Jackowski and Marek Ryćko (MIT
-option). The sample documents and templates are original text written for Local Word.
-
-Local Word is an independent fork of WordCraft, maintained by Anon5T4R in the Local suite.
-"WordCraft" and "ArtCraft" are names of the upstream project and its team; this repository uses
-only the Local Word name.
-
-<p align="center">
-  <sub>Suíte Local — apps locais, sem conta, sem telemetria.</sub>
-</p>
+Hyphenator II word list. Polish, Russian, Portuguese, Czech, Italian, Croatian and Turkish spelling
+read the Hunspell dictionary installed on the system, not bundled
+([docs/spelling-dictionaries.md](docs/spelling-dictionaries.md)). Polish hyphenation uses the TeX
+patterns by Hanna Kołodziejska, Bogusław Jackowski and Marek Ryćko (MIT option). The sample
+documents and templates are original text written for Local Writer.
