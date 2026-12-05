@@ -53,6 +53,11 @@ fn main() {
     for l in lines {
         if let Some(p) = l.get("shot").and_then(|v| v.as_str()) {
             step_n(&mut harness, 4);
+            // The caret blinks on the real clock, so the same script would draw it in one run and
+            // not in the next. A capture always shows it lit: the blink is told it has not started
+            // counting, for the pass that is saved, so two captures compare pixel by pixel.
+            harness.state_mut().canvas.caret_visible_since = f64::INFINITY;
+            step(&mut harness);
             match harness.render() {
                 Ok(img) => {
                     img.save(p).expect("save png");
