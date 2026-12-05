@@ -56,7 +56,7 @@ changing anything:** the rules below are the summary, not the whole.
   connections, portable), once and without overwriting, copies the keychain keys and reads `LOCALOFFICE_*` where `LOCALWRITER_*`
   is not set. None of this is deleted: the old stays behind. The MSI keeps UpgradeCode and GUIDs; the old ProgIds leave
   with the old product (MajorUpgrade) and the `LocalWriter.*` ones come in
-- `libs/` — vendored forks: `craft-libs` (b926b5c), `egui` (6d518fc), `winit` (a517b38),
+- `libs/` — vendored forks: `craft-libs` (b926b5c), `egui` (079906a), `winit` (3fd7ae6),
   `winprint.rs` (f084d35) and `winprint-gdi` (417ac3c - craft-libs pins two revs of
   winprint.rs; gdi only exists in the old rev), `local-ai` (BYOK — API key/config;
   source in `C:\Dev\Styx-Studios-Crates\local-ai`)
