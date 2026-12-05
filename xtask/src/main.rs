@@ -10,6 +10,7 @@ mod parity;
 mod stats;
 mod version;
 mod visual_diff;
+mod wix_check;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
@@ -18,6 +19,8 @@ const USAGE: &str = "\
 usage: cargo xtask <command>
 
 commands:
+  wix             the Windows installer sources still build with WiX (local-libs wix-check;
+                  Windows only; also first in `ci`)
   fmt             fmt --check for the workspace's own packages (never the vendored trees in libs/)
   assets          check that every icon/image/font/asset is attributed in ATTRIBUTION.md
   layers          enforce the crate dependency layering (plan/architecture.md §3)
@@ -48,7 +51,8 @@ fn main() -> ExitCode {
         Some("fmt") => cmd_fmt(),
         Some("test") => cmd_test().and_then(|()| cmd_i18n_report()).and_then(|()| cmd_doctest()),
         Some("i18n-report") => cmd_i18n_report(),
-        Some("ci") => cmd_ci(),
+        Some("ci") => wix_check::around(cmd_ci),
+        Some("wix") => wix_check::run(),
         Some("corpus") => cmd_corpus(rest.contains(&"--download")),
         Some("stats") => stats::run(&root(), rest.contains(&"--exact")),
         Some("parity") => parity::run(&root()),
