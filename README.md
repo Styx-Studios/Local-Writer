@@ -29,6 +29,22 @@
 
 What works well, what is weak and what is planned is in the [roadmap](ROADMAP.md).
 
+### Keyboard only and screen readers
+
+`Tab` and `Shift+Tab` walk every control of each screen and dialog, and `Space` or `Enter` activates the focused
+one; a test walks them on every change, so a control that Tab cannot reach fails the build. Controls announce a
+name and a role to screen readers through AccessKit (UI Automation on Windows, AT-SPI on Linux). We have not yet
+run the app end to end with NVDA, Narrator or Orca: if something reads wrong or cannot be reached, please open an
+issue.
+
+Two places differ, on purpose. In the document, `Tab` types a tab (or indents) like in any word processor, so
+the test lifts that one lock to walk the rest of the screen; `F6` and `Shift+F6` move the keyboard from the
+document through the open panes and back, and `Alt` shows the ribbon's key tips. The document text and the
+caret are exposed to screen readers as text, not only painted. The title-bar close box of a dialog takes no
+`Tab` stop (`Esc` closes the dialog), and the box that records a shortcut in Customize Keyboard keeps `Tab` for
+the shortcut, so the controls after it are not walked by the test.
+
+
 ## Download
 
 Windows 10/11 (x64): `.msi` installer for all users (needs admin), `-user` `.msi` installer for your
