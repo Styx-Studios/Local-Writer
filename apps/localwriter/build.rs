@@ -42,7 +42,7 @@ fn main() {
     }
     res.set("ProductName", "Local Writer")
         .set("FileDescription", "Local Writer word processor")
-        .set("CompanyName", "Learning Machines LLC")
+        .set("CompanyName", "Styx Studios")
         .set("LegalCopyright", "Copyright (c) the Local Writer authors. MIT OR Apache-2.0.")
         .set("OriginalFilename", "localwriter.exe")
         .set("InternalName", "localwriter");
