@@ -1572,6 +1572,23 @@ fn dialog_top_key() -> egui::Id {
     egui::Id::unique("dialog_top")
 }
 
+/// The text boxes of the open dialog that already took the keyboard when the dialog opened.
+fn dialog_focused_key() -> egui::Id {
+    egui::Id::unique("dialog_focused")
+}
+
+/// Gives `field` the keyboard once, when its dialog opens. Asking on every frame (or whenever the
+/// box lacks focus) would pull the keyboard back from the next control each time Tab leaves it, so
+/// nothing after the box could be reached from the keyboard.
+fn focus_on_open(ui: &Ui, field: &egui::Response) {
+    let key = dialog_focused_key();
+    let done = ui.data(|d| d.get_temp::<Vec<egui::Id>>(key)).is_some_and(|ids| ids.contains(&field.id));
+    if !done {
+        field.request_focus();
+        ui.data_mut(|d| d.get_temp_mut_or_default::<Vec<egui::Id>>(key).push(field.id));
+    }
+}
+
 /// Frames a dialog stays centred: the first one measures it, the second centres that size.
 const DIALOG_CENTRED_FRAMES: u8 = 2;
 
@@ -1605,6 +1622,7 @@ fn count_dialog_frame(ctx: &egui::Context, id: egui::Id) {
 pub fn show(app: &mut WordApp, ctx: &egui::Context) {
     let Some(mut d) = app.dialog.take() else {
         ctx.data_mut(|d| d.remove::<(egui::Id, u8)>(dialog_top_key()));
+        ctx.data_mut(|d| d.remove::<Vec<egui::Id>>(dialog_focused_key()));
         return;
     };
     let mut close = false;
@@ -2840,11 +2858,9 @@ fn body(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
                 ui.ctx().input_mut(|i| i.events.retain(|e| !swallow_shortcut_text(swallow, e)));
             }
             let r = ui.add(egui::TextEdit::singleline(query).hint_text(tl!("Type a command, e.g. \"insert table\"")).desired_width(380.0));
-            // Only when it lacks focus: `request_focus` always interrupts IME, and on X11 that
-            // recreates the XIM context, so asking every frame left fcitx taking no keys (#2986).
-            if !r.has_focus() {
-                r.request_focus();
-            }
+            // Once, when the dialog opens: `request_focus` always interrupts IME (asking every frame left
+            // fcitx taking no keys on X11, #2986), and Tab could not leave the box.
+            focus_on_open(ui, &r);
             let reg = app.session.registry.clone();
             // An empty box suggests a few common commands, as Word's Search does.
             let mut hits: Vec<&localwriter_engine::CommandSpec> = if query.trim().is_empty() {
@@ -3059,8 +3075,8 @@ fn body(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
             ui.horizontal(|ui| {
                 ui.label(tl!("Password:"));
                 let r = ui.add(egui::TextEdit::singleline(password.as_mut_string()).password(true).desired_width(220.0));
-                if password.is_empty() && !r.has_focus() {
-                    r.request_focus();
+                if password.is_empty() {
+                    focus_on_open(ui, &r);
                 }
             });
             if !message.is_empty() {
@@ -3093,8 +3109,8 @@ fn body(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
             egui::Grid::new("encrypt_password").num_columns(2).spacing(vec2(10.0, 6.0)).show(ui, |ui| {
                 ui.label(tl!("Password:"));
                 let r = ui.add(egui::TextEdit::singleline(password.as_mut_string()).password(true).desired_width(220.0));
-                if password.is_empty() && confirm.is_empty() && !r.has_focus() {
-                    r.request_focus();
+                if password.is_empty() && confirm.is_empty() {
+                    focus_on_open(ui, &r);
                 }
                 ui.end_row();
                 ui.label(tl!("Confirm password:"));
@@ -3141,8 +3157,8 @@ fn body(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         Dialog::FieldCode { code, edit, message } => {
             ui.label(tl!("Field codes:"));
             let r = ui.add(egui::TextEdit::singleline(code).desired_width(320.0).font(egui::TextStyle::Monospace));
-            if !r.has_focus() && code.is_empty() {
-                r.request_focus();
+            if code.is_empty() {
+                focus_on_open(ui, &r);
             }
             ui.label(egui::RichText::new("PAGE · NUMPAGES · DATE \\@ \"MMMM d, yyyy\" · AUTHOR · TITLE · SEQ Figure").small().weak());
             if !message.is_empty() {
@@ -4202,9 +4218,7 @@ fn goto_body(app: &mut WordApp, ui: &mut Ui, what: &mut GoToWhat, target: &mut S
             GoToWhat::Page => {
                 let label = ui.label(tl!("Enter page number:"));
                 let r = ui.add(egui::TextEdit::singleline(target).desired_width(220.0)).labelled_by(label.id);
-                if !r.has_focus() {
-                    r.request_focus();
-                }
+                focus_on_open(ui, &r);
                 ui.label(egui::RichText::new(tl!("Type +2 or -1 to move from the page you are on.")).weak());
             }
             GoToWhat::Bookmark => {
@@ -4290,9 +4304,7 @@ fn icons_body(app: &mut WordApp, ui: &mut Ui, query: &mut String, category: &mut
     ui.set_width(560.0);
     // Typing goes to the search box (never to the document behind the dialog).
     let r = ui.add(egui::TextEdit::singleline(query).hint_text(tl!("Search icons")).desired_width(560.0));
-    if !r.has_focus() {
-        r.request_focus();
-    }
+    focus_on_open(ui, &r);
     ui.add_space(4.0);
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
