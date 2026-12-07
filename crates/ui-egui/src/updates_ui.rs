@@ -208,3 +208,14 @@ mod tests {
         assert!(!check_at_start(&off, true), "off, the check at start doesn't run");
     }
 }
+
+/// Test hook: the app's updater answers `release` as the newer version, with no network and no
+/// pinned-version file of the user's; the next `check` brings up the update card.
+#[cfg(test)]
+pub(crate) fn offer_for_test(app: &mut WordApp, release: craft_update::Release) {
+    let pins = std::env::temp_dir().join("localwriter-offer-for-test-no-such-dir").join("versions.json");
+    app.updates_rt.updater = Updater::new(&craft_update::suite::LOCALWRITER, env!("CARGO_PKG_VERSION"))
+        .with_source(std::sync::Arc::new(move || Ok(Some(release.clone()))))
+        .with_pins_path(pins);
+    check(app);
+}

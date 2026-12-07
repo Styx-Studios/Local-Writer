@@ -338,3 +338,231 @@ fn the_accent_reads_on_both_themes() {
         }
     }
 }
+
+/// One screen of the keyboard-reach walk: its name, the app in that state, and the options for the walk.
+type Reach = (String, Box<dyn Fn() -> WordApp>, craft_a11y::Options);
+
+/// Every screen of the app: the shell with a document, each ribbon tab, the Backstage pages, each
+/// pane, the AI panel, every dialog and the update card.
+fn reach_screens() -> Vec<Reach> {
+    let default = craft_a11y::Options::default;
+    let mut out: Vec<Reach> = Vec::new();
+    out.push(("document".into(), Box::new(app_with_content), default()));
+    out.push(("a table selected".into(), Box::new(app_in_table), default()));
+    out.push(("a picture selected".into(), Box::new(app_picture), default()));
+    out.push(("a chart selected".into(), Box::new(app_chart), default()));
+    for tab in crate::ribbon::TABS.iter().filter(|t| **t != "File") {
+        out.push((
+            format!("ribbon tab {tab}"),
+            Box::new(move || {
+                let mut app = app_with_content();
+                let _ = app.run("ui.tab", serde_json::json!({ "tab": tab }));
+                app
+            }),
+            default(),
+        ));
+    }
+    for page in ["home", "new", "open", "info", "recover", "save", "saveAs", "print", "export", "close", "options"] {
+        out.push((
+            format!("backstage {page}"),
+            Box::new(move || {
+                let mut app = app_with_content();
+                let _ = app.run("ui.backstage", serde_json::json!({ "value": true, "page": page }));
+                app
+            }),
+            default(),
+        ));
+    }
+    for command in [
+        "view.navigationPane",
+        "edit.clipboardPane",
+        "view.stylesPane",
+        "styles.inspector",
+        "view.accessibilityPane",
+        "view.altTextPane",
+        "view.formatShapePane",
+        "view.commentsPane",
+    ] {
+        out.push((
+            format!("pane {command}"),
+            Box::new(move || {
+                let mut app = app_picture();
+                app.run(command, serde_json::json!({ "value": true })).unwrap_or_else(|e| panic!("{command}: {e}"));
+                app
+            }),
+            default(),
+        ));
+    }
+    for nav_tab in ["headings", "pages", "results"] {
+        out.push((
+            format!("navigation pane, {nav_tab}"),
+            Box::new(move || {
+                let mut app = app_with_content();
+                let _ = app.run("view.navigationPane", serde_json::json!({ "value": true }));
+                app.ui.nav_tab = nav_tab.into();
+                app
+            }),
+            default(),
+        ));
+    }
+    out.push((
+        "pane Restrict Editing".into(),
+        Box::new(|| {
+            let mut app = app_with_content();
+            app.restrict = crate::dialogs_review::RestrictPane {
+                open: true,
+                formatting: true,
+                show_styles: true,
+                editing: true,
+                asking: true,
+                ..Default::default()
+            };
+            app
+        }),
+        default(),
+    ));
+    // The AI panel never reads the user's store: no connection, or a stub one that sends nothing.
+    out.push((
+        "AI panel, no connection".into(),
+        Box::new(|| {
+            let mut app = app_with_content();
+            app.ai.use_connection(None);
+            app.ai.open = true;
+            app
+        }),
+        default(),
+    ));
+    out.push((
+        "AI panel, with a connection".into(),
+        Box::new(|| {
+            let mut app = app_with_content();
+            app.ai.seed_for_visual_qa();
+            app.ai.open = true;
+            app
+        }),
+        default(),
+    ));
+    out.push((
+        "AI connections".into(),
+        Box::new(|| {
+            let mut app = app_with_content();
+            app.ai.use_connection(None);
+            app.ai.open = true;
+            app.ai.settings_open = true;
+            app
+        }),
+        default(),
+    ));
+    for &name in DIALOGS {
+        out.push((
+            format!("dialog {name}"),
+            Box::new(move || {
+                let builders: [fn() -> WordApp; 6] = [app_with_content, app_in_table, app_picture, app_chart, app_selected_text, app_in_field];
+                for build in builders {
+                    let mut app = build();
+                    if let Some(dialog) = crate::dialogs::Dialog::open(name, &mut app) {
+                        app.dialog = Some(dialog);
+                        return app;
+                    }
+                }
+                panic!("the dialog did not open on any document the test builds");
+            }),
+            default(),
+        ));
+    }
+    out.push((
+        "update card".into(),
+        Box::new(|| {
+            let mut app = app_with_content();
+            let release = craft_update::Release {
+                version: craft_update::version::parse("99.0.0"),
+                tag: "v99.0.0".into(),
+                name: "Local Writer 99.0.0".into(),
+                ..Default::default()
+            };
+            crate::updates_ui::offer_for_test(&mut app, release);
+            app
+        }),
+        default(),
+    ));
+    out
+}
+
+/// A harness for the keyboard-reach walk.
+///
+/// TODO(a11y): the document surface owns Tab by design (it inserts a tab or indents: `canvas.rs`
+/// sets a focus lock with `tab: true` while the page has the keyboard), so a walk that reaches it stops
+/// there and everything after it in the order goes unchecked. Only that lock is lifted here, after
+/// each frame, so Tab moves on from the page (and is not typed into it); the app's behaviour is unchanged.
+/// The keyboard leaves the page with F6 (it moves through the open panes and back, `panes.rs`) or through the menus and
+/// shortcuts; names and every other control are still checked.
+fn reach_harness(app: WordApp) -> Harness<'static, WordApp> {
+    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).with_step_dt(1.0 / 60.0).build_ui_state(
+        |ui, app: &mut WordApp| {
+            let ctx = ui.ctx().clone();
+            // egui has moved the focus already; the page must not also type the Tab into the document
+            if app.canvas.focused {
+                ctx.input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Key { key: egui::Key::Tab, .. })));
+            }
+            app.logic(&ctx);
+            app.ui(ui);
+            if let Some((id, _)) = app.canvas.widget_id {
+                ctx.memory_mut(|m| {
+                    if m.has_focus(id) {
+                        m.set_focus_lock_filter(id, egui::EventFilter::default());
+                    }
+                });
+            }
+        },
+        app,
+    );
+    h.run_steps(4);
+    h
+}
+
+/// Keyboard reach: with the whole app built in a harness, Tab stops at every enabled input widget of
+/// each screen, pane and dialog (`craft_a11y::not_reached_by_tab`).
+#[test]
+fn tab_reaches_every_control() {
+    let mut problems = Vec::new();
+    for (name, build, options) in reach_screens() {
+        // kittest's own check (a widget without an accessible name) panics: kept as a finding, so one
+        // run lists every screen that has a problem
+        let walked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let mut h = reach_harness(build());
+            if name == "update card" {
+                // the check answers from its own thread
+                for _ in 0..100 {
+                    h.run_steps(2);
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
+            }
+            let close_box = crate::window_close::geometry(&h.ctx).width;
+            craft_a11y::not_reached_by_tab(&mut h, &options)
+                .into_iter()
+                .filter(|f| {
+                    // The title bar's close box of a floating window is pointer-only on purpose (`window_close.rs`:
+                    // like a caption button, and Esc closes the dialog); a dialog button named Close has another size.
+                    let close_box = f.role == egui::accesskit::Role::Button && f.name == "Close" && (f.rect.width() - close_box).abs() < 1.0;
+                    // TODO(a11y): the shortcut box of Customize Keyboard records the next key combination, Tab
+                    // included, by design (`dialogs_keyboard.rs`: it locks Tab and Esc closes the dialog), so the
+                    // controls after it in the order are not walked. Only that trap is left out.
+                    let shortcut_box = name == "dialog customizeKeyboard"
+                        && matches!(f.problem, craft_a11y::Problem::Trap { .. })
+                        && f.role == egui::accesskit::Role::Unknown
+                        && f.name.is_empty();
+                    !close_box && !shortcut_box
+                })
+                .map(|f| f.to_string())
+                .collect::<Vec<_>>()
+        }));
+        match walked {
+            Ok(findings) => problems.extend(findings.into_iter().map(|f| format!("{name}: {f}"))),
+            Err(payload) => {
+                let why = payload.downcast_ref::<String>().cloned().or_else(|| payload.downcast_ref::<&str>().map(|s| (*s).to_string()));
+                problems.push(format!("{name}: panicked: {}", why.unwrap_or_default()));
+            }
+        }
+    }
+    assert!(problems.is_empty(), "Tab does not reach: {problems:#?}");
+}
