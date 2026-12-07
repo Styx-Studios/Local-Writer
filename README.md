@@ -44,7 +44,6 @@ caret are exposed to screen readers as text, not only painted. The title-bar clo
 `Tab` stop (`Esc` closes the dialog), and the box that records a shortcut in Customize Keyboard keeps `Tab` for
 the shortcut, so the controls after it are not walked by the test.
 
-
 ## Download
 
 Windows 10/11 (x64): `.msi` installer for all users (needs admin), `-user` `.msi` installer for your
