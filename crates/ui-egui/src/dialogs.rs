@@ -3109,7 +3109,8 @@ fn body(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
             ui.add_space(4.0);
             egui::Grid::new("encrypt_password").num_columns(2).spacing(vec2(10.0, 6.0)).show(ui, |ui| {
                 let password_label = ui.label(tl!("Password:"));
-                let r = ui.add(egui::TextEdit::singleline(password.as_mut_string()).password(true).desired_width(220.0)).labelled_by(password_label.id);
+                let r =
+                    ui.add(egui::TextEdit::singleline(password.as_mut_string()).password(true).desired_width(220.0)).labelled_by(password_label.id);
                 if password.is_empty() && confirm.is_empty() {
                     focus_on_open(ui, &r);
                 }
