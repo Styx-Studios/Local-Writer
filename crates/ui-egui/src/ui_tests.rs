@@ -472,6 +472,16 @@ fn reach_screens() -> Vec<Reach> {
         ));
     }
     out.push((
+        "dialog newLabel".into(),
+        Box::new(|| {
+            let mut app = app_with_content();
+            let form = crate::dialogs_refs::CaptionForm::read(&app);
+            app.dialog = Some(crate::dialogs::Dialog::Refs(Box::new(crate::dialogs_refs::RefsDialog::NewLabel(form))));
+            app
+        }),
+        default(),
+    ));
+    out.push((
         "update card".into(),
         Box::new(|| {
             let mut app = app_with_content();
