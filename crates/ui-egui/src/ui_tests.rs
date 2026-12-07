@@ -346,11 +346,12 @@ type Reach = (String, Box<dyn Fn() -> WordApp>, craft_a11y::Options);
 /// pane, the AI panel, every dialog and the update card.
 fn reach_screens() -> Vec<Reach> {
     let default = craft_a11y::Options::default;
-    let mut out: Vec<Reach> = Vec::new();
-    out.push(("document".into(), Box::new(app_with_content), default()));
-    out.push(("a table selected".into(), Box::new(app_in_table), default()));
-    out.push(("a picture selected".into(), Box::new(app_picture), default()));
-    out.push(("a chart selected".into(), Box::new(app_chart), default()));
+    let mut out: Vec<Reach> = vec![
+        ("document".into(), Box::new(app_with_content), default()),
+        ("a table selected".into(), Box::new(app_in_table), default()),
+        ("a picture selected".into(), Box::new(app_picture), default()),
+        ("a chart selected".into(), Box::new(app_chart), default()),
+    ];
     for tab in crate::ribbon::TABS.iter().filter(|t| **t != "File") {
         out.push((
             format!("ribbon tab {tab}"),
