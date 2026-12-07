@@ -1580,7 +1580,7 @@ fn dialog_focused_key() -> egui::Id {
 /// Gives `field` the keyboard once, when its dialog opens. Asking on every frame (or whenever the
 /// box lacks focus) would pull the keyboard back from the next control each time Tab leaves it, so
 /// nothing after the box could be reached from the keyboard.
-fn focus_on_open(ui: &Ui, field: &egui::Response) {
+pub(crate) fn focus_on_open(ui: &Ui, field: &egui::Response) {
     let key = dialog_focused_key();
     let done = ui.data(|d| d.get_temp::<Vec<egui::Id>>(key)).is_some_and(|ids| ids.contains(&field.id));
     if !done {
@@ -4719,10 +4719,10 @@ mod tests {
         }
     }
 
-    /// #2986: a box that keeps the keyboard asks for focus only while it lacks it. `request_focus`
-    /// always interrupts IME; on X11 that recreates the XIM context, and Search asking every frame
-    /// left fcitx taking no keys at all. Once the box has focus, no frame interrupts, and typing lands;
-    /// after Tab takes the keyboard away, the box takes it back with one reset, not one per frame.
+    /// #2986: a box asks for focus once, when its dialog opens. `request_focus` always interrupts IME;
+    /// on X11 that recreates the XIM context, and Search asking every frame left fcitx taking no keys
+    /// at all. Once the box has focus, no frame interrupts, and typing lands; Tab takes the keyboard to
+    /// the next control and the box does not take it back, so Tab can walk the dialog.
     #[test]
     fn boxes_that_keep_focus_do_not_interrupt_ime_every_frame() {
         fn typed(d: Option<&Dialog>) -> Option<&str> {
@@ -4761,10 +4761,9 @@ mod tests {
             }
             assert_eq!(typed(h.state().dialog.as_ref()), Some("ab"), "{name}: the keys reach the box");
 
-            // Tab moves the keyboard to the dialog's next control and the box takes it back. As
-            // egui-winit does, count a reset when IME comes back on or is interrupted while on (each
-            // recreates the XIM context): one or two for the round trip, then none, and the next
-            // key reaches the box.
+            // Tab moves the keyboard to the dialog's next control and it stays there. As egui-winit does,
+            // count a reset when IME comes back on or is interrupted while on (each recreates the XIM
+            // context): none, and the next key no longer reaches the box.
             let reset = |h: &egui_kittest::Harness<'_, WordApp>, on: &mut bool| {
                 let ime = h.output().platform_output.ime.as_ref();
                 let reset = ime.is_some_and(|i| !*on || i.should_interrupt_composition);
@@ -4778,7 +4777,7 @@ mod tests {
                 h.step();
                 back += usize::from(reset(&h, &mut on));
             }
-            assert!((1..=2).contains(&back), "{name}: Tab and back reset the input method {back} times");
+            assert_eq!(back, 0, "{name}: Tab resets the input method {back} times");
             for frame in 0..4 {
                 h.step();
                 assert!(!reset(&h, &mut on), "{name}: frame {frame} after Tab resets the input method");
@@ -4786,7 +4785,7 @@ mod tests {
             h.event(key(egui::Key::C));
             h.event(egui::Event::Text("c".into()));
             h.step();
-            assert_eq!(typed(h.state().dialog.as_ref()), Some("abc"), "{name}: the box has the keyboard back after Tab");
+            assert_eq!(typed(h.state().dialog.as_ref()), Some("ab"), "{name}: the keyboard left the box with Tab and stayed away");
         }
     }
 
