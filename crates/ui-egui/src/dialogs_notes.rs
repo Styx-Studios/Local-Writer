@@ -68,14 +68,19 @@ impl NoteForm {
 }
 
 /// A choice from `options` ((value, label)) in a drop-down; `tr` translates the labels.
-fn choice(ui: &mut Ui, id: &str, value: &mut String, options: &[(&str, &str)], tr: bool) {
+fn choice(ui: &mut Ui, id: &str, value: &mut String, options: &[(&str, &str)], tr: bool, label_id: egui::Id) {
     let show = |l: &str| if tr { tl!(l).to_string() } else { l.to_string() };
     let label = options.iter().find(|(v, _)| *v == value.as_str()).map(|(_, l)| show(l)).unwrap_or_default();
-    egui::ComboBox::from_id_salt(id).selected_text(label).width(170.0).show_ui(ui, |ui| {
-        for (v, l) in options {
-            ui.selectable_value(value, v.to_string(), show(l));
-        }
-    });
+    egui::ComboBox::from_id_salt(id)
+        .selected_text(label)
+        .width(170.0)
+        .show_ui(ui, |ui| {
+            for (v, l) in options {
+                ui.selectable_value(value, v.to_string(), show(l));
+            }
+        })
+        .response
+        .labelled_by(label_id);
 }
 
 /// Footnote and Endnote. Returns true to close.
@@ -87,14 +92,14 @@ pub fn note_options(app: &mut WordApp, ui: &mut Ui, f: &mut NoteForm) -> bool {
     heading(ui, "Location");
     let mut convert = None;
     egui::Grid::new("notes_location").num_columns(2).spacing(vec2(10.0, 6.0)).show(ui, |ui| {
-        ui.radio_value(&mut f.endnote, false, tl!("Footnotes"));
+        let footnotes = ui.radio_value(&mut f.endnote, false, tl!("Footnotes"));
         ui.add_enabled_ui(!f.endnote, |ui| {
-            choice(ui, "notes_fpos", &mut f.pos[0], &[("pageBottom", "Bottom of Page"), ("beneathText", "Below text")], true);
+            choice(ui, "notes_fpos", &mut f.pos[0], &[("pageBottom", "Bottom of Page"), ("beneathText", "Below text")], true, footnotes.id);
         });
         ui.end_row();
-        ui.radio_value(&mut f.endnote, true, tl!("Endnotes"));
+        let endnotes = ui.radio_value(&mut f.endnote, true, tl!("Endnotes"));
         ui.add_enabled_ui(f.endnote, |ui| {
-            choice(ui, "notes_epos", &mut f.pos[1], &[("sectEnd", "End of section"), ("docEnd", "End of document")], true);
+            choice(ui, "notes_epos", &mut f.pos[1], &[("sectEnd", "End of section"), ("docEnd", "End of document")], true, endnotes.id);
         });
         ui.end_row();
         ui.label("");
@@ -116,30 +121,30 @@ pub fn note_options(app: &mut WordApp, ui: &mut Ui, f: &mut NoteForm) -> bool {
     heading(ui, "Format");
     let k = usize::from(f.endnote);
     egui::Grid::new("notes_format").num_columns(2).spacing(vec2(10.0, 6.0)).show(ui, |ui| {
-        ui.label(tl!("Number format"));
+        let format_label = ui.label(tl!("Number format"));
         if let Some(v) = f.fmt.get_mut(k) {
-            choice(ui, "notes_fmt", v, &FORMATS, false);
+            choice(ui, "notes_fmt", v, &FORMATS, false, format_label.id);
         }
         ui.end_row();
-        ui.label(tl!("Custom mark:"));
-        ui.add(egui::TextEdit::singleline(&mut f.mark).desired_width(60.0).char_limit(10));
+        let mark_label = ui.label(tl!("Custom mark:"));
+        ui.add(egui::TextEdit::singleline(&mut f.mark).desired_width(60.0).char_limit(10)).labelled_by(mark_label.id);
         ui.end_row();
-        ui.label(tl!("Start at:"));
+        let start_label = ui.label(tl!("Start at:"));
         if let Some(v) = f.start.get_mut(k) {
-            ui.add(egui::DragValue::new(v).range(1..=32_767).speed(0.2));
+            ui.add(egui::DragValue::new(v).range(1..=32_767).speed(0.2)).labelled_by(start_label.id);
         }
         ui.end_row();
-        ui.label(tl!("Numbering"));
+        let numbering_label = ui.label(tl!("Numbering"));
         if let Some(v) = f.restart.get_mut(k) {
             let each_page: &[(&str, &str)] = if f.endnote { &[] } else { &[("eachPage", "Restart Each Page")] };
             let options: Vec<(&str, &str)> =
                 [("continuous", "Continuous numbering"), ("eachSect", "Restart Each Section")].into_iter().chain(each_page.iter().copied()).collect();
-            choice(ui, "notes_restart", v, &options, true);
+            choice(ui, "notes_restart", v, &options, true, numbering_label.id);
         }
         ui.end_row();
-        ui.label(tl!("Apply to:"));
+        let apply_label = ui.label(tl!("Apply to:"));
         let mut scope = if f.whole { "document" } else { "section" }.to_string();
-        choice(ui, "notes_scope", &mut scope, &[("document", "Whole document"), ("section", "This section")], true);
+        choice(ui, "notes_scope", &mut scope, &[("document", "Whole document"), ("section", "This section")], true, apply_label.id);
         f.whole = scope == "document";
         ui.end_row();
     });

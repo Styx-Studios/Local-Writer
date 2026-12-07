@@ -2381,8 +2381,8 @@ fn body(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
             ui.add_space(6.0);
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {
-                    ui.label(tl!("Text:"));
-                    ui.add(egui::TextEdit::singleline(text).desired_width(110.0).char_limit(2));
+                    let text_label = ui.label(tl!("Text:"));
+                    ui.add(egui::TextEdit::singleline(text).desired_width(110.0).char_limit(2)).labelled_by(text_label.id);
                     ui.add_space(6.0);
                     enclose_preview(ui, style, text, shape);
                 });
@@ -2425,11 +2425,11 @@ fn body(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         }
         Dialog::InsertTable { rows, cols } => {
             egui::Grid::new("it").num_columns(2).show(ui, |ui| {
-                ui.label(tl!("Number of columns:"));
-                ui.add(egui::DragValue::new(cols).range(1..=63));
+                let cols_label = ui.label(tl!("Number of columns:"));
+                ui.add(egui::DragValue::new(cols).range(1..=63)).labelled_by(cols_label.id);
                 ui.end_row();
-                ui.label(tl!("Number of rows:"));
-                ui.add(egui::DragValue::new(rows).range(1..=1000));
+                let rows_label = ui.label(tl!("Number of rows:"));
+                ui.add(egui::DragValue::new(rows).range(1..=1000)).labelled_by(rows_label.id);
                 ui.end_row();
             });
             let (ok, cancel) = buttons(ui, tl!("OK"));
@@ -2574,12 +2574,13 @@ fn body(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
             });
             ui.add_space(4.0);
             egui::Grid::new("lnk").num_columns(2).show(ui, |ui| {
-                ui.label(tl!("Text to display:"));
-                ui.text_edit_singleline(text);
+                let text_label = ui.label(tl!("Text to display:"));
+                ui.text_edit_singleline(text).labelled_by(text_label.id);
                 ui.end_row();
                 if !*place {
-                    ui.label(tl!("Address:"));
+                    let address_label = ui.label(tl!("Address:"));
                     let mut out = egui::TextEdit::singleline(url).id(egui::Id::unique("link_address")).show(ui);
+                    egui::Response::clone(&out.response).labelled_by(address_label.id);
                     if std::mem::take(focus) {
                         out.response.request_focus();
                         let all = egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(url.chars().count()));
@@ -2684,7 +2685,7 @@ fn body(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
             // Logarithmic like the status bar slider, and wide enough to aim: the default 100 pt
             // linear slider jumped from 100% to 480% within a short drag (issue #67).
             ui.spacing_mut().slider_width = 220.0;
-            ui.add(egui::Slider::new(percent, 10.0..=500.0).logarithmic(true).step_by(1.0).suffix("%"));
+            ui.add(egui::Slider::new(percent, 10.0..=500.0).logarithmic(true).step_by(1.0).suffix("%")).accessible_name(tl!("Zoom"));
             let mut fit = None;
             ui.horizontal(|ui| {
                 if ui.button(tl!("Page width")).clicked() {
@@ -2709,8 +2710,8 @@ fn body(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         }
         Dialog::Watermark { text, diagonal } => {
             ui.horizontal(|ui| {
-                ui.label(tl!("Text:"));
-                ui.text_edit_singleline(text);
+                let text_label = ui.label(tl!("Text:"));
+                ui.text_edit_singleline(text).labelled_by(text_label.id);
             });
             ui.horizontal(|ui| {
                 ui.radio_value(diagonal, true, tl!("Diagonal"));
@@ -2775,11 +2776,11 @@ fn body(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         }
         Dialog::NewStyle { name, based_on, back } => {
             egui::Grid::new("ns").num_columns(2).show(ui, |ui| {
-                ui.label(tl!("Name:"));
-                ui.text_edit_singleline(name);
+                let name_label = ui.label(tl!("Name:"));
+                ui.text_edit_singleline(name).labelled_by(name_label.id);
                 ui.end_row();
-                ui.label(tl!("Style based on:"));
-                ui.text_edit_singleline(based_on);
+                let based_label = ui.label(tl!("Style based on:"));
+                ui.text_edit_singleline(based_on).labelled_by(based_label.id);
                 ui.end_row();
             });
             ui.label(egui::RichText::new(tl!("The new style takes the formatting of the current paragraph.")).small().weak());
@@ -3059,8 +3060,8 @@ fn body(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
                 });
             }
             ui.horizontal(|ui| {
-                ui.label(tl!("Field:"));
-                ui.text_edit_singleline(field);
+                let field_label = ui.label(tl!("Field:"));
+                ui.text_edit_singleline(field).labelled_by(field_label.id);
             });
             let (ok, cancel) = buttons(ui, tl!("Insert"));
             if ok && !field.trim().is_empty() {
@@ -3107,14 +3108,14 @@ fn body(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
             ui.label(tl!("Anyone who opens the document will need this password."));
             ui.add_space(4.0);
             egui::Grid::new("encrypt_password").num_columns(2).spacing(vec2(10.0, 6.0)).show(ui, |ui| {
-                ui.label(tl!("Password:"));
-                let r = ui.add(egui::TextEdit::singleline(password.as_mut_string()).password(true).desired_width(220.0));
+                let password_label = ui.label(tl!("Password:"));
+                let r = ui.add(egui::TextEdit::singleline(password.as_mut_string()).password(true).desired_width(220.0)).labelled_by(password_label.id);
                 if password.is_empty() && confirm.is_empty() {
                     focus_on_open(ui, &r);
                 }
                 ui.end_row();
-                ui.label(tl!("Confirm password:"));
-                ui.add(egui::TextEdit::singleline(confirm.as_mut_string()).password(true).desired_width(220.0));
+                let confirm_label = ui.label(tl!("Confirm password:"));
+                ui.add(egui::TextEdit::singleline(confirm.as_mut_string()).password(true).desired_width(220.0)).labelled_by(confirm_label.id);
                 ui.end_row();
             });
             ui.label(
@@ -3155,8 +3156,8 @@ fn body(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         Dialog::CustomizeKeyboard { form } => crate::dialogs_keyboard::customize_keyboard(app, ui, form),
         Dialog::CustomizeRibbon { form } => crate::dialogs_ribbon::customize_ribbon(app, ui, form),
         Dialog::FieldCode { code, edit, message } => {
-            ui.label(tl!("Field codes:"));
-            let r = ui.add(egui::TextEdit::singleline(code).desired_width(320.0).font(egui::TextStyle::Monospace));
+            let codes_label = ui.label(tl!("Field codes:"));
+            let r = ui.add(egui::TextEdit::singleline(code).desired_width(320.0).font(egui::TextStyle::Monospace)).labelled_by(codes_label.id);
             if code.is_empty() {
                 focus_on_open(ui, &r);
             }
@@ -3221,8 +3222,8 @@ fn body(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         Dialog::Layout(d) => crate::dialogs_layout::body(app, ui, d),
         Dialog::FindRecipient { text, message } => {
             ui.horizontal(|ui| {
-                ui.label(tl!("Find:"));
-                ui.text_edit_singleline(text);
+                let find_label = ui.label(tl!("Find:"));
+                ui.text_edit_singleline(text).labelled_by(find_label.id);
             });
             if !message.is_empty() {
                 ui.label(egui::RichText::new(message.as_str()).small().weak());
@@ -3285,26 +3286,31 @@ fn body(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
             }));
             ui.add_space(4.0);
             egui::Grid::new("merge_rule").num_columns(2).spacing(vec2(10.0, 6.0)).show(ui, |ui| {
-                ui.label(tl!("Field:"));
+                let field_label = ui.label(tl!("Field:"));
                 if fields.is_empty() {
-                    ui.text_edit_singleline(field);
+                    ui.text_edit_singleline(field).labelled_by(field_label.id);
                 } else {
-                    egui::ComboBox::from_id_salt("merge_rule_field").selected_text(field.as_str()).width(200.0).show_ui(ui, |ui| {
-                        for f in fields.iter() {
-                            ui.selectable_value(field, f.clone(), f);
-                        }
-                    });
+                    egui::ComboBox::from_id_salt("merge_rule_field")
+                        .selected_text(field.as_str())
+                        .width(200.0)
+                        .show_ui(ui, |ui| {
+                            for f in fields.iter() {
+                                ui.selectable_value(field, f.clone(), f);
+                            }
+                        })
+                        .response
+                        .labelled_by(field_label.id);
                 }
                 ui.end_row();
-                ui.label(tl!("Equals:"));
-                ui.text_edit_singleline(value);
+                let equals_label = ui.label(tl!("Equals:"));
+                ui.text_edit_singleline(value).labelled_by(equals_label.id);
                 ui.end_row();
                 if !skip {
-                    ui.label(tl!("Then insert:"));
-                    ui.text_edit_singleline(then);
+                    let then_label = ui.label(tl!("Then insert:"));
+                    ui.text_edit_singleline(then).labelled_by(then_label.id);
                     ui.end_row();
-                    ui.label(tl!("Otherwise insert:"));
-                    ui.text_edit_singleline(els);
+                    let else_label = ui.label(tl!("Otherwise insert:"));
+                    ui.text_edit_singleline(els).labelled_by(else_label.id);
                     ui.end_row();
                 }
             });
@@ -3659,10 +3665,14 @@ fn table_properties(ui: &mut Ui, f: &mut TableForm) {
         ui.horizontal(|ui| {
             ui.add_enabled(f.row_height_on, len(&mut f.row_height, 0.02, unit));
             ui.add_enabled_ui(f.row_height_on, |ui| {
-                egui::ComboBox::from_id_salt("tp_rule").selected_text(tl!(if f.row_exact { "Exactly" } else { "At least" })).show_ui(ui, |ui| {
-                    ui.selectable_value(&mut f.row_exact, false, tl!("At least"));
-                    ui.selectable_value(&mut f.row_exact, true, tl!("Exactly"));
-                });
+                egui::ComboBox::from_id_salt("tp_rule")
+                    .selected_text(tl!(if f.row_exact { "Exactly" } else { "At least" }))
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut f.row_exact, false, tl!("At least"));
+                        ui.selectable_value(&mut f.row_exact, true, tl!("Exactly"));
+                    })
+                    .response
+                    .accessible_name(tl!("Row height rule"));
             });
         });
         ui.end_row();
@@ -3922,13 +3932,15 @@ fn manage_styles(app: &mut WordApp, ui: &mut Ui, alphabetical: &mut bool, select
         *selected = list.first().map(|x| str_of(x, "id")).unwrap_or_default();
     }
     ui.horizontal(|ui| {
-        ui.label(tl!("Sort order:"));
+        let sort_label = ui.label(tl!("Sort order:"));
         egui::ComboBox::from_id_salt("manage_styles_sort")
             .selected_text(if *alphabetical { tl!("Alphabetical") } else { tl!("As Recommended") })
             .show_ui(ui, |ui| {
                 ui.selectable_value(alphabetical, false, tl!("As Recommended"));
                 ui.selectable_value(alphabetical, true, tl!("Alphabetical"));
-            });
+            })
+            .response
+            .labelled_by(sort_label.id);
     });
     let t = Tokens::get(ui.ctx());
     let shown = egui::Id::unique("manage_styles_shown");

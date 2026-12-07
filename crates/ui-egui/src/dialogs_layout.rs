@@ -137,9 +137,9 @@ fn buttons(ui: &mut Ui, ok: &str, ok_enabled: bool) -> (bool, bool) {
     r
 }
 
-fn heading(ui: &mut Ui, s: &str) {
+fn heading(ui: &mut Ui, s: &str) -> egui::Response {
     ui.add_space(4.0);
-    ui.label(egui::RichText::new(tl!(s)).font(semibold(12.5)));
+    ui.label(egui::RichText::new(tl!(s)).font(semibold(12.5)))
 }
 
 /// Runs a dialog's command; a refusal shows in the status bar and keeps the dialog open.
@@ -208,20 +208,21 @@ fn line_numbers_ui(app: &mut WordApp, ui: &mut Ui, f: &mut LineNumbersForm) -> b
     ui.checkbox(&mut f.on, tl!("Add line numbering"));
     ui.add_enabled_ui(f.on, |ui| {
         egui::Grid::new("lnum").num_columns(2).spacing(vec2(10.0, 6.0)).show(ui, |ui| {
-            ui.label(tl!("Start at:"));
-            ui.add(egui::DragValue::new(&mut f.start).range(1..=32_767));
+            let start_label = ui.label(tl!("Start at:"));
+            ui.add(egui::DragValue::new(&mut f.start).range(1..=32_767)).labelled_by(start_label.id);
             ui.end_row();
-            ui.label(tl!("From text:"));
+            let distance_label = ui.label(tl!("From text:"));
             ui.horizontal(|ui| {
                 ui.checkbox(&mut f.auto_distance, tl!("Auto"));
                 ui.add_enabled(
                     !f.auto_distance,
                     egui::DragValue::new(&mut f.distance).speed(0.01).range(0.0..=22.0 * 72.0 / unit().pt_per_unit()).measure(unit()).max_decimals(2),
-                );
+                )
+                .labelled_by(distance_label.id);
             });
             ui.end_row();
-            ui.label(tl!("Count by:"));
-            ui.add(egui::DragValue::new(&mut f.count_by).range(1..=100));
+            let count_label = ui.label(tl!("Count by:"));
+            ui.add(egui::DragValue::new(&mut f.count_by).range(1..=100)).labelled_by(count_label.id);
             ui.end_row();
         });
         heading(ui, "Numbering:");
@@ -270,14 +271,16 @@ fn hyphenation_ui(app: &mut WordApp, ui: &mut Ui, f: &mut HyphenationForm) -> bo
     ui.checkbox(&mut f.auto, tl!("Automatically hyphenate document"));
     ui.checkbox(&mut f.caps, tl!("Hyphenate words in CAPS"));
     egui::Grid::new("hyph").num_columns(2).spacing(vec2(10.0, 6.0)).show(ui, |ui| {
-        ui.label(tl!("Hyphenation zone:"));
-        ui.add(egui::DragValue::new(&mut f.zone).speed(0.01).range(0.0..=22.0 * 72.0 / unit().pt_per_unit()).measure(unit()).max_decimals(2));
+        let zone_label = ui.label(tl!("Hyphenation zone:"));
+        ui.add(egui::DragValue::new(&mut f.zone).speed(0.01).range(0.0..=22.0 * 72.0 / unit().pt_per_unit()).measure(unit()).max_decimals(2))
+            .labelled_by(zone_label.id);
         ui.end_row();
-        ui.label(tl!("Limit consecutive hyphens to:"));
+        let limit_label = ui.label(tl!("Limit consecutive hyphens to:"));
         let no_limit = tl!("No limit").to_string();
         ui.add(
             egui::DragValue::new(&mut f.limit).range(0..=99).custom_formatter(move |n, _| if n < 0.5 { no_limit.clone() } else { format!("{n:.0}") }),
-        );
+        )
+        .labelled_by(limit_label.id);
         ui.end_row();
     });
     ui.add_space(6.0);
@@ -545,21 +548,29 @@ impl EnvelopeForm {
 }
 
 fn envelopes_ui(app: &mut WordApp, ui: &mut Ui, f: &mut EnvelopeForm) -> bool {
-    ui.label(tl!("Delivery address:"));
-    ui.add(egui::TextEdit::multiline(&mut f.delivery).desired_rows(4).desired_width(340.0));
+    let delivery_label = ui.label(tl!("Delivery address:"));
+    ui.add(egui::TextEdit::multiline(&mut f.delivery).desired_rows(4).desired_width(340.0)).labelled_by(delivery_label.id);
+    let return_label = ui
+        .horizontal(|ui| {
+            let label = ui.label(tl!("Return address:"));
+            ui.checkbox(&mut f.omit_return, tl!("Omit"));
+            label
+        })
+        .inner;
+    ui.add_enabled(!f.omit_return, egui::TextEdit::multiline(&mut f.ret).desired_rows(3).desired_width(340.0)).labelled_by(return_label.id);
     ui.horizontal(|ui| {
-        ui.label(tl!("Return address:"));
-        ui.checkbox(&mut f.omit_return, tl!("Omit"));
-    });
-    ui.add_enabled(!f.omit_return, egui::TextEdit::multiline(&mut f.ret).desired_rows(3).desired_width(340.0));
-    ui.horizontal(|ui| {
-        ui.label(tl!("Envelope size:"));
+        let size_label = ui.label(tl!("Envelope size:"));
         let label = |i: usize| ENVELOPE_SIZES.get(i).map(|(n, w, h)| envelope_label(n, *w, *h)).unwrap_or_default();
-        egui::ComboBox::from_id_salt("env_size").selected_text(label(f.size)).width(220.0).show_ui(ui, |ui| {
-            for i in 0..ENVELOPE_SIZES.len() {
-                ui.selectable_value(&mut f.size, i, label(i));
-            }
-        });
+        egui::ComboBox::from_id_salt("env_size")
+            .selected_text(label(f.size))
+            .width(220.0)
+            .show_ui(ui, |ui| {
+                for i in 0..ENVELOPE_SIZES.len() {
+                    ui.selectable_value(&mut f.size, i, label(i));
+                }
+            })
+            .response
+            .labelled_by(size_label.id);
     });
     let ready = !f.delivery.trim().is_empty();
     ui.add_space(8.0);
@@ -667,16 +678,21 @@ fn labels_ui(app: &mut WordApp, ui: &mut Ui, f: &mut LabelsForm) -> bool {
         ui.checkbox(&mut f.recipients, tl!("One label per recipient"));
     }
     ui.add_enabled_ui(!(has_recipients && f.recipients && !f.single), |ui| {
-        ui.label(tl!("Address:"));
-        ui.add(egui::TextEdit::multiline(&mut f.text).desired_rows(4).desired_width(340.0));
+        let address_label = ui.label(tl!("Address:"));
+        ui.add(egui::TextEdit::multiline(&mut f.text).desired_rows(4).desired_width(340.0)).labelled_by(address_label.id);
     });
     ui.horizontal(|ui| {
-        ui.label(tl!("Label:"));
-        egui::ComboBox::from_id_salt("label_product").selected_text(product_label(f.product)).width(300.0).show_ui(ui, |ui| {
-            for i in 0..LABEL_PRODUCTS.len() {
-                ui.selectable_value(&mut f.product, i, product_label(i));
-            }
-        });
+        let product_label_text = ui.label(tl!("Label:"));
+        egui::ComboBox::from_id_salt("label_product")
+            .selected_text(product_label(f.product))
+            .width(300.0)
+            .show_ui(ui, |ui| {
+                for i in 0..LABEL_PRODUCTS.len() {
+                    ui.selectable_value(&mut f.product, i, product_label(i));
+                }
+            })
+            .response
+            .labelled_by(product_label_text.id);
     });
     let (rows, cols) = LABEL_PRODUCTS.get(f.product).map_or((1, 1), |p| (p.rows, p.cols));
     heading(ui, "Print");
@@ -684,10 +700,10 @@ fn labels_ui(app: &mut WordApp, ui: &mut Ui, f: &mut LabelsForm) -> bool {
     ui.horizontal(|ui| {
         ui.radio_value(&mut f.single, true, tl!("Single label"));
         ui.add_enabled_ui(f.single, |ui| {
-            ui.label(tl!("Row:"));
-            ui.add(egui::DragValue::new(&mut f.row).range(1..=rows));
-            ui.label(tl!("Column:"));
-            ui.add(egui::DragValue::new(&mut f.col).range(1..=cols));
+            let row_label = ui.label(tl!("Row:"));
+            ui.add(egui::DragValue::new(&mut f.row).range(1..=rows)).labelled_by(row_label.id);
+            let col_label = ui.label(tl!("Column:"));
+            ui.add(egui::DragValue::new(&mut f.col).range(1..=cols)).labelled_by(col_label.id);
         });
     });
     f.row = f.row.clamp(1, rows.max(1));
@@ -749,19 +765,24 @@ impl FormulaForm {
 }
 
 fn formula_ui(app: &mut WordApp, ui: &mut Ui, f: &mut FormulaForm) -> bool {
-    ui.label(tl!("Formula:"));
-    ui.add(egui::TextEdit::singleline(&mut f.formula).desired_width(300.0));
+    let formula_label = ui.label(tl!("Formula:"));
+    ui.add(egui::TextEdit::singleline(&mut f.formula).desired_width(300.0)).labelled_by(formula_label.id);
     ui.add_space(4.0);
     ui.horizontal(|ui| {
-        ui.label(tl!("Paste function:"));
+        let paste_label = ui.label(tl!("Paste function:"));
         let mut picked = None;
-        egui::ComboBox::from_id_salt("formula_paste").selected_text("").width(140.0).show_ui(ui, |ui| {
-            for name in FORMULA_FUNCTIONS {
-                if ui.selectable_label(false, name).clicked() {
-                    picked = Some(name);
+        egui::ComboBox::from_id_salt("formula_paste")
+            .selected_text("")
+            .width(140.0)
+            .show_ui(ui, |ui| {
+                for name in FORMULA_FUNCTIONS {
+                    if ui.selectable_label(false, name).clicked() {
+                        picked = Some(name);
+                    }
                 }
-            }
-        });
+            })
+            .response
+            .labelled_by(paste_label.id);
         if let Some(name) = picked {
             f.paste(name);
         }
@@ -818,14 +839,19 @@ impl SortForm {
 }
 
 fn sort_ui(app: &mut WordApp, ui: &mut Ui, f: &mut SortForm) -> bool {
-    heading(ui, "Sort by");
+    let sort_label = heading(ui, "Sort by");
     ui.horizontal(|ui| {
-        egui::ComboBox::from_id_salt("sort_column").selected_text(f.column_label(f.column)).width(180.0).show_ui(ui, |ui| {
-            for i in 0..f.headers.len() {
-                let label = f.column_label(i);
-                ui.selectable_value(&mut f.column, i, label);
-            }
-        });
+        egui::ComboBox::from_id_salt("sort_column")
+            .selected_text(f.column_label(f.column))
+            .width(180.0)
+            .show_ui(ui, |ui| {
+                for i in 0..f.headers.len() {
+                    let label = f.column_label(i);
+                    ui.selectable_value(&mut f.column, i, label);
+                }
+            })
+            .response
+            .labelled_by(sort_label.id);
         ui.vertical(|ui| {
             ui.radio_value(&mut f.descending, false, tl!("Ascending"));
             ui.radio_value(&mut f.descending, true, tl!("Descending"));
@@ -954,11 +980,11 @@ fn split_cells_ui(app: &mut WordApp, ui: &mut Ui, f: &mut SplitCellsForm) -> boo
     // Several cells split one by one keep their rows.
     let rows_on = !(f.cells > 1 && !f.merge_first);
     egui::Grid::new("split_cells").num_columns(2).show(ui, |ui| {
-        ui.label(tl!("Number of columns:"));
-        ui.add(egui::DragValue::new(&mut f.columns).range(1..=63));
+        let columns_label = ui.label(tl!("Number of columns:"));
+        ui.add(egui::DragValue::new(&mut f.columns).range(1..=63)).labelled_by(columns_label.id);
         ui.end_row();
-        ui.label(tl!("Number of rows:"));
-        ui.add_enabled(rows_on, egui::DragValue::new(&mut f.rows).range(1..=63));
+        let rows_label = ui.label(tl!("Number of rows:"));
+        ui.add_enabled(rows_on, egui::DragValue::new(&mut f.rows).range(1..=63)).labelled_by(rows_label.id);
         ui.end_row();
     });
     let mut merge = f.merge_first;
@@ -1080,8 +1106,8 @@ fn text_to_table_ui(app: &mut WordApp, ui: &mut Ui, f: &mut TextToTableForm) -> 
     let before = (f.separator.clone(), f.other_char.clone(), f.columns);
     heading(ui, "Table size");
     egui::Grid::new("text_to_table").num_columns(2).show(ui, |ui| {
-        ui.label(tl!("Number of columns:"));
-        ui.add(egui::DragValue::new(&mut f.columns).range(1..=63));
+        let columns_label = ui.label(tl!("Number of columns:"));
+        ui.add(egui::DragValue::new(&mut f.columns).range(1..=63)).labelled_by(columns_label.id);
         ui.end_row();
         ui.label(tl!("Number of rows:"));
         ui.label(f.rows.to_string());
@@ -1089,8 +1115,8 @@ fn text_to_table_ui(app: &mut WordApp, ui: &mut Ui, f: &mut TextToTableForm) -> 
     });
     heading(ui, "AutoFit behavior");
     ui.horizontal(|ui| {
-        ui.radio_value(&mut f.autofit, "initial".to_string(), tl!("Initial column width:"));
-        ui.add_enabled(f.autofit == "initial", egui::TextEdit::singleline(&mut f.width).desired_width(72.0));
+        let initial = ui.radio_value(&mut f.autofit, "initial".to_string(), tl!("Initial column width:"));
+        ui.add_enabled(f.autofit == "initial", egui::TextEdit::singleline(&mut f.width).desired_width(72.0)).labelled_by(initial.id);
     });
     ui.radio_value(&mut f.autofit, "contents".to_string(), tl!("AutoFit to contents"));
     ui.radio_value(&mut f.autofit, "window".to_string(), tl!("AutoFit to window"));
@@ -1101,8 +1127,8 @@ fn text_to_table_ui(app: &mut WordApp, ui: &mut Ui, f: &mut TextToTableForm) -> 
         ui.end_row();
         ui.radio_value(&mut f.separator, "tab".to_string(), tl!("Tabs"));
         ui.horizontal(|ui| {
-            ui.radio_value(&mut f.separator, "other".to_string(), tl!("Other:"));
-            let r = ui.add(egui::TextEdit::singleline(&mut f.other_char).char_limit(1).desired_width(24.0));
+            let other = ui.radio_value(&mut f.separator, "other".to_string(), tl!("Other:"));
+            let r = ui.add(egui::TextEdit::singleline(&mut f.other_char).char_limit(1).desired_width(24.0)).labelled_by(other.id);
             if r.changed() {
                 f.separator = "other".into();
             }
@@ -1160,8 +1186,8 @@ fn table_to_text_ui(app: &mut WordApp, ui: &mut Ui, f: &mut TableToTextForm) -> 
     ui.radio_value(&mut f.separator, "tab".to_string(), tl!("Tabs"));
     ui.radio_value(&mut f.separator, "comma".to_string(), tl!("Commas"));
     ui.horizontal(|ui| {
-        ui.radio_value(&mut f.separator, "other".to_string(), tl!("Other:"));
-        let r = ui.add(egui::TextEdit::singleline(&mut f.other_char).char_limit(1).desired_width(24.0));
+        let other = ui.radio_value(&mut f.separator, "other".to_string(), tl!("Other:"));
+        let r = ui.add(egui::TextEdit::singleline(&mut f.other_char).char_limit(1).desired_width(24.0)).labelled_by(other.id);
         if r.changed() {
             f.separator = "other".into();
         }
@@ -1433,18 +1459,23 @@ impl PageNumbersForm {
 fn page_numbers_ui(app: &mut WordApp, ui: &mut Ui, f: &mut PageNumbersForm) -> bool {
     f.follow(app);
     ui.add_space(4.0);
-    ui.label(tl!("Number format"));
+    let format_label = ui.label(tl!("Number format"));
     let label = crate::dialogs_notes::FORMATS.iter().find(|(v, _)| *v == f.format.as_str()).map(|(_, l)| *l).unwrap_or_default();
-    egui::ComboBox::from_id_salt("pnum_format").selected_text(label).width(150.0).show_ui(ui, |ui| {
-        for (v, l) in crate::dialogs_notes::FORMATS {
-            ui.selectable_value(&mut f.format, v.to_string(), l);
-        }
-    });
+    egui::ComboBox::from_id_salt("pnum_format")
+        .selected_text(label)
+        .width(150.0)
+        .show_ui(ui, |ui| {
+            for (v, l) in crate::dialogs_notes::FORMATS {
+                ui.selectable_value(&mut f.format, v.to_string(), l);
+            }
+        })
+        .response
+        .labelled_by(format_label.id);
     heading(ui, "Page numbering");
     ui.radio_value(&mut f.cont, true, tl!("Continue from previous section"));
     ui.horizontal(|ui| {
-        ui.radio_value(&mut f.cont, false, tl!("Start at:"));
-        ui.add_enabled(!f.cont, egui::DragValue::new(&mut f.start).range(1..=100_000));
+        let start = ui.radio_value(&mut f.cont, false, tl!("Start at:"));
+        ui.add_enabled(!f.cont, egui::DragValue::new(&mut f.start).range(1..=100_000)).labelled_by(start.id);
     });
     let (ok, cancel) = buttons(ui, "OK", true);
     if ok {

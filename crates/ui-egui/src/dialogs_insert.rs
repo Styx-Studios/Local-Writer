@@ -472,9 +472,9 @@ fn columns_ui(app: &mut WordApp, ui: &mut Ui, f: &mut ColumnsForm) -> bool {
     });
     ui.add_space(6.0);
     ui.horizontal(|ui| {
-        ui.label(tl!("Number of columns:"));
+        let count_label = ui.label(tl!("Number of columns:"));
         let mut n = f.count;
-        if ui.add(egui::DragValue::new(&mut n).range(1..=12)).changed() {
+        if ui.add(egui::DragValue::new(&mut n).range(1..=12)).labelled_by(count_label.id).changed() {
             f.set_count(n);
         }
         ui.add_space(16.0);
@@ -533,7 +533,7 @@ fn columns_ui(app: &mut WordApp, ui: &mut Ui, f: &mut ColumnsForm) -> bool {
     });
     ui.add_space(4.0);
     ui.horizontal(|ui| {
-        ui.label(tl!("Apply to:"));
+        let apply_label = ui.label(tl!("Apply to:"));
         let mut options = vec![("document", "Whole document"), ("forward", "This point forward")];
         if f.sections {
             options.insert(0, ("section", "This section"));
@@ -542,11 +542,16 @@ fn columns_ui(app: &mut WordApp, ui: &mut Ui, f: &mut ColumnsForm) -> bool {
             options.push(("selection", "Selected text"));
         }
         let shown = options.iter().find(|(k, _)| *k == f.apply).map(|(_, l)| *l).unwrap_or("This section");
-        egui::ComboBox::from_id_salt("columns_apply").selected_text(tl!(shown)).width(180.0).show_ui(ui, |ui| {
-            for (k, l) in &options {
-                ui.selectable_value(&mut f.apply, (*k).to_string(), tl!(l));
-            }
-        });
+        egui::ComboBox::from_id_salt("columns_apply")
+            .selected_text(tl!(shown))
+            .width(180.0)
+            .show_ui(ui, |ui| {
+                for (k, l) in &options {
+                    ui.selectable_value(&mut f.apply, (*k).to_string(), tl!(l));
+                }
+            })
+            .response
+            .labelled_by(apply_label.id);
     });
     let (ok, cancel) = buttons(ui, "OK", "Cancel", true);
     if ok {
@@ -858,22 +863,27 @@ fn symbol_ui(app: &mut WordApp, ui: &mut Ui, f: &mut SymbolForm) -> bool {
                     pf(ui, name)
                 }
             };
-            if let Some(v) = crate::widgets::combo(ui, "symbol_font", 190.0, &shown, &items, Some(&preview)) {
+            if let Some(v) = crate::widgets::combo_hint(ui, "symbol_font", 190.0, &shown, &items, Some(&preview), tl!("Font")) {
                 f.font = if v == normal || v.trim().is_empty() { String::new() } else { v.trim().to_string() };
                 f.load();
             }
             ui.add_space(8.0);
-            ui.label(tl!("Subset:"));
+            let subset_label = ui.label(tl!("Subset:"));
             let current = f.selected.and_then(subset_of).unwrap_or("");
             let mut chosen = None;
-            egui::ComboBox::from_id_salt("symbol_subset").selected_text(current).width(170.0).show_ui(ui, |ui| {
-                for (name, a, b) in SUBSETS {
-                    let i = f.chars.partition_point(|c| (*c as u32) < *a);
-                    if f.chars.get(i).is_some_and(|c| (*c as u32) <= *b) && ui.selectable_label(*name == current, *name).clicked() {
-                        chosen = Some(*name);
+            egui::ComboBox::from_id_salt("symbol_subset")
+                .selected_text(current)
+                .width(170.0)
+                .show_ui(ui, |ui| {
+                    for (name, a, b) in SUBSETS {
+                        let i = f.chars.partition_point(|c| (*c as u32) < *a);
+                        if f.chars.get(i).is_some_and(|c| (*c as u32) <= *b) && ui.selectable_label(*name == current, *name).clicked() {
+                            chosen = Some(*name);
+                        }
                     }
-                }
-            });
+                })
+                .response
+                .labelled_by(subset_label.id);
             if let Some(s) = chosen {
                 f.jump_to(s);
             }
@@ -948,7 +958,8 @@ fn symbol_ui(app: &mut WordApp, ui: &mut Ui, f: &mut SymbolForm) -> bool {
                     let code = f.code.clone();
                     f.select_code(&code);
                 }
-                ui.label(tl!("Character code:"));
+                let code_label = ui.label(tl!("Character code:"));
+                resp.labelled_by(code_label.id);
             });
         });
         if double && let Some(p) = f.params() {
@@ -1283,13 +1294,18 @@ fn field_ui(app: &mut WordApp, ui: &mut Ui, f: &mut FieldForm) -> bool {
         ui.vertical(|ui| {
             ui.set_width(200.0);
             ui.label(egui::RichText::new(tl!("Pick a field from the list")).font(semibold(12.5)));
-            ui.label(tl!("Categories:"));
+            let category_label = ui.label(tl!("Categories:"));
             let shown = tl!(f.category.as_str()).to_string();
-            egui::ComboBox::from_id_salt("field_category").selected_text(shown).width(190.0).show_ui(ui, |ui| {
-                for c in FIELD_CATEGORIES {
-                    ui.selectable_value(&mut f.category, (*c).to_string(), tl!(c));
-                }
-            });
+            egui::ComboBox::from_id_salt("field_category")
+                .selected_text(shown)
+                .width(190.0)
+                .show_ui(ui, |ui| {
+                    for c in FIELD_CATEGORIES {
+                        ui.selectable_value(&mut f.category, (*c).to_string(), tl!(c));
+                    }
+                })
+                .response
+                .labelled_by(category_label.id);
             ui.label(tl!("Field names:"));
             let mut picked = None;
             egui::Frame::new().stroke(Stroke::new(1.0, t.border)).inner_margin(2.0).show(ui, |ui| {
@@ -1314,8 +1330,9 @@ fn field_ui(app: &mut WordApp, ui: &mut Ui, f: &mut FieldForm) -> bool {
             }
             ui.add_space(4.0);
             if f.codes {
-                ui.label(tl!("Field codes:"));
-                ui.add(egui::TextEdit::multiline(&mut f.code).desired_rows(3).desired_width(f32::INFINITY).font(egui::TextStyle::Monospace));
+                let codes_label = ui.label(tl!("Field codes:"));
+                ui.add(egui::TextEdit::multiline(&mut f.code).desired_rows(3).desired_width(f32::INFINITY).font(egui::TextStyle::Monospace))
+                    .labelled_by(codes_label.id);
                 ui.label(egui::RichText::new(tl!("Type the field's name and its switches, for example PAGE \\* roman.")).small().color(t.text_dim));
             } else {
                 field_options(ui, f, &t);
@@ -1349,8 +1366,8 @@ fn field_ui(app: &mut WordApp, ui: &mut Ui, f: &mut FieldForm) -> bool {
 fn field_options(ui: &mut Ui, f: &mut FieldForm, t: &Tokens) {
     match field_kind(&f.name) {
         FieldKind::Date => {
-            ui.label(tl!("Date formats:"));
-            ui.add(egui::TextEdit::singleline(&mut f.date_format).desired_width(f32::INFINITY));
+            let formats_label = ui.label(tl!("Date formats:"));
+            ui.add(egui::TextEdit::singleline(&mut f.date_format).desired_width(f32::INFINITY)).labelled_by(formats_label.id);
             egui::Frame::new().stroke(Stroke::new(1.0, t.border)).inner_margin(2.0).show(ui, |ui| {
                 egui::ScrollArea::vertical().id_salt("field_dates").max_height(170.0).auto_shrink([false, false]).show(ui, |ui| {
                     for pic in DATE_FORMATS {
@@ -1364,36 +1381,43 @@ fn field_options(ui: &mut Ui, f: &mut FieldForm, t: &Tokens) {
         }
         FieldKind::Number | FieldKind::Sequence => {
             if field_kind(&f.name) == FieldKind::Sequence {
-                ui.label(tl!("Sequence name:"));
-                ui.add(egui::TextEdit::singleline(&mut f.target).desired_width(200.0));
+                let sequence_label = ui.label(tl!("Sequence name:"));
+                ui.add(egui::TextEdit::singleline(&mut f.target).desired_width(200.0)).labelled_by(sequence_label.id);
             }
-            ui.label(tl!("Format:"));
+            let format_label = ui.label(tl!("Format:"));
             let shown = NUMBER_FORMATS.iter().find(|(v, _)| *v == f.number_format).map(|(_, l)| *l).unwrap_or("(none)");
-            egui::ComboBox::from_id_salt("field_number").selected_text(if shown == "(none)" { tl!(shown) } else { shown }).width(200.0).show_ui(
-                ui,
-                |ui| {
+            egui::ComboBox::from_id_salt("field_number")
+                .selected_text(if shown == "(none)" { tl!(shown) } else { shown })
+                .width(200.0)
+                .show_ui(ui, |ui| {
                     for (v, l) in NUMBER_FORMATS {
                         ui.selectable_value(&mut f.number_format, (*v).to_string(), if *l == "(none)" { tl!(l) } else { l });
                     }
-                },
-            );
+                })
+                .response
+                .labelled_by(format_label.id);
         }
         FieldKind::Bookmark => {
-            ui.label(tl!("Bookmark name:"));
+            let bookmark_label = ui.label(tl!("Bookmark name:"));
             if f.bookmarks.is_empty() {
-                ui.add(egui::TextEdit::singleline(&mut f.target).desired_width(200.0));
+                ui.add(egui::TextEdit::singleline(&mut f.target).desired_width(200.0)).labelled_by(bookmark_label.id);
                 ui.label(egui::RichText::new(tl!("The document has no bookmarks yet.")).small().color(t.text_dim));
             } else {
-                egui::ComboBox::from_id_salt("field_bookmark").selected_text(f.target.clone()).width(200.0).show_ui(ui, |ui| {
-                    for b in &f.bookmarks {
-                        ui.selectable_value(&mut f.target, b.clone(), b);
-                    }
-                });
+                egui::ComboBox::from_id_salt("field_bookmark")
+                    .selected_text(f.target.clone())
+                    .width(200.0)
+                    .show_ui(ui, |ui| {
+                        for b in &f.bookmarks {
+                            ui.selectable_value(&mut f.target, b.clone(), b);
+                        }
+                    })
+                    .response
+                    .labelled_by(bookmark_label.id);
             }
         }
         FieldKind::Merge => {
-            ui.label(tl!("Field name:"));
-            ui.add(egui::TextEdit::singleline(&mut f.target).desired_width(200.0));
+            let name_label = ui.label(tl!("Field name:"));
+            ui.add(egui::TextEdit::singleline(&mut f.target).desired_width(200.0)).labelled_by(name_label.id);
             if !f.merge_fields.is_empty() {
                 ui.horizontal_wrapped(|ui| {
                     for m in f.merge_fields.clone() {
@@ -1405,12 +1429,17 @@ fn field_options(ui: &mut Ui, f: &mut FieldForm, t: &Tokens) {
             }
         }
         FieldKind::Style => {
-            ui.label(tl!("Style name:"));
-            egui::ComboBox::from_id_salt("field_style").selected_text(f.target.clone()).width(200.0).show_ui(ui, |ui| {
-                for n in &f.styles {
-                    ui.selectable_value(&mut f.target, n.clone(), n);
-                }
-            });
+            let style_label = ui.label(tl!("Style name:"));
+            egui::ComboBox::from_id_salt("field_style")
+                .selected_text(f.target.clone())
+                .width(200.0)
+                .show_ui(ui, |ui| {
+                    for n in &f.styles {
+                        ui.selectable_value(&mut f.target, n.clone(), n);
+                    }
+                })
+                .response
+                .labelled_by(style_label.id);
             ui.add_space(4.0);
             for (c, label) in STYLEREF_SWITCHES {
                 let mut on = f.style_switches.contains(*c);

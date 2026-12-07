@@ -277,7 +277,8 @@ pub fn data_ui(app: &mut WordApp, ui: &mut Ui, f: &mut ChartDataForm) -> bool {
                 for i in range {
                     ui.horizontal(|ui| {
                         if let Some(c) = f.categories.get_mut(i) {
-                            ui.add_sized([CELL_W, ROW_H - 4.0], egui::TextEdit::singleline(c));
+                            ui.add_sized([CELL_W, ROW_H - 4.0], egui::TextEdit::singleline(c))
+                                .accessible_name(crate::i18n::fmt(tl!("Category {n}"), &[("n", &(i + 1).to_string())]));
                         }
                         let x = ui
                             .add_enabled_ui(can_remove_row, |ui| ui.add_sized([X_W, ROW_H - 4.0], egui::Button::new("×")))
@@ -287,8 +288,13 @@ pub fn data_ui(app: &mut WordApp, ui: &mut Ui, f: &mut ChartDataForm) -> bool {
                             remove_row = Some(i);
                         }
                         if let Some(row) = f.cells.get_mut(i) {
-                            for cell in row.iter_mut() {
-                                ui.add_sized([CELL_W, ROW_H - 4.0], value_cell(cell));
+                            let category = f.categories.get(i).filter(|c| !c.trim().is_empty()).cloned();
+                            let category = category.unwrap_or_else(|| crate::i18n::fmt(tl!("Category {n}"), &[("n", &(i + 1).to_string())]));
+                            for (j, cell) in row.iter_mut().enumerate() {
+                                let series = f.names.get(j).filter(|n| !n.trim().is_empty()).cloned();
+                                let series = series.unwrap_or_else(|| crate::i18n::fmt(tl!("Series {n}"), &[("n", &(j + 1).to_string())]));
+                                ui.add_sized([CELL_W, ROW_H - 4.0], value_cell(cell))
+                                    .accessible_name(crate::i18n::fmt(tl!("{series}, {category}"), &[("series", &series), ("category", &category)]));
                                 ui.allocate_exact_size(vec2(X_W, ROW_H - 4.0), Sense::hover());
                             }
                         }

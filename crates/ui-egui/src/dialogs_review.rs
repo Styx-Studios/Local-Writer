@@ -84,9 +84,9 @@ fn buttons(ui: &mut Ui, ok_enabled: bool) -> (bool, bool) {
     r
 }
 
-fn heading(ui: &mut Ui, s: &str) {
+fn heading(ui: &mut Ui, s: &str) -> egui::Response {
     ui.add_space(6.0);
-    ui.label(egui::RichText::new(tl!(s)).font(semibold(12.5)));
+    ui.label(egui::RichText::new(tl!(s)).font(semibold(12.5)))
 }
 
 fn error(ui: &mut Ui, message: &str) {
@@ -202,7 +202,7 @@ fn compare_ui(app: &mut WordApp, ui: &mut Ui, f: &mut CompareForm) -> bool {
             heading(ui, "Original document");
             ui.radio_value(&mut f.original_current, true, tl!("This document"));
             ui.horizontal(|ui| {
-                ui.radio_value(&mut f.original_current, false, "");
+                ui.radio_value(&mut f.original_current, false, "").accessible_name(tl!("Another file"));
                 ui.add_enabled(browse, egui::TextEdit::singleline(&mut f.original).desired_width(170.0).hint_text(tl!("Another file")));
                 if ui.add_enabled(browse, egui::Button::new(tl!("Browse…"))).clicked() {
                     pick = Some(false);
@@ -210,16 +210,16 @@ fn compare_ui(app: &mut WordApp, ui: &mut Ui, f: &mut CompareForm) -> bool {
             });
         });
         ui.vertical(|ui| {
-            heading(ui, "Revised document");
+            let revised_label = heading(ui, "Revised document");
             ui.horizontal(|ui| {
-                ui.add_enabled(browse, egui::TextEdit::singleline(&mut f.revised).desired_width(170.0));
+                ui.add_enabled(browse, egui::TextEdit::singleline(&mut f.revised).desired_width(170.0)).labelled_by(revised_label.id);
                 if ui.add_enabled(browse, egui::Button::new(tl!("Browse…"))).clicked() {
                     pick = Some(true);
                 }
             });
             ui.horizontal(|ui| {
-                ui.label(tl!("Label changes with:"));
-                ui.add(egui::TextEdit::singleline(&mut f.author).desired_width(120.0));
+                let author_label = ui.label(tl!("Label changes with:"));
+                ui.add(egui::TextEdit::singleline(&mut f.author).desired_width(120.0)).labelled_by(author_label.id);
             });
         });
         ui.end_row();

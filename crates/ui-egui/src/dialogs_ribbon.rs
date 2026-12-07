@@ -340,14 +340,21 @@ fn tree_rows_ui(app: &mut WordApp, ui: &mut Ui, f: &mut RibbonForm, rows: &[Row]
             ui.spacing_mut().item_spacing.x = 2.0;
             // Groups and commands line up under the tab names (past the tabs' boxes).
             ui.add_space(if row.depth == 0 { 0.0 } else { 24.0 + f32::from(row.depth.saturating_sub(1)) * 16.0 });
+            // The box is named by the row's button, drawn after it.
+            let mut check = None;
             if let Some(shown) = row.shown {
                 let mut on = shown;
-                if ui.checkbox(&mut on, "").changed() {
+                let r = ui.checkbox(&mut on, "");
+                if r.changed() {
                     let key = if on { "show" } else { "hide" };
                     change(app, f, json!({ key: row.item.tab }));
                 }
+                check = Some(r);
             }
             let resp = ui.add(egui::Button::selectable(f.selected == row.item, row.text.as_str()));
+            if let Some(r) = check {
+                r.labelled_by(resp.id);
+            }
             if resp.clicked() {
                 f.selected = row.item.clone();
                 f.renaming = None;
