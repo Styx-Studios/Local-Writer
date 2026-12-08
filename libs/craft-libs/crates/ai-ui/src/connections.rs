@@ -20,8 +20,8 @@ pub struct ConnectionDraft {
     pub model: String,
 }
 
-/// What the form asks the app to do.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// What the form asks the app to do. Its `Debug` leaves the key out.
+#[derive(Clone, PartialEq, Eq)]
 pub enum ConnectionsIntent {
     None,
     /// Store the draft and the key.
@@ -83,8 +83,19 @@ fn save_blocker<'a>(draft: &ConnectionDraft, labels: &Labels<'a>) -> Option<&'a 
     }
 }
 
-/// The connections dialog.
-#[derive(Debug, Default)]
+impl std::fmt::Debug for ConnectionsIntent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::None => f.write_str("None"),
+            Self::Save(draft, _) => f.debug_tuple("Save").field(draft).field(&"<key>").finish(),
+            Self::LoadModels(draft, _) => f.debug_tuple("LoadModels").field(draft).field(&"<key>").finish(),
+            Self::Cancel => f.write_str("Cancel"),
+        }
+    }
+}
+
+/// The connections dialog. Its `Debug` leaves the key out.
+#[derive(Default)]
 pub struct ConnectionsPanel {
     pub open: bool,
     pub draft: ConnectionDraft,
@@ -95,6 +106,18 @@ pub struct ConnectionsPanel {
     presets: Vec<Preset>,
     /// The dialog's rect from the last frame (the app's tests measure it).
     rect: Option<egui::Rect>,
+}
+
+impl std::fmt::Debug for ConnectionsPanel {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ConnectionsPanel")
+            .field("open", &self.open)
+            .field("draft", &self.draft)
+            .field("key", &if self.key.is_empty() { "" } else { "<key>" })
+            .field("models", &self.models)
+            .field("error", &self.error)
+            .finish_non_exhaustive()
+    }
 }
 
 impl ConnectionsPanel {
@@ -329,5 +352,15 @@ mod tests {
         assert_eq!(save_blocker(&draft, &labels), Some("needs model"));
         draft.model = "llama".into();
         assert_eq!(save_blocker(&draft, &labels), None);
+    }
+
+    #[test]
+    fn debug_output_never_carries_the_key() {
+        let panel = ConnectionsPanel { key: "sk-secret".into(), ..Default::default() };
+        let save = ConnectionsIntent::Save(ConnectionDraft::default(), "sk-secret".into());
+        let load = ConnectionsIntent::LoadModels(ConnectionDraft::default(), "sk-secret".into());
+        for text in [format!("{panel:?}"), format!("{save:?}"), format!("{load:?}")] {
+            assert!(!text.contains("sk-secret") && text.contains("<key>"), "{text}");
+        }
     }
 }
