@@ -62,9 +62,39 @@ fn agent() -> &'static ureq::Agent {
             .timeout_send_request(Some(REQUEST_TIMEOUT))
             .timeout_recv_response(Some(RESPONSE_TIMEOUT))
             .timeout_recv_body(Some(BODY_TIMEOUT))
+            // A redirect is never followed: ureq drops only `Authorization` when the host changes,
+            // so a key sent in another header (`x-goog-api-key`) would go to wherever it points.
+            .max_redirects(0)
             .build()
             .new_agent()
     })
+}
+
+/// Refuses to send `key` in clear text: with a key, the address must be `https://`, or `http://`
+/// on this machine (a local server). A server on the network reached over plain `http://` works
+/// only without a key.
+fn guard_key(url: &str, key: &str) -> Result<(), String> {
+    if url.starts_with("https://") {
+        return Ok(());
+    }
+    let Some(rest) = url.strip_prefix("http://") else {
+        return Err("the base URL must start with https:// or http://".into());
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    // `user@host` would let `localhost@elsewhere` pass for a local address.
+    let host = if authority.starts_with('[') {
+        authority.split(']').next().map(|h| &h[1..])
+    } else if authority.contains('@') {
+        None
+    } else {
+        authority.split(':').next()
+    };
+    let local = host.is_some_and(|h| h.eq_ignore_ascii_case("localhost") || h.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback()));
+    if key.is_empty() || local {
+        Ok(())
+    } else {
+        Err(format!("the key wasn't sent: {authority} is reached over plain http://, where anyone on the way could read it. Use https://, or a server on this machine"))
+    }
 }
 
 /// The identity of the app consuming this crate: where its connections file lives, where its
@@ -377,6 +407,7 @@ pub fn list_models_with_key(app: &App, conn: &Connection, key: &str) -> Result<V
             return Err("the connection has no base URL".into());
         }
         let url = format!("{base}/models");
+        guard_key(&url, key)?;
         let mut response = agent().get(&url).header("x-goog-api-key", key).call().map_err(|e| format!("{e}"))?;
         let status = response.status();
         let body = response.body_mut().read_to_string().map_err(|e| e.to_string())?;
@@ -386,6 +417,7 @@ pub fn list_models_with_key(app: &App, conn: &Connection, key: &str) -> Result<V
         return parse_gemini_models(&body);
     }
     let (url, headers) = models_url(app, conn, key)?;
+    guard_key(&url, key)?;
     let mut req = agent().get(&url);
     for (k, v) in headers {
         req = req.header(&k, &v);
@@ -426,6 +458,7 @@ pub fn chat(app: &App, conn: &Connection, history: &[Msg]) -> Result<String, Str
         })
         .collect();
     let body = serde_json::json!({ "model": conn.model, "messages": messages }).to_string();
+    guard_key(&base, &key)?;
     let mut builder = agent().post(&format!("{base}/chat/completions")).header("Content-Type", "application/json");
     for (k, v) in authorize(app, conn, &key) {
         builder = builder.header(&k, &v);
@@ -466,6 +499,7 @@ pub fn vision(
         ]}]
     })
     .to_string();
+    guard_key(&base, &key)?;
     let mut builder = agent().post(&format!("{base}/chat/completions")).header("Content-Type", "application/json");
     for (k, v) in authorize(app, conn, &key) {
         builder = builder.header(&k, &v);
@@ -527,6 +561,7 @@ pub fn chat_stream_with_key(
         .collect();
     let body = serde_json::json!({ "model": conn.model, "messages": messages, "stream": true })
         .to_string();
+    guard_key(&base, key)?;
     let mut builder = agent().post(&format!("{base}/chat/completions")).header("Content-Type", "application/json");
     for (k, v) in authorize(app, conn, key) {
         builder = builder.header(&k, &v);
@@ -964,5 +999,53 @@ data: [DONE]\n";
             {"name":"models/gemini-2.5-pro","supportedGenerationMethods":["generateContent"]}
         ]}"#;
         assert_eq!(parse_gemini_models(body).unwrap(), ["gemini-2.5-flash", "gemini-2.5-pro"]);
+    }
+
+    #[test]
+    fn a_key_is_never_sent_in_clear_text_off_this_machine() {
+        for local in ["https://api.example.com/v1", "http://localhost:11434/v1", "http://127.0.0.1:1234", "http://[::1]:8080/v1", "http://LOCALHOST/v1"] {
+            assert_eq!(guard_key(local, "sk-1"), Ok(()), "{local}");
+        }
+        for remote in ["http://192.168.0.10:11434/v1", "http://api.example.com/v1", "http://localhost@evil.example/v1", "http://127.0.0.1.evil.example/v1"] {
+            let error = guard_key(remote, "sk-1").unwrap_err();
+            assert!(error.contains("plain http://") && !error.contains("sk-1"), "{remote}: {error}");
+        }
+        // a server on the network that asks for no key is the user's choice
+        assert_eq!(guard_key("http://192.168.0.10:11434/v1", ""), Ok(()));
+        assert!(guard_key("ftp://example.com", "").is_err());
+        assert!(guard_key("example.com/v1", "sk-1").is_err());
+    }
+
+    /// A provider that answers with a redirect gets no second request: the key would follow it.
+    #[test]
+    fn a_redirect_is_not_followed() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let mut requests = 0;
+            listener.set_nonblocking(false).unwrap();
+            let (mut stream, _) = listener.accept().unwrap();
+            requests += 1;
+            let mut buf = [0u8; 2048];
+            let _ = stream.read(&mut buf);
+            let reply = format!("HTTP/1.1 302 Found
+Location: http://127.0.0.1:{port}/elsewhere
+Content-Length: 0
+Connection: close
+
+");
+            stream.write_all(reply.as_bytes()).unwrap();
+            drop(stream);
+            listener.set_nonblocking(true).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            if listener.accept().is_ok() {
+                requests += 1;
+            }
+            requests
+        });
+        let result = agent().get(&format!("http://127.0.0.1:{port}/v1/models")).header("x-goog-api-key", "k").call();
+        assert_eq!(server.join().unwrap(), 1, "the redirect was followed");
+        assert!(result.is_err() || result.is_ok_and(|r| r.status() == 302));
     }
 }
