@@ -74,9 +74,15 @@ jobs:
         run: cargo clippy --locked --all-targets -- -D warnings
       - name: Build --locked
         run: cargo build --locked
-      - name: Testes
+      - name: Tests (Linux)
+        if: runner.os == 'Linux'
+        run: cargo test --locked
+      # The UI tests drive egui through kittest, with no window and no GPU, so they run on the Windows
+      # runner too: that is where the Windows paths, the save code and the accessibility walk are exercised.
+      - name: Tests (Windows)
+        if: runner.os == 'Windows'
         env:
-          LOCALWRITER_REQUIRE_WINRES: ${{ runner.os == 'Windows' && '1' || '' }}
+          LOCALWRITER_REQUIRE_WINRES: 1
         run: cargo test --locked
 
   arch:
