@@ -186,6 +186,14 @@ entered apart from the `f084d35` rev, so `libs/winprint.rs` is `f084d35` + `6758
 `craft-print` with `default-features = false`; `reqwest`, `sigstore-*` and `aws-lc-sys` are not compiled, and
 `deny.toml` bans `aws-lc-*` and `ring`.
 
+`libs/craft-libs/crates/print` (`craft-print`, which has no source in `local-libs`) is Local Raster's copy since
+2026-12-10, the copy every app that has this crate now carries; only its `Cargo.toml` here keeps `craft-winprint-gdi`
+on `libs/winprint-gdi`. Over the earlier copy it brings two `storytold/craft-libs` fixes: the validated PrintTicket gets
+the driver's own prefixes for its vendor namespaces back (`ticket::respell`; `0348d2990`, `766f1c6f2`, `23bd96375`,
+`5f00550cf`, #307), without which a Brother driver fails every page with `0x80040003`; and the reason for an empty
+printer list on Linux and macOS is logged (`733a038aa`, #429, a new `log` edge on Unix). The crate's public API did
+not change.
+
 ## craft-update vendored: fork permanente da suíte (fora do sync)
 
 `libs/craft-libs/crates/update` está **fora do escopo** deste sync com o upstream. É um crate nosso, hospedado no `craft-libs` da suíte Local, e um **fork permanente consciente** do `craft-update` upstream — unificado nos 10 apps em 2026-11-13, com um diff de milhares de linhas contra `storytold/craft-libs/crates/update` (MSI context/migrate, pins do launcher, `offers_update`, `desktop_register`, catálogo único de apps). Nenhum diff de sync encaixa nele.
