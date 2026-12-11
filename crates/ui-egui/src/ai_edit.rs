@@ -63,6 +63,8 @@ pub enum Blocked {
     DocumentTooLong,
     SelectionObjects,
     SelectionTooLong,
+    /// A column block, or pieces selected apart: not one passage the chat could put back.
+    SelectionScattered,
 }
 
 impl Blocked {
@@ -73,6 +75,7 @@ impl Blocked {
             Blocked::DocumentTooLong => tl!("The document is too long: the assistant read only its beginning."),
             Blocked::SelectionObjects => tl!("The selection has pictures, drawings or equations that a rewrite would lose."),
             Blocked::SelectionTooLong => tl!("The selection is too long for the assistant to rewrite."),
+            Blocked::SelectionScattered => tl!("The selection is not one passage; select one stretch of text."),
         }
     }
 
@@ -82,6 +85,7 @@ impl Blocked {
             Blocked::DocumentObjects | Blocked::SelectionObjects => "it has pictures, drawings or equations that a rewrite would lose",
             Blocked::DocumentTooLong => "it is too long, and you were given only its beginning",
             Blocked::SelectionTooLong => "it is too long to send to you",
+            Blocked::SelectionScattered => "it is not one passage of text but a column block or separate pieces",
         }
     }
 }
@@ -134,6 +138,11 @@ pub fn passage(session: &Session) -> Option<Passage> {
     if session.sel.is_collapsed() {
         return None;
     }
+    // A column block or pieces selected apart: the stream between the ends is not what is
+    // highlighted, so it is neither sent nor replaced.
+    if session.column_segments().is_some() || !session.also_selected.is_empty() {
+        return Some(Passage { markdown: String::new(), blocked: Some(Blocked::SelectionScattered) });
+    }
     let (a, b) = session.sel.ordered();
     let doc = session.doc.copy_range(&a, &b).to_document();
     let markdown = markdown_of(&doc);
@@ -171,13 +180,17 @@ pub fn split(answer: &str) -> Reply {
     let Some((start, target)) = first else {
         return Reply { before: answer.trim().to_string(), after: String::new(), edit: None, mixed: false };
     };
-    let mixed = Target::ALL.into_iter().filter(|other| *other != target).any(|other| answer.contains(other.open()));
+    let other_marker = |text: &str| {
+        Target::ALL.into_iter().filter(|other| *other != target).any(|other| text.lines().any(|line| line.trim() == other.open()))
+    };
     let before = without_trailing_fence(answer[..start].trim()).trim().to_string();
     let rest = &answer[start + target.open().len()..];
     let Some(end) = rest.rfind(target.close()) else {
-        return Reply { before, after: String::new(), edit: Some((target, Err(()))), mixed };
+        return Reply { before, after: String::new(), edit: Some((target, Err(()))), mixed: other_marker(&answer[..start]) };
     };
-    let after = without_leading_fence(rest[end + target.close().len()..].trim()).to_string();
+    let tail = &rest[end + target.close().len()..];
+    let mixed = other_marker(&answer[..start]) || other_marker(tail);
+    let after = without_leading_fence(tail.trim()).to_string();
     Reply { before, after, edit: Some((target, Ok(unfence(&rest[..end]).to_string()))), mixed }
 }
 
@@ -193,21 +206,27 @@ fn fence_line(line: &str) -> bool {
     }
 }
 
+/// How many lines of `text` are code fences.
+fn fences(text: &str) -> usize {
+    text.lines().filter(|line| line.trim_start().starts_with("```")).count()
+}
+
 /// `text` without a last line that opens a code fence: small models put the marker lines inside
-/// a code block.
+/// a code block. A last fence that closes a code block of the remarks stays.
 fn without_trailing_fence(text: &str) -> &str {
     let trimmed = text.trim_end();
     let start = trimmed.rfind('\n').map_or(0, |at| at + 1);
-    if trimmed[start..].trim().is_empty() || !fence_line(&trimmed[start..]) {
+    if trimmed[start..].trim().is_empty() || !fence_line(&trimmed[start..]) || fences(&trimmed[..start]) % 2 == 1 {
         return text;
     }
     &text[..start]
 }
 
-/// `text` without a first line that closes a code fence.
+/// `text` without a first line that closes the code fence opened before the marker line. A fence
+/// that opens a code block of the remarks (followed by its own closing fence) stays.
 fn without_leading_fence(text: &str) -> &str {
     let end = text.find('\n').unwrap_or(text.len());
-    if text[..end].trim() == "```" { text[end..].trim_start() } else { text }
+    if text[..end].trim() == "```" && fences(text) % 2 == 1 { text[end..].trim_start() } else { text }
 }
 
 /// The document without a code fence the model may have put around it.
@@ -266,11 +285,13 @@ impl Basis {
         Self { document_id: session.document_id(), rev: session.rev(), blocked, selection }
     }
 
-    /// Why the chat could not edit anything for this request: the document's reason, unless a
-    /// selected passage could still be replaced.
+    /// Why the chat could not make the edit this request was most likely about: with a passage
+    /// selected, the passage's reason (none when it could be replaced); otherwise the document's.
     pub fn nothing_editable(&self) -> Option<Blocked> {
-        let passage_editable = self.selection.as_ref().is_some_and(|picked| picked.blocked.is_none());
-        if passage_editable { None } else { self.blocked }
+        match &self.selection {
+            Some(picked) => picked.blocked,
+            None => self.blocked,
+        }
     }
 }
 
@@ -489,6 +510,48 @@ Body.",
         let reply = split("<selection>\nA\n</selection>\n<document>\n# B\n</document>");
         assert_eq!(reply.edit.map(|(target, _)| target), Some(Target::Selection));
         assert!(reply.mixed);
+    }
+
+    /// The other marker counts only on its own line outside the edit: a document that mentions
+    /// `<selection>` in its text is still one edit.
+    #[test]
+    fn a_marker_named_inside_the_edit_is_text() {
+        let reply = split("Done.\n<document>\nUse the <selection> tag here.\n<selection>\n</document>");
+        assert!(!reply.mixed);
+        assert_eq!(reply.edit, Some((Target::Document, Ok("Use the <selection> tag here.\n<selection>".into()))));
+    }
+
+    /// A code block of the remarks keeps its fences; only the fence around the marker goes.
+    #[test]
+    fn a_code_block_in_the_remarks_keeps_its_fences() {
+        let reply = split("Example:\n```\nfoo\n```\n<document>\n# T\n</document>\n```\nbar\n```");
+        assert_eq!(reply.before, "Example:\n```\nfoo\n```");
+        assert_eq!(reply.after, "```\nbar\n```");
+        assert_eq!(visible("Example:\n```\nfoo\n```\n<document>"), "Example:\n```\nfoo\n```\n");
+    }
+
+    /// The reason said under an answer without an edit is the selection's when a passage was
+    /// selected (the request was most likely about it), else the document's.
+    #[test]
+    fn the_reason_without_an_edit_follows_the_selection() {
+        let long = "word ".repeat(SELECTION_LIMIT / 4);
+        let mut s = session(&long);
+        s.run("select.all", &json!({})).expect("select all");
+        assert_eq!(Basis::of(&s, true).nothing_editable(), Some(Blocked::SelectionTooLong));
+        s.run("select.text", &json!({"text": "word"})).expect("select one word");
+        assert_eq!(Basis::of(&s, false).nothing_editable(), None, "the passage can still be replaced");
+        s.run("caret.docStart", &json!({})).expect("caret");
+        assert_eq!(Basis::of(&s, false).nothing_editable(), Some(Blocked::DocumentTooLong));
+    }
+
+    /// A column block is not one passage: it is neither sent nor replaced.
+    #[test]
+    fn a_column_block_is_not_a_passage() {
+        let mut s = session("abcdef\nabcdef\nabcdef");
+        let corner = |para, off| serde_json::to_value(localwriter_doc::Pos::body(para, off)).expect("a position");
+        s.run("select.column", &json!({"anchor": corner(0, 2), "focus": corner(2, 4)})).expect("a column block");
+        assert!(s.column_segments().is_some());
+        assert_eq!(passage(&s).map(|p| p.blocked), Some(Some(Blocked::SelectionScattered)));
     }
 
     #[test]

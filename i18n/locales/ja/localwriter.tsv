@@ -2132,3 +2132,4 @@
 	The answer carried two edits at once; nothing was applied.	回答に 2 つの編集が同時に含まれていたため、何も適用されていません。
 	Replaced the selection. Undo brings the original back.	選択範囲を置き換えました。元に戻すで元の文章に戻せます。
 	The AI replaced the selection.	AI が選択範囲を置き換えました。
+	The selection is not one passage; select one stretch of text.	選択範囲が 1 つの連続した文章ではありません。連続した範囲を 1 つ選択してください。

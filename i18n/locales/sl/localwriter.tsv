@@ -2629,3 +2629,4 @@ preview	Title	Naslov
 	The answer carried two edits at once; nothing was applied.	Odgovor je vseboval dve spremembi hkrati; nič ni bilo uveljavljeno.
 	Replaced the selection. Undo brings the original back.	Izbor zamenjan. Razveljavi vrne izvirnik.
 	The AI replaced the selection.	UI je zamenjala izbor.
+	The selection is not one passage; select one stretch of text.	Izbor ni en odlomek; izberite en neprekinjen del besedila.

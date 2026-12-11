@@ -437,7 +437,9 @@ const SYSTEM_PROMPT: &str = "You are a writing assistant inside a word processor
 const CHANGES_PROMPT: &str = "How the document changes: only the app changes it, and only when \
      your answer carries the marker lines offered below; an answer without them changes nothing, \
      whatever it says. So never say that you changed, rewrote, edited or fixed the document unless \
-     your answer carries those lines; the app tells the user what happened. When the user asks \
+     your answer carries those lines; the app tells the user what happened, in a last line it adds \
+     under your earlier answers in this conversation: that line is the app's, never write it \
+     yourself. When the user asks \
      about the document, answer in the chat. When the user asks for new text to add (a paragraph, \
      a title, a list), answer with just that text, in Markdown, without a code block around it \
      and without remarks before or after it: the user puts it into the document with the Insert \

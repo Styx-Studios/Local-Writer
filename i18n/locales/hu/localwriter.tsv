@@ -2377,3 +2377,4 @@
 	The answer carried two edits at once; nothing was applied.	A válasz egyszerre két módosítást tartalmazott; semmi sem lett alkalmazva.
 	Replaced the selection. Undo brings the original back.	A kijelölés lecserélve. A Visszavonás visszahozza az eredetit.
 	The AI replaced the selection.	Az MI lecserélte a kijelölést.
+	The selection is not one passage; select one stretch of text.	A kijelölés nem egyetlen szakasz; jelöljön ki egy összefüggő szövegrészt.
