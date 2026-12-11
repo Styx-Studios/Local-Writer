@@ -10,13 +10,21 @@
 
 pub mod chat;
 pub mod connections;
+mod markdown;
 
 /// The suite's close X (craft-icons), kept under this name for the apps that call it from here.
 pub use craft_icons::ui::close_button;
 pub mod policy;
+pub mod problem;
 pub mod strip;
 
-pub use chat::{ChatAction, ChatLabels, ChatPanel};
+pub use chat::{ChatAction, ChatLabels, ChatPanel, ChatTexts, NoteTone};
 pub use connections::{ConnectionDraft, ConnectionsIntent, ConnectionsPanel, Labels as ConnectionsLabels, Preset};
 pub use policy::{ContextInfo, ContextKind, ContextSource, Line, Role, Side, Turns, WindowPolicy};
+pub use problem::{Problem, ProblemKind};
 pub use strip::{StatusStrip, StripAction, StripLabels};
+
+#[cfg(test)]
+mod chat_ui_tests;
+#[cfg(all(test, feature = "snapshot"))]
+mod chat_visual_tests;

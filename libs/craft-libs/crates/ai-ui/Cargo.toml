@@ -12,6 +12,10 @@ publish = false
 [lints]
 workspace = true
 
+[features]
+# src/chat_visual_tests.rs: renders the panel to PNGs with egui_kittest's wgpu renderer (visual QA).
+snapshot = ["egui_kittest/wgpu"]
+
 [dependencies]
 # The suite's egui fork: the apps patch `egui` to the same rev, so the panels look like the app.
 egui = { workspace = true }
@@ -22,3 +26,5 @@ log = "0.4"
 [dev-dependencies]
 # Layout and input tests in a real (headless) egui context; the renderer is the app's own QA.
 egui_kittest = { version = "0.37" }
+# egui's own faces for those tests (the app brings its own; the lock already carries them).
+egui = { workspace = true, features = ["default_fonts"] }
