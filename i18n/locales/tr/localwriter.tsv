@@ -2335,3 +2335,13 @@ preview	Title	Örnek
 	{words} words	{words} sözcük
 	“{text}” ({row}, {series}) isn't a number.	“{text}” ({row}, {series}) bir sayı değil.
 	✓ None	✓ Yok
+	The document was not changed.	Belge değiştirilmedi.
+	The selection has pictures, drawings or equations that a rewrite would lose.	Seçimde yeniden yazımın kaybedeceği resimler, çizimler veya denklemler var.
+	The selection is too long for the assistant to rewrite.	Seçim, asistanın yeniden yazması için çok uzun.
+	Nothing was selected when you asked, so no passage was replaced.	Sorduğunuzda hiçbir şey seçili değildi, bu yüzden hiçbir bölüm değiştirilmedi.
+	The selection changed while the assistant was writing; select the passage and ask again.	Asistan yazarken seçim değişti; bölümü seçip yeniden sorun.
+	The assistant sent an empty passage.	Asistan boş bir bölüm gönderdi.
+	The answer ended before the passage did.	Yanıt, bölüm bitmeden sona erdi.
+	The answer carried two edits at once; nothing was applied.	Yanıtta aynı anda iki düzenleme vardı; hiçbir şey uygulanmadı.
+	Replaced the selection. Undo brings the original back.	Seçim değiştirildi. Geri Al özgün metni geri getirir.
+	The AI replaced the selection.	Yapay zekâ seçimi değiştirdi.

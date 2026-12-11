@@ -2349,3 +2349,13 @@ preview	Title	Titel
 	✓ None	✓ Ingen
 	➕ New comment	➕ Ny kommentar
 	📂  Browse…	📂  Bläddra…
+	The document was not changed.	Dokumentet ändrades inte.
+	The selection has pictures, drawings or equations that a rewrite would lose.	Markeringen innehåller bilder, teckningar eller ekvationer som skulle gå förlorade vid omskrivning.
+	The selection is too long for the assistant to rewrite.	Markeringen är för lång för assistenten att skriva om.
+	Nothing was selected when you asked, so no passage was replaced.	Inget var markerat när du frågade, så inget stycke ersattes.
+	The selection changed while the assistant was writing; select the passage and ask again.	Markeringen ändrades medan assistenten skrev; markera stycket och fråga igen.
+	The assistant sent an empty passage.	Assistenten skickade ett tomt stycke.
+	The answer ended before the passage did.	Svaret tog slut innan stycket gjorde det.
+	The answer carried two edits at once; nothing was applied.	Svaret innehöll två ändringar samtidigt; inget tillämpades.
+	Replaced the selection. Undo brings the original back.	Markeringen ersattes. Ångra tar tillbaka originalet.
+	The AI replaced the selection.	AI:n ersatte markeringen.

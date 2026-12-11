@@ -2619,3 +2619,13 @@ preview	Title	Naslov
 	✓ None	✓ Brez
 	➕ New comment	➕ Nov komentar
 	📂  Browse…	📂  Prebrskaj …
+	The document was not changed.	Dokument ni bil spremenjen.
+	The selection has pictures, drawings or equations that a rewrite would lose.	Izbor vsebuje slike, risbe ali enačbe, ki bi jih prepis izgubil.
+	The selection is too long for the assistant to rewrite.	Izbor je predolg, da bi ga pomočnik prepisal.
+	Nothing was selected when you asked, so no passage was replaced.	Ko ste vprašali, ni bilo nič izbrano, zato noben odlomek ni bil zamenjan.
+	The selection changed while the assistant was writing; select the passage and ask again.	Izbor se je spremenil, medtem ko je pomočnik pisal; izberite odlomek in vprašajte znova.
+	The assistant sent an empty passage.	Pomočnik je poslal prazen odlomek.
+	The answer ended before the passage did.	Odgovor se je končal pred koncem odlomka.
+	The answer carried two edits at once; nothing was applied.	Odgovor je vseboval dve spremembi hkrati; nič ni bilo uveljavljeno.
+	Replaced the selection. Undo brings the original back.	Izbor zamenjan. Razveljavi vrne izvirnik.
+	The AI replaced the selection.	UI je zamenjala izbor.

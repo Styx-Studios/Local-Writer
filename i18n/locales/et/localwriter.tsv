@@ -1978,3 +1978,13 @@
 	{width} × {height} pixels	{width} × {height} pikslit
 	{words} words	Sõnu: {words}
 	“{text}” ({row}, {series}) isn't a number.	„{text}” ({row}, {series}) ei ole arv.
+	The document was not changed.	Dokumenti ei muudetud.
+	The selection has pictures, drawings or equations that a rewrite would lose.	Valikus on pilte, jooniseid või valemeid, mis ümberkirjutamisel kaoksid.
+	The selection is too long for the assistant to rewrite.	Valik on liiga pikk, et assistent selle ümber kirjutaks.
+	Nothing was selected when you asked, so no passage was replaced.	Küsimise ajal polnud midagi valitud, seega ühtegi lõiku ei asendatud.
+	The selection changed while the assistant was writing; select the passage and ask again.	Valik muutus, kui assistent kirjutas; valige lõik ja küsige uuesti.
+	The assistant sent an empty passage.	Assistent saatis tühja lõigu.
+	The answer ended before the passage did.	Vastus lõppes enne lõigu lõppu.
+	The answer carried two edits at once; nothing was applied.	Vastuses oli korraga kaks muudatust; midagi ei rakendatud.
+	Replaced the selection. Undo brings the original back.	Valik asendati. Võta tagasi toob algse tagasi.
+	The AI replaced the selection.	AI asendas valiku.

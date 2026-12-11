@@ -2792,3 +2792,13 @@ preview	Title	სათაური
 	✓ None	✓ არცერთი
 	➕ New comment	➕ ახალი კომენტარი
 	📂  Browse…	📂  არჩევა…
+	The document was not changed.	დოკუმენტი არ შეცვლილა.
+	The selection has pictures, drawings or equations that a rewrite would lose.	მონიშნულში არის სურათები, ნახაზები ან განტოლებები, რომლებსაც გადაწერა დაკარგავდა.
+	The selection is too long for the assistant to rewrite.	მონიშნული ძალიან გრძელია, რომ ასისტენტმა გადაწეროს.
+	Nothing was selected when you asked, so no passage was replaced.	როცა იკითხეთ, არაფერი იყო მონიშნული, ამიტომ არცერთი ფრაგმენტი არ ჩანაცვლებულა.
+	The selection changed while the assistant was writing; select the passage and ask again.	მონიშნული შეიცვალა, სანამ ასისტენტი წერდა; მონიშნეთ ფრაგმენტი და ისევ იკითხეთ.
+	The assistant sent an empty passage.	ასისტენტმა ცარიელი ფრაგმენტი გამოგზავნა.
+	The answer ended before the passage did.	პასუხი ფრაგმენტის დასრულებამდე დამთავრდა.
+	The answer carried two edits at once; nothing was applied.	პასუხში ერთდროულად ორი ცვლილება იყო; არაფერი გამოყენებულა.
+	Replaced the selection. Undo brings the original back.	მონიშნული ჩანაცვლდა. გაუქმება ორიგინალს დააბრუნებს.
+	The AI replaced the selection.	AI-მ მონიშნული ჩაანაცვლა.

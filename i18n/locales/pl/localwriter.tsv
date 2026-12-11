@@ -2388,3 +2388,13 @@ preview	Title	Tytuł
 	✓ None	✓ Brak
 	➕ New comment	➕ Nowy komentarz
 	📂  Browse…	📂  Przeglądaj…
+	The document was not changed.	Dokument nie został zmieniony.
+	The selection has pictures, drawings or equations that a rewrite would lose.	Zaznaczenie zawiera obrazy, rysunki lub równania, które przepadłyby przy przepisaniu.
+	The selection is too long for the assistant to rewrite.	Zaznaczenie jest za długie, by asystent mógł je przepisać.
+	Nothing was selected when you asked, so no passage was replaced.	Nic nie było zaznaczone w chwili prośby, więc żaden fragment nie został zastąpiony.
+	The selection changed while the assistant was writing; select the passage and ask again.	Zaznaczenie zmieniło się, gdy asystent pisał; zaznacz fragment i poproś ponownie.
+	The assistant sent an empty passage.	Asystent wysłał pusty fragment.
+	The answer ended before the passage did.	Odpowiedź skończyła się przed końcem fragmentu.
+	The answer carried two edits at once; nothing was applied.	Odpowiedź zawierała dwie zmiany naraz; nic nie zostało zastosowane.
+	Replaced the selection. Undo brings the original back.	Zaznaczenie zastąpione. Cofnij przywraca oryginał.
+	The AI replaced the selection.	SI zastąpiła zaznaczenie.

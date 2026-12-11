@@ -2404,3 +2404,13 @@ preview	Title	Titre
 	✓ None	✓ Aucun
 	➕ New comment	➕ Nouveau commentaire
 	📂  Browse…	📂  Parcourir…
+	The document was not changed.	Le document n'a pas été modifié.
+	The selection has pictures, drawings or equations that a rewrite would lose.	La sélection contient des images, des dessins ou des équations qu'une réécriture perdrait.
+	The selection is too long for the assistant to rewrite.	La sélection est trop longue pour que l'assistant la réécrive.
+	Nothing was selected when you asked, so no passage was replaced.	Rien n'était sélectionné lors de votre demande ; aucun passage n'a été remplacé.
+	The selection changed while the assistant was writing; select the passage and ask again.	La sélection a changé pendant que l'assistant écrivait ; sélectionnez le passage et redemandez.
+	The assistant sent an empty passage.	L'assistant a envoyé un passage vide.
+	The answer ended before the passage did.	La réponse s'est terminée avant la fin du passage.
+	The answer carried two edits at once; nothing was applied.	La réponse contenait deux modifications à la fois ; rien n'a été appliqué.
+	Replaced the selection. Undo brings the original back.	Sélection remplacée. Annuler rétablit l'original.
+	The AI replaced the selection.	L'IA a remplacé la sélection.

@@ -2383,3 +2383,13 @@ preview	Title	Esempio
 	✓ None	✓ Nessuno
 	➕ New comment	➕ Nuovo commento
 	📂  Browse…	📂  Sfoglia…
+	The document was not changed.	Il documento non è stato modificato.
+	The selection has pictures, drawings or equations that a rewrite would lose.	La selezione contiene immagini, disegni o equazioni che una riscrittura perderebbe.
+	The selection is too long for the assistant to rewrite.	La selezione è troppo lunga perché l'assistente la riscriva.
+	Nothing was selected when you asked, so no passage was replaced.	Non era selezionato nulla quando l'hai chiesto; nessun passaggio è stato sostituito.
+	The selection changed while the assistant was writing; select the passage and ask again.	La selezione è cambiata mentre l'assistente scriveva; seleziona il passaggio e chiedi di nuovo.
+	The assistant sent an empty passage.	L'assistente ha inviato un passaggio vuoto.
+	The answer ended before the passage did.	La risposta è finita prima del passaggio.
+	The answer carried two edits at once; nothing was applied.	La risposta conteneva due modifiche insieme; non è stato applicato nulla.
+	Replaced the selection. Undo brings the original back.	Selezione sostituita. Annulla ripristina l'originale.
+	The AI replaced the selection.	L'IA ha sostituito la selezione.

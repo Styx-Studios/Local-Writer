@@ -2363,3 +2363,13 @@
 	{words} words	Думи: {words}
 	“{text}” ({row}, {series}) isn't a number.	„{text}“ ({row}, {series}) не е число.
 	✓ None	✓ Няма
+	The document was not changed.	Документът не беше променен.
+	The selection has pictures, drawings or equations that a rewrite would lose.	Селекцията съдържа изображения, рисунки или уравнения, които едно пренаписване би загубило.
+	The selection is too long for the assistant to rewrite.	Селекцията е твърде дълга, за да я пренапише асистентът.
+	Nothing was selected when you asked, so no passage was replaced.	Нищо не беше избрано, когато попитахте, затова никой откъс не беше заменен.
+	The selection changed while the assistant was writing; select the passage and ask again.	Селекцията се промени, докато асистентът пишеше; изберете откъса и попитайте отново.
+	The assistant sent an empty passage.	Асистентът изпрати празен откъс.
+	The answer ended before the passage did.	Отговорът свърши преди края на откъса.
+	The answer carried two edits at once; nothing was applied.	Отговорът съдържаше две редакции наведнъж; нищо не беше приложено.
+	Replaced the selection. Undo brings the original back.	Селекцията е заменена. Отмяната връща оригинала.
+	The AI replaced the selection.	ИИ замени селекцията.

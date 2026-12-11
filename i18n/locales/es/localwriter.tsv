@@ -2343,3 +2343,13 @@ preview	Title	Título
 	Paste the API key first: this provider asks for one.	Pega primero la clave de API: este proveedor la exige.
 	Choose a provider or type its address first.	Elige primero un proveedor o escribe su dirección.
 	Choose a model first (Fetch models lists them).	Elige primero un modelo (Obtener modelos muestra la lista).
+	The document was not changed.	El documento no se modificó.
+	The selection has pictures, drawings or equations that a rewrite would lose.	La selección tiene imágenes, dibujos o ecuaciones que una reescritura perdería.
+	The selection is too long for the assistant to rewrite.	La selección es demasiado larga para que el asistente la reescriba.
+	Nothing was selected when you asked, so no passage was replaced.	No había nada seleccionado cuando lo pediste; no se reemplazó ningún fragmento.
+	The selection changed while the assistant was writing; select the passage and ask again.	La selección cambió mientras el asistente escribía; selecciona el fragmento y vuelve a pedirlo.
+	The assistant sent an empty passage.	El asistente envió un fragmento vacío.
+	The answer ended before the passage did.	La respuesta terminó antes que el fragmento.
+	The answer carried two edits at once; nothing was applied.	La respuesta traía dos ediciones a la vez; no se aplicó nada.
+	Replaced the selection. Undo brings the original back.	Selección reemplazada. Deshacer recupera el original.
+	The AI replaced the selection.	La IA reemplazó la selección.

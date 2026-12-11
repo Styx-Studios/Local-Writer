@@ -2058,3 +2058,13 @@
 	{width} × {height} pixels	{width} × {height} пікс.
 	{words} words	Слів: {words}
 	“{text}” ({row}, {series}) isn't a number.	«{text}» ({row}, {series}) — не число.
+	The document was not changed.	Документ не змінено.
+	The selection has pictures, drawings or equations that a rewrite would lose.	Виділення містить зображення, малюнки або формули, які загубилися б під час переписування.
+	The selection is too long for the assistant to rewrite.	Виділення задовге, щоб асистент його переписав.
+	Nothing was selected when you asked, so no passage was replaced.	Коли ви запитали, нічого не було виділено, тож жоден фрагмент не замінено.
+	The selection changed while the assistant was writing; select the passage and ask again.	Виділення змінилося, поки асистент писав; виділіть фрагмент і запитайте знову.
+	The assistant sent an empty passage.	Асистент надіслав порожній фрагмент.
+	The answer ended before the passage did.	Відповідь закінчилася раніше за фрагмент.
+	The answer carried two edits at once; nothing was applied.	Відповідь містила дві правки одночасно; нічого не застосовано.
+	Replaced the selection. Undo brings the original back.	Виділення замінено. Скасування повертає оригінал.
+	The AI replaced the selection.	ШІ замінив виділення.

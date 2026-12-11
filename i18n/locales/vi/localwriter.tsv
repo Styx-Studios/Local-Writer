@@ -2443,3 +2443,13 @@ template	Letter	Thư
 	✓ None	✓ Không có
 	➕ New comment	➕ Nhận xét mới
 	📂  Browse…	📂  Duyệt…
+	The document was not changed.	Tài liệu không bị thay đổi.
+	The selection has pictures, drawings or equations that a rewrite would lose.	Vùng chọn có hình ảnh, bản vẽ hoặc phương trình mà việc viết lại sẽ làm mất.
+	The selection is too long for the assistant to rewrite.	Vùng chọn quá dài để trợ lý viết lại.
+	Nothing was selected when you asked, so no passage was replaced.	Không có gì được chọn khi bạn hỏi, nên không đoạn nào bị thay thế.
+	The selection changed while the assistant was writing; select the passage and ask again.	Vùng chọn đã thay đổi trong lúc trợ lý đang viết; hãy chọn đoạn đó và hỏi lại.
+	The assistant sent an empty passage.	Trợ lý đã gửi một đoạn trống.
+	The answer ended before the passage did.	Câu trả lời kết thúc trước khi đoạn văn kết thúc.
+	The answer carried two edits at once; nothing was applied.	Câu trả lời chứa hai chỉnh sửa cùng lúc; không có gì được áp dụng.
+	Replaced the selection. Undo brings the original back.	Đã thay thế vùng chọn. Hoàn tác sẽ đưa bản gốc trở lại.
+	The AI replaced the selection.	AI đã thay thế vùng chọn.

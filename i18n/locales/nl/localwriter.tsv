@@ -2425,3 +2425,13 @@ preview	Title	Titel
 	✓ None	✓ Geen
 	➕ New comment	➕ Nieuwe opmerking
 	📂  Browse…	📂  Bladeren…
+	The document was not changed.	Het document is niet gewijzigd.
+	The selection has pictures, drawings or equations that a rewrite would lose.	De selectie bevat afbeeldingen, tekeningen of vergelijkingen die bij herschrijven verloren zouden gaan.
+	The selection is too long for the assistant to rewrite.	De selectie is te lang om door de assistent te laten herschrijven.
+	Nothing was selected when you asked, so no passage was replaced.	Er was niets geselecteerd toen je het vroeg; er is geen passage vervangen.
+	The selection changed while the assistant was writing; select the passage and ask again.	De selectie is gewijzigd terwijl de assistent schreef; selecteer de passage en vraag het opnieuw.
+	The assistant sent an empty passage.	De assistent stuurde een lege passage.
+	The answer ended before the passage did.	Het antwoord eindigde voordat de passage klaar was.
+	The answer carried two edits at once; nothing was applied.	Het antwoord bevatte twee bewerkingen tegelijk; er is niets toegepast.
+	Replaced the selection. Undo brings the original back.	Selectie vervangen. Ongedaan maken brengt het origineel terug.
+	The AI replaced the selection.	De AI heeft de selectie vervangen.

@@ -2043,3 +2043,13 @@
 	{width} × {height} pixels	{width} × {height} 像素
 	{words} words	{words} 個字
 	“{text}” ({row}, {series}) isn't a number.	「{text}」（{row}，{series}）不是數字。
+	The document was not changed.	文件未被變更。
+	The selection has pictures, drawings or equations that a rewrite would lose.	所選內容包含圖片、繪圖或方程式，重寫會遺失它們。
+	The selection is too long for the assistant to rewrite.	所選內容太長，助理無法重寫。
+	Nothing was selected when you asked, so no passage was replaced.	提問時沒有選取任何內容，因此沒有取代任何段落。
+	The selection changed while the assistant was writing; select the passage and ask again.	助理撰寫期間所選內容已改變；請選取該段落後再問一次。
+	The assistant sent an empty passage.	助理傳送了空白段落。
+	The answer ended before the passage did.	回答在段落結束前就中斷了。
+	The answer carried two edits at once; nothing was applied.	回答同時包含兩處編輯；未套用任何內容。
+	Replaced the selection. Undo brings the original back.	已取代所選內容。復原可還原原文。
+	The AI replaced the selection.	AI 已取代所選內容。

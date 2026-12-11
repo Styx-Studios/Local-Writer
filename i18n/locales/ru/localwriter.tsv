@@ -2351,3 +2351,13 @@ preview	Title	Пример
 	{words} words	Слов: {words}
 	“{text}” ({row}, {series}) isn't a number.	«{text}» ({row}, {series}) — не число.
 	✓ None	✓ Нет
+	The document was not changed.	Документ не изменён.
+	The selection has pictures, drawings or equations that a rewrite would lose.	В выделении есть изображения, рисунки или формулы, которые потерялись бы при переписывании.
+	The selection is too long for the assistant to rewrite.	Выделение слишком длинное, чтобы ассистент его переписал.
+	Nothing was selected when you asked, so no passage was replaced.	Когда вы спросили, ничего не было выделено, поэтому ни один фрагмент не заменён.
+	The selection changed while the assistant was writing; select the passage and ask again.	Выделение изменилось, пока ассистент писал; выделите фрагмент и спросите снова.
+	The assistant sent an empty passage.	Ассистент прислал пустой фрагмент.
+	The answer ended before the passage did.	Ответ закончился раньше фрагмента.
+	The answer carried two edits at once; nothing was applied.	В ответе было сразу две правки; ничего не применено.
+	Replaced the selection. Undo brings the original back.	Выделение заменено. Отмена возвращает исходный текст.
+	The AI replaced the selection.	ИИ заменил выделение.

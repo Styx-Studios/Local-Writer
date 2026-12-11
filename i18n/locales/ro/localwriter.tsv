@@ -2789,3 +2789,13 @@ preview	Title	Titlu
 	✓ None	✓ Niciunul
 	➕ New comment	➕ Comentariu nou
 	📂  Browse…	📂  Răsfoire…
+	The document was not changed.	Documentul nu a fost modificat.
+	The selection has pictures, drawings or equations that a rewrite would lose.	Selecția conține imagini, desene sau ecuații pe care o rescriere le-ar pierde.
+	The selection is too long for the assistant to rewrite.	Selecția este prea lungă pentru ca asistentul să o rescrie.
+	Nothing was selected when you asked, so no passage was replaced.	Nu era nimic selectat când ați cerut, așa că niciun pasaj nu a fost înlocuit.
+	The selection changed while the assistant was writing; select the passage and ask again.	Selecția s-a schimbat în timp ce asistentul scria; selectați pasajul și cereți din nou.
+	The assistant sent an empty passage.	Asistentul a trimis un pasaj gol.
+	The answer ended before the passage did.	Răspunsul s-a încheiat înaintea pasajului.
+	The answer carried two edits at once; nothing was applied.	Răspunsul conținea două modificări deodată; nu s-a aplicat nimic.
+	Replaced the selection. Undo brings the original back.	Selecția a fost înlocuită. Anulare readuce originalul.
+	The AI replaced the selection.	IA a înlocuit selecția.

@@ -2367,3 +2367,13 @@
 	✓ None	✓ Nincs
 	➕ New comment	➕ Új megjegyzés
 	📂  Browse…	📂  Tallózás…
+	The document was not changed.	A dokumentum nem változott.
+	The selection has pictures, drawings or equations that a rewrite would lose.	A kijelölésben képek, rajzok vagy egyenletek vannak, amelyek az átírás során elvesznének.
+	The selection is too long for the assistant to rewrite.	A kijelölés túl hosszú ahhoz, hogy az asszisztens átírja.
+	Nothing was selected when you asked, so no passage was replaced.	A kéréskor semmi sem volt kijelölve, így egyetlen szakasz sem lett lecserélve.
+	The selection changed while the assistant was writing; select the passage and ask again.	A kijelölés megváltozott, miközben az asszisztens írt; jelölje ki a szakaszt, és kérje újra.
+	The assistant sent an empty passage.	Az asszisztens üres szakaszt küldött.
+	The answer ended before the passage did.	A válasz a szakasz vége előtt véget ért.
+	The answer carried two edits at once; nothing was applied.	A válasz egyszerre két módosítást tartalmazott; semmi sem lett alkalmazva.
+	Replaced the selection. Undo brings the original back.	A kijelölés lecserélve. A Visszavonás visszahozza az eredetit.
+	The AI replaced the selection.	Az MI lecserélte a kijelölést.

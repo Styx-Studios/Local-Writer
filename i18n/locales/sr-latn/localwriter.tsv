@@ -1993,3 +1993,13 @@
 	{width} × {height} pixels	{width} × {height} piksela
 	{words} words	{words} reči
 	“{text}” ({row}, {series}) isn't a number.	„{text}” ({row}, {series}) nije broj.
+	The document was not changed.	Dokument nije promenjen.
+	The selection has pictures, drawings or equations that a rewrite would lose.	Izbor sadrži slike, crteže ili jednačine koje bi se prepisivanjem izgubile.
+	The selection is too long for the assistant to rewrite.	Izbor je predugačak da bi ga pomoćnik prepisao.
+	Nothing was selected when you asked, so no passage was replaced.	Ništa nije bilo izabrano kada ste pitali, pa nijedan odlomak nije zamenjen.
+	The selection changed while the assistant was writing; select the passage and ask again.	Izbor se promenio dok je pomoćnik pisao; izaberite odlomak i pitajte ponovo.
+	The assistant sent an empty passage.	Pomoćnik je poslao prazan odlomak.
+	The answer ended before the passage did.	Odgovor se završio pre kraja odlomka.
+	The answer carried two edits at once; nothing was applied.	Odgovor je sadržao dve izmene odjednom; ništa nije primenjeno.
+	Replaced the selection. Undo brings the original back.	Izbor zamenjen. Opozovi vraća original.
+	The AI replaced the selection.	VI je zamenila izbor.

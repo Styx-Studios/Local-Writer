@@ -2032,3 +2032,13 @@
 	{width} × {height} pixels	{width} × {height} Pixel
 	{words} words	Wörter: {words}
 	“{text}” ({row}, {series}) isn't a number.	„{text}“ ({row}, {series}) ist keine Zahl.
+	The document was not changed.	Das Dokument wurde nicht geändert.
+	The selection has pictures, drawings or equations that a rewrite would lose.	Die Auswahl enthält Bilder, Zeichnungen oder Formeln, die beim Umschreiben verloren gingen.
+	The selection is too long for the assistant to rewrite.	Die Auswahl ist zu lang, um sie vom Assistenten umschreiben zu lassen.
+	Nothing was selected when you asked, so no passage was replaced.	Bei der Anfrage war nichts ausgewählt; es wurde keine Passage ersetzt.
+	The selection changed while the assistant was writing; select the passage and ask again.	Die Auswahl hat sich geändert, während der Assistent schrieb; wählen Sie die Passage aus und fragen Sie erneut.
+	The assistant sent an empty passage.	Der Assistent hat eine leere Passage gesendet.
+	The answer ended before the passage did.	Die Antwort endete vor dem Ende der Passage.
+	The answer carried two edits at once; nothing was applied.	Die Antwort enthielt zwei Änderungen auf einmal; nichts wurde übernommen.
+	Replaced the selection. Undo brings the original back.	Auswahl ersetzt. Rückgängig stellt das Original wieder her.
+	The AI replaced the selection.	Die KI hat die Auswahl ersetzt.

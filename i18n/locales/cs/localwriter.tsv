@@ -2350,3 +2350,13 @@ preview	Title	Ukázka
 	✓ None	✓ Žádné
 	➕ New comment	➕ Nový komentář
 	📂  Browse…	📂  Procházet…
+	The document was not changed.	Dokument nebyl změněn.
+	The selection has pictures, drawings or equations that a rewrite would lose.	Výběr obsahuje obrázky, kresby nebo rovnice, které by přepsání ztratilo.
+	The selection is too long for the assistant to rewrite.	Výběr je příliš dlouhý, aby ho asistent přepsal.
+	Nothing was selected when you asked, so no passage was replaced.	Při žádosti nebylo nic vybráno, takže žádná pasáž nebyla nahrazena.
+	The selection changed while the assistant was writing; select the passage and ask again.	Výběr se změnil, zatímco asistent psal; vyberte pasáž a požádejte znovu.
+	The assistant sent an empty passage.	Asistent poslal prázdnou pasáž.
+	The answer ended before the passage did.	Odpověď skončila dřív než pasáž.
+	The answer carried two edits at once; nothing was applied.	Odpověď obsahovala dvě úpravy najednou; nic nebylo použito.
+	Replaced the selection. Undo brings the original back.	Výběr nahrazen. Zpět vrátí původní text.
+	The AI replaced the selection.	AI nahradila výběr.

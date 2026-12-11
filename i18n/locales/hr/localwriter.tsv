@@ -2347,3 +2347,13 @@ preview	Title	Naslov
 	✓ None	✓ Nema
 	➕ New comment	➕ Novi komentar
 	📂  Browse…	📂  Pregledaj…
+	The document was not changed.	Dokument nije promijenjen.
+	The selection has pictures, drawings or equations that a rewrite would lose.	Odabir sadrži slike, crteže ili jednadžbe koje bi se prepisivanjem izgubile.
+	The selection is too long for the assistant to rewrite.	Odabir je predug da bi ga pomoćnik prepisao.
+	Nothing was selected when you asked, so no passage was replaced.	Ništa nije bilo odabrano kad ste pitali, pa nijedan odlomak nije zamijenjen.
+	The selection changed while the assistant was writing; select the passage and ask again.	Odabir se promijenio dok je pomoćnik pisao; odaberite odlomak i pitajte ponovno.
+	The assistant sent an empty passage.	Pomoćnik je poslao prazan odlomak.
+	The answer ended before the passage did.	Odgovor je završio prije kraja odlomka.
+	The answer carried two edits at once; nothing was applied.	Odgovor je sadržavao dvije izmjene odjednom; ništa nije primijenjeno.
+	Replaced the selection. Undo brings the original back.	Odabir zamijenjen. Poništi vraća izvornik.
+	The AI replaced the selection.	UI je zamijenila odabir.

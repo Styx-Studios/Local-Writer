@@ -2061,3 +2061,13 @@
 	Edited the document. Undo brings the original back.	Documento editado. Desfazer traz o original de volta.
 	The document was not changed: {reason}	O documento não foi alterado: {reason}
 	The AI edited the document.	A IA editou o documento.
+	The document was not changed.	O documento não foi alterado.
+	The selection has pictures, drawings or equations that a rewrite would lose.	A seleção tem imagens, desenhos ou equações que uma reescrita perderia.
+	The selection is too long for the assistant to rewrite.	A seleção é longa demais para o assistente reescrever.
+	Nothing was selected when you asked, so no passage was replaced.	Nada estava selecionado quando você pediu; nenhum trecho foi substituído.
+	The selection changed while the assistant was writing; select the passage and ask again.	A seleção mudou enquanto o assistente escrevia; selecione o trecho e peça de novo.
+	The assistant sent an empty passage.	O assistente mandou um trecho vazio.
+	The answer ended before the passage did.	A resposta terminou antes do fim do trecho.
+	The answer carried two edits at once; nothing was applied.	A resposta trouxe duas edições ao mesmo tempo; nada foi aplicado.
+	Replaced the selection. Undo brings the original back.	Seleção substituída. Desfazer traz o original de volta.
+	The AI replaced the selection.	A IA substituiu a seleção.
