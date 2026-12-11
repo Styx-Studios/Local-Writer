@@ -180,9 +180,8 @@ pub fn split(answer: &str) -> Reply {
     let Some((start, target)) = first else {
         return Reply { before: answer.trim().to_string(), after: String::new(), edit: None, mixed: false };
     };
-    let other_marker = |text: &str| {
-        Target::ALL.into_iter().filter(|other| *other != target).any(|other| text.lines().any(|line| line.trim() == other.open()))
-    };
+    let other_marker =
+        |text: &str| Target::ALL.into_iter().filter(|other| *other != target).any(|other| text.lines().any(|line| line.trim() == other.open()));
     let before = without_trailing_fence(answer[..start].trim()).trim().to_string();
     let rest = &answer[start + target.open().len()..];
     let Some(end) = rest.rfind(target.close()) else {

@@ -347,10 +347,7 @@ impl AiState {
         }
         let context = context_source(session);
         let blocked = crate::ai_edit::blocker(&session.doc).or_else(|| {
-            context
-                .as_ref()
-                .is_some_and(|source| source.text.chars().count() > CONTEXT_LIMIT)
-                .then_some(crate::ai_edit::Blocked::DocumentTooLong)
+            context.as_ref().is_some_and(|source| source.text.chars().count() > CONTEXT_LIMIT).then_some(crate::ai_edit::Blocked::DocumentTooLong)
         });
         self.context = Some((key, context.clone(), blocked));
         (context, blocked)
