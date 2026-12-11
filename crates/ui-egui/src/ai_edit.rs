@@ -544,6 +544,21 @@ Body.",
         assert_eq!(Basis::of(&s, false).nothing_editable(), Some(Blocked::DocumentTooLong));
     }
 
+    /// The known limit (ROADMAP): the new passage takes the formatting its Markdown carries, not
+    /// the font the selected text had; the paragraph around it keeps its own.
+    #[test]
+    fn a_replaced_passage_takes_the_markdowns_formatting_not_the_old_font() {
+        let mut s = session("Keep this OLD text here.");
+        s.run("select.text", &json!({"text": "OLD"})).expect("select");
+        s.run("format.font", &json!({"name": "Courier New"})).expect("font");
+        let basis = Basis::of(&s, true);
+        apply_selection(&mut s, &basis, "NEW").expect("replaced");
+        assert_eq!(s.doc.plain_text(StoryRef::Body), "Keep this NEW text here.");
+        let para = s.doc.body[0].as_para().expect("a paragraph");
+        assert_ne!(para.props_of_char(10).font.as_deref(), Some("Courier New"), "the old font is not carried over");
+        assert_eq!(para.props_of_char(0).font, None, "the text around keeps its own");
+    }
+
     /// A column block is not one passage: it is neither sent nor replaced.
     #[test]
     fn a_column_block_is_not_a_passage() {

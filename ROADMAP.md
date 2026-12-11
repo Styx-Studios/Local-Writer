@@ -15,7 +15,13 @@ Independent fork of wordcraft (ArtCraft), rebranded for the Local suite. Version
 - AI assistant (BYOK, `craft-ai-ui`): the chat reads the document as Markdown and, when asked to change
   the document, rewrites it in place with real formatting (Heading 1/2, bold, italic, lists, tables) as
   one undo step (`crates/ui-egui/src/ai_edit.rs`); a document with images, drawings or equations, or too
-  long to send whole, is not rewritten by the chat. "Write with AI" creates a new document or rewrites a
+  long to send whole, is not rewritten by the chat. With text selected, the request carries the selected
+  passage and the chat replaces only that passage (one undo step, the rest untouched); nothing is
+  replaced if the selection or the document changed while the answer was coming, and a column block or
+  pieces selected apart are not rewritten. Whether the document changed is said by the app under each
+  answer ("The document was not changed." and why, when the answer carried no edit), never taken from
+  the model's words. A replaced passage takes the formatting its Markdown carries (bold, italic, lists),
+  not the font or color the selected text had. "Write with AI" creates a new document or rewrites a
   copy next to the original.
 - Direct printing on the desktop (`craft-print`) and signed updates (`craft-update`).
 - Recovery of unsaved work (`docs/recovery.md`), Zotero (`docs/zotero.md`), Hunspell dictionaries

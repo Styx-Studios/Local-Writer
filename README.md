@@ -23,7 +23,8 @@
 - Exports PDF with real, selectable text, links and bookmarks. Prints.
 - Spelling and grammar checks that work offline.
 - An optional AI assistant with your own provider: it reads the document and, when you ask, rewrites
-  it with real formatting as one undo step.
+  it, or just the selected passage, with real formatting as one undo step, and tells you when it did
+  not change anything.
 - Runs the same commands from the command line, or lets an AI agent drive the open app over MCP
   ([docs/mcp.md](docs/mcp.md)).
 
