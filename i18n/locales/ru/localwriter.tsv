@@ -2362,3 +2362,10 @@ preview	Title	Пример
 	Replaced the selection. Undo brings the original back.	Выделение заменено. Отмена возвращает исходный текст.
 	The AI replaced the selection.	ИИ заменил выделение.
 	The selection is not one passage; select one stretch of text.	Выделение не является одним фрагментом; выделите один непрерывный участок текста.
+	The provider refused the API key.	Провайдер отклонил API-ключ.
+	The provider did not find the model or the address.	Провайдер не нашёл модель или адрес.
+	The provider's limit was reached. Wait a moment and retry.	Достигнут лимит провайдера. Подождите немного и повторите попытку.
+	The provider is unavailable right now. Retry in a moment.	Провайдер сейчас недоступен. Повторите попытку чуть позже.
+	The provider took too long to answer.	Провайдер слишком долго не отвечал.
+	Could not reach the provider. Check the address and the network.	Не удалось связаться с провайдером. Проверьте адрес и сеть.
+	The provider answered with an error.	Провайдер ответил ошибкой.

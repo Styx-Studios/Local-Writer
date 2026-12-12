@@ -2358,3 +2358,11 @@ preview	Title	Naslov
 	Replaced the selection. Undo brings the original back.	Odabir zamijenjen. Poništi vraća izvornik.
 	The AI replaced the selection.	UI je zamijenila odabir.
 	The selection is not one passage; select one stretch of text.	Odabir nije jedan odlomak; odaberite jedan neprekinut dio teksta.
+	The provider refused the API key.	Pružatelj je odbio API ključ.
+	The provider did not find the model or the address.	Pružatelj nije pronašao model ili adresu.
+	The provider's limit was reached. Wait a moment and retry.	Dosegnuto je ograničenje pružatelja. Pričekajte trenutak i pokušajte ponovno.
+	The provider is unavailable right now. Retry in a moment.	Pružatelj trenutno nije dostupan. Pokušajte ponovno za trenutak.
+	The provider took too long to answer.	Pružatelju je odgovor predugo trajao.
+	Could not reach the provider. Check the address and the network.	Pružatelj nije dostupan. Provjerite adresu i mrežu.
+	The provider answered with an error.	Pružatelj je odgovorio pogreškom.
+	Details	Pojedinosti

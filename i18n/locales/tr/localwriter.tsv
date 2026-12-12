@@ -2346,3 +2346,10 @@ preview	Title	Örnek
 	Replaced the selection. Undo brings the original back.	Seçim değiştirildi. Geri Al özgün metni geri getirir.
 	The AI replaced the selection.	Yapay zekâ seçimi değiştirdi.
 	The selection is not one passage; select one stretch of text.	Seçim tek bir bölüm değil; kesintisiz tek bir metin parçası seçin.
+	The provider refused the API key.	Sağlayıcı API anahtarını reddetti.
+	The provider did not find the model or the address.	Sağlayıcı modeli veya adresi bulamadı.
+	The provider's limit was reached. Wait a moment and retry.	Sağlayıcının sınırına ulaşıldı. Biraz bekleyip yeniden deneyin.
+	The provider is unavailable right now. Retry in a moment.	Sağlayıcı şu anda kullanılamıyor. Biraz sonra yeniden deneyin.
+	The provider took too long to answer.	Sağlayıcının yanıt vermesi çok uzun sürdü.
+	Could not reach the provider. Check the address and the network.	Sağlayıcıya ulaşılamadı. Adresi ve ağı denetleyin.
+	The provider answered with an error.	Sağlayıcı bir hatayla yanıt verdi.

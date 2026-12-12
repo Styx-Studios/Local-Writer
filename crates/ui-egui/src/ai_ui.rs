@@ -47,9 +47,6 @@ pub struct AiState {
     system: Option<((u64, u64, localwriter_engine::Selection), String)>,
     /// The basis of the last request sent, for a retry of it.
     sent: Option<crate::ai_edit::Basis>,
-    /// The app's own line under the last answer (what happened to the document): the Insert
-    /// button leaves it out.
-    note: Option<String>,
 }
 
 impl Default for AiState {
@@ -76,7 +73,6 @@ impl Default for AiState {
             context: None,
             system: None,
             sent: None,
-            note: None,
         }
     }
 }
@@ -177,26 +173,25 @@ impl AiState {
     }
 
     /// The answer is whole: an edit it carries goes into the document, and the roll gets the
-    /// assistant's words and the app's own line about the document instead of the edit's
-    /// Markdown. Whether the document changed is said by the app, never taken from the model's
-    /// words: an answer without an edit gets "The document was not changed." under it.
+    /// assistant's words instead of the edit's Markdown, with the app's own line about the document
+    /// as the panel's note under them (never sent back to the model, never inserted). Whether the
+    /// document changed is said by the app, never taken from the model's words: an answer without
+    /// an edit gets "The document was not changed." under it.
     fn finish(&mut self, session: &mut Session, basis: Option<crate::ai_edit::Basis>, whole: String) -> Option<String> {
         use crate::ai_edit::Target;
         let raw = if self.raw.is_empty() { whole } else { std::mem::take(&mut self.raw) };
         let reply = crate::ai_edit::split(&raw);
         let Some((target, text)) = reply.edit else {
-            let note = match basis.as_ref().and_then(crate::ai_edit::Basis::nothing_editable) {
-                Some(blocked) => crate::i18n::fmt(tl!("The document was not changed: {reason}"), &[("reason", blocked.reason())]),
-                None => tl!("The document was not changed.").to_string(),
+            // A plain answer is the normal case; one the app could not have applied anyway says why.
+            let (note, tone) = match basis.as_ref().and_then(crate::ai_edit::Basis::nothing_editable) {
+                Some(blocked) => {
+                    (crate::i18n::fmt(tl!("The document was not changed: {reason}"), &[("reason", blocked.reason())]), ui::NoteTone::Warning)
+                }
+                None => (tl!("The document was not changed.").to_string(), ui::NoteTone::Quiet),
             };
-            let mut tail = raw.get(self.shown..).unwrap_or_default().to_string();
-            if !raw.trim().is_empty() {
-                tail.push_str("\n\n");
-            }
-            tail.push_str(&note);
-            self.panel.push(&tail);
-            self.panel.finish(Ok(format!("{}{tail}", raw.get(..self.shown).unwrap_or_default())));
-            self.note = Some(note);
+            self.panel.push(raw.get(self.shown..).unwrap_or_default());
+            self.panel.finish(Ok(raw));
+            self.note(note, tone);
             return None;
         };
         let outcome = match (reply.mixed, text, basis) {
@@ -212,32 +207,38 @@ impl AiState {
                 Target::Selection => crate::ai_edit::apply_selection(session, &basis, &markdown),
             },
         };
-        let note = match (&outcome, target) {
-            (Ok(()), Target::Document) => tl!("Edited the document. Undo brings the original back.").to_string(),
-            (Ok(()), Target::Selection) => tl!("Replaced the selection. Undo brings the original back.").to_string(),
-            (Err(reason), _) => crate::i18n::fmt(tl!("The document was not changed: {reason}"), &[("reason", reason)]),
+        // An edit that went in is information; one that was refused is what the reader must not miss.
+        let (note, tone) = match (&outcome, target) {
+            (Ok(()), Target::Document) => (tl!("Edited the document. Undo brings the original back.").to_string(), ui::NoteTone::Quiet),
+            (Ok(()), Target::Selection) => (tl!("Replaced the selection. Undo brings the original back.").to_string(), ui::NoteTone::Quiet),
+            (Err(reason), _) => (crate::i18n::fmt(tl!("The document was not changed: {reason}"), &[("reason", reason)]), ui::NoteTone::Warning),
         };
         let mut tail = String::new();
         if self.shown == 0 && !reply.before.is_empty() {
             tail.push_str(&reply.before);
         }
-        for part in [reply.after.as_str(), note.as_str()] {
-            if !part.is_empty() {
-                if !tail.is_empty() || self.shown > 0 {
-                    tail.push_str("\n\n");
-                }
-                tail.push_str(part);
+        if !reply.after.is_empty() {
+            if !tail.is_empty() || self.shown > 0 {
+                tail.push_str("\n\n");
             }
+            tail.push_str(&reply.after);
         }
         self.panel.push(&tail);
-        self.panel.finish(Ok(tail.clone()));
+        self.panel.finish(Ok(tail));
         let status = match (outcome, target) {
             (Ok(()), Target::Document) => tl!("The AI edited the document.").to_string(),
             (Ok(()), Target::Selection) => tl!("The AI replaced the selection.").to_string(),
             (Err(_), _) => note.clone(),
         };
-        self.note = Some(note);
+        self.note(note, tone);
         Some(status)
+    }
+
+    /// The app's line about the document under the turn just finished (the answer, or the question
+    /// when the answer was only an edit): the panel keeps it out of the conversation and the insert.
+    fn note(&mut self, note: String, tone: ui::NoteTone) {
+        // `false` only with an empty roll: a finished answer always has its question above it.
+        let _under_a_turn = self.panel.set_note(note, tone);
     }
 
     /// Closes the panel, stopping whatever was running.
@@ -290,13 +291,16 @@ impl AiState {
     }
 
     /// Writes the last answer into the document: at the caret, or over the selection, and as real
-    /// formatting (the engine's Markdown paste), in one undo step. Why it failed, if it did.
+    /// formatting (the engine's Markdown paste), in one undo step. Why it failed, if it did. Only
+    /// the last turn counts: an answer that was only an edit left no words, and an older answer is
+    /// not what the user is looking at.
     fn insert_answer(&mut self, session: &mut Session) -> Result<(), String> {
-        let note = self.note.as_deref();
         let answer = self
             .panel
-            .last_answer()
-            .map(|answer| note.and_then(|note| answer.strip_suffix(note)).unwrap_or(answer).trim())
+            .lines()
+            .last()
+            .filter(|line| line.role == ui::Role::Assistant)
+            .map(|line| line.text.trim())
             .filter(|answer| !answer.is_empty())
             .ok_or_else(|| tl!("There is no answer to insert.").to_string())?;
         session
@@ -318,7 +322,7 @@ impl AiState {
             self.stop();
         }
         ui.separator();
-        match self.panel.show(ui, &labels) {
+        match self.panel.show_with(ui, &labels, &chat_texts()) {
             ui::ChatAction::None => {}
             ui::ChatAction::Send => self.start(session, false),
             ui::ChatAction::Retry => self.start(session, true),
@@ -434,9 +438,7 @@ const SYSTEM_PROMPT: &str = "You are a writing assistant inside a word processor
 const CHANGES_PROMPT: &str = "How the document changes: only the app changes it, and only when \
      your answer carries the marker lines offered below; an answer without them changes nothing, \
      whatever it says. So never say that you changed, rewrote, edited or fixed the document unless \
-     your answer carries those lines; the app tells the user what happened, in a last line it adds \
-     under your earlier answers in this conversation: that line is the app's, never write it \
-     yourself. When the user asks \
+     your answer carries those lines: the app tells the user what happened. When the user asks \
      about the document, answer in the chat. When the user asks for new text to add (a paragraph, \
      a title, a list), answer with just that text, in Markdown, without a code block around it \
      and without remarks before or after it: the user puts it into the document with the Insert \
@@ -511,6 +513,20 @@ fn context_source(session: &Session) -> Option<ui::ContextSource> {
         return None;
     }
     Some(ui::ContextSource::new(ui::ContextKind::Document, tl!("the document"), text, CONTEXT_LIMIT, ui::Side::Head))
+}
+
+/// The panel's sentences for a failed request, in the app's language.
+fn chat_texts() -> ui::ChatTexts<'static> {
+    ui::ChatTexts {
+        key_refused: tl!("The provider refused the API key."),
+        not_found: tl!("The provider did not find the model or the address."),
+        rate_limited: tl!("The provider's limit was reached. Wait a moment and retry."),
+        unavailable: tl!("The provider is unavailable right now. Retry in a moment."),
+        timeout: tl!("The provider took too long to answer."),
+        network: tl!("Could not reach the provider. Check the address and the network."),
+        provider_failed: tl!("The provider answered with an error."),
+        details: tl!("Details"),
+    }
 }
 
 /// The chat labels, in the app's language.
@@ -864,8 +880,9 @@ new item two",
         assert!(styles.iter().any(|s| s == "Heading1") && styles.iter().any(|s| s == "Heading2"), "{styles:?}");
         assert!(a.session.doc.body.iter().any(|b| matches!(b.as_ref(), localwriter_doc::Block::Table(_))), "a real table");
         let roll = a.ai.panel.last_answer().unwrap_or_default().to_string();
-        assert!(roll.starts_with("I kept only the new items") && roll.contains("Edited the document"), "{roll:?}");
+        assert!(roll.starts_with("I kept only the new items") && !roll.contains("Edited the document"), "{roll:?}");
         assert!(!roll.contains("<document>") && !roll.contains("# New items"), "{roll:?}");
+        assert_eq!(a.ai.panel.note(), Some(("Edited the document. Undo brings the original back.", ui::NoteTone::Quiet)));
         assert_eq!(a.session.undo_depth(), depth + 1, "one undo step");
         a.run("edit.undo", json!({})).expect("undo");
         assert_eq!(a.session.doc.plain_text(localwriter_doc::StoryRef::Body), original);
@@ -901,7 +918,7 @@ new item two",
                 .to_string(),
         );
         assert_eq!(a.session.doc.plain_text(localwriter_doc::StoryRef::Body), text);
-        assert!(a.ai.panel.last_answer().is_some_and(|roll| roll.contains("not changed")));
+        assert!(a.ai.panel.note().is_some_and(|(note, tone)| note.contains("not changed") && tone == ui::NoteTone::Warning));
     }
 
     /// The insert button puts the last answer into the document as formatting (a real table, bold
@@ -970,8 +987,8 @@ new item two",
         assert_eq!(notice, None, "nothing for the status bar: nothing happened");
         assert_eq!(body(&a), "keep me");
         let roll = a.ai.panel.last_answer().unwrap_or_default().to_string();
-        assert!(roll.starts_with("I rewrote the document for you."), "{roll:?}");
-        assert!(roll.ends_with("The document was not changed."), "{roll:?}");
+        assert_eq!(roll, "I rewrote the document for you.", "the answer is the model's words alone");
+        assert_eq!(a.ai.panel.note(), Some(("The document was not changed.", ui::NoteTone::Quiet)));
         // Insert puts the assistant's words in, never the app's own line.
         a.run("caret.docEnd", json!({})).expect("caret");
         let WordApp { ai, session, .. } = &mut a;
@@ -989,8 +1006,39 @@ new item two",
         let _request = a.ai.panel.take_request();
         let WordApp { ai, session, .. } = &mut a;
         ai.finish(session, Some(basis), "Here is a shorter version: long.".to_string());
-        let roll = a.ai.panel.last_answer().unwrap_or_default().to_string();
-        assert!(roll.ends_with("The document was not changed: The document is too long: the assistant read only its beginning."), "{roll:?}");
+        assert_eq!(
+            a.ai.panel.note(),
+            Some(("The document was not changed: The document is too long: the assistant read only its beginning.", ui::NoteTone::Warning))
+        );
+    }
+
+    /// The app's line about the document is drawn under the answer, and the next question sends the
+    /// earlier answer as the model wrote it: the line never goes back to the model.
+    #[test]
+    fn the_apps_line_is_drawn_under_the_answer_and_never_sent_to_the_model() {
+        let mut a = WordApp::new(localwriter_engine::Session::new(localwriter_doc::Document::from_text("keep me")), crate::Services::default());
+        a.ai.open = true;
+        // No connection: nothing is sent, and neither the store nor the keychain is read.
+        a.ai.use_connection(None);
+        let basis = crate::ai_edit::Basis::of(&a.session, true);
+        assert!(a.ai.panel.ask("Rewrite the document"));
+        let _request = a.ai.panel.take_request();
+        let WordApp { ai, session, .. } = &mut a;
+        ai.finish(session, Some(basis), "I rewrote the document for you.".to_string());
+        let mut h = egui_kittest::Harness::builder()
+            .with_size(egui::vec2(1100.0, 760.0))
+            .build_ui_state(|ui, app: &mut WordApp| crate::ai_ui::panel(app, ui), a);
+        h.run_steps(3);
+        let answer = h.get_by_label("I rewrote the document for you.").rect();
+        let note = h.get_by_label("The document was not changed.").rect();
+        assert!(note.min.y >= answer.max.y, "the line is under the answer: {note:?} vs {answer:?}");
+
+        let ai = &mut h.state_mut().ai;
+        assert!(ai.panel.ask("Then shorten it"));
+        let lines = ai.panel.take_request().expect("a request");
+        let answers: Vec<&str> = lines.iter().filter(|line| line.role == ui::Role::Assistant).map(|line| line.text.as_str()).collect();
+        assert_eq!(answers, ["I rewrote the document for you."], "the earlier answer as the model wrote it");
+        assert!(!lines.iter().any(|line| line.text.contains("The document was not changed")), "the app's line never reaches the model");
     }
 
     const PARAGRAPHS: &str = "First paragraph stays.\nSecond paragraph has OLD words in it.\nThird paragraph stays.";
@@ -1019,7 +1067,8 @@ new item two",
         });
         assert!(bold, "a bold run");
         let roll = a.ai.panel.last_answer().unwrap_or_default().to_string();
-        assert!(roll.starts_with("I rewrote the passage.") && roll.contains("Replaced the selection"), "{roll:?}");
+        assert!(roll.starts_with("I rewrote the passage.") && !roll.contains("Replaced the selection"), "{roll:?}");
+        assert_eq!(a.ai.panel.note(), Some(("Replaced the selection. Undo brings the original back.", ui::NoteTone::Quiet)));
         assert!(!roll.contains("<selection>") && !roll.contains("NEW **bold**"), "{roll:?}");
         assert_eq!(a.session.undo_depth(), depth + 1, "one undo step");
         a.run("edit.undo", json!({})).expect("undo");
@@ -1038,8 +1087,8 @@ new item two",
         let notice = ai.finish(session, Some(basis), "Done.\n<selection>\nNEW\n</selection>".to_string());
         assert_eq!(body(&a), PARAGRAPHS);
         assert!(notice.is_some_and(|n| n.contains("selection changed")));
-        let roll = a.ai.panel.last_answer().unwrap_or_default().to_string();
-        assert!(roll.contains("not changed") && roll.contains("selection changed"), "{roll:?}");
+        let (note, tone) = a.ai.panel.note().unwrap_or_default();
+        assert!(note.contains("not changed") && note.contains("selection changed") && tone == ui::NoteTone::Warning, "{note:?}");
     }
 
     /// An answer for a selection when nothing was selected replaces nothing.
@@ -1047,11 +1096,19 @@ new item two",
     fn a_selection_edit_without_a_selection_applies_nothing() {
         let mut a = writer(PARAGRAPHS);
         let basis = crate::ai_edit::Basis::of(&a.session, true);
+        assert!(a.ai.panel.ask("Rewrite the selected passage"));
+        let _request = a.ai.panel.take_request();
         let WordApp { ai, session, .. } = &mut a;
         ai.finish(session, Some(basis), "<selection>\nNEW\n</selection>".to_string());
         assert_eq!(body(&a), PARAGRAPHS);
-        let roll = a.ai.panel.last_answer().unwrap_or_default().to_string();
-        assert!(roll.contains("not changed") && roll.contains("Nothing was selected"), "{roll:?}");
+        // An answer that was only the edit leaves no words: the app's line goes under the question,
+        // and Insert does not reach back to an older answer of the transcript.
+        assert_eq!(a.ai.panel.lines().last().map(|line| line.role), Some(ui::Role::User));
+        let (note, _) = a.ai.panel.note().unwrap_or_default();
+        assert!(note.contains("not changed") && note.contains("Nothing was selected"), "{note:?}");
+        let WordApp { ai, session, .. } = &mut a;
+        assert_eq!(ai.insert_answer(session), Err("There is no answer to insert.".to_string()));
+        assert_eq!(body(&a), PARAGRAPHS);
     }
 
     /// One contract: the document changes only through the marker lines, an answer without them

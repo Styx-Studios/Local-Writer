@@ -2803,3 +2803,11 @@ preview	Title	სათაური
 	Replaced the selection. Undo brings the original back.	მონიშნული ჩანაცვლდა. გაუქმება ორიგინალს დააბრუნებს.
 	The AI replaced the selection.	AI-მ მონიშნული ჩაანაცვლა.
 	The selection is not one passage; select one stretch of text.	მონიშნული ერთი ფრაგმენტი არ არის; მონიშნეთ ტექსტის ერთი უწყვეტი მონაკვეთი.
+	The provider refused the API key.	პროვაიდერმა API გასაღები უარყო.
+	The provider did not find the model or the address.	პროვაიდერმა ვერ იპოვა მოდელი ან მისამართი.
+	The provider's limit was reached. Wait a moment and retry.	პროვაიდერის ლიმიტი ამოიწურა. მოიცადეთ ცოტა ხანს და სცადეთ ხელახლა.
+	The provider is unavailable right now. Retry in a moment.	პროვაიდერი ახლა მიუწვდომელია. სცადეთ ხელახლა ცოტა ხანში.
+	The provider took too long to answer.	პროვაიდერმა პასუხს ძალიან დიდი დრო მოანდომა.
+	Could not reach the provider. Check the address and the network.	პროვაიდერთან დაკავშირება ვერ მოხერხდა. შეამოწმეთ მისამართი და ქსელი.
+	The provider answered with an error.	პროვაიდერმა შეცდომით უპასუხა.
+	Details	დეტალები

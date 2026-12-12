@@ -1989,3 +1989,11 @@
 	Replaced the selection. Undo brings the original back.	Valik asendati. Võta tagasi toob algse tagasi.
 	The AI replaced the selection.	AI asendas valiku.
 	The selection is not one passage; select one stretch of text.	Valik ei ole üks lõik; valige üks katkematu tekstiosa.
+	The provider refused the API key.	Teenusepakkuja lükkas API-võtme tagasi.
+	The provider did not find the model or the address.	Teenusepakkuja ei leidnud mudelit ega aadressi.
+	The provider's limit was reached. Wait a moment and retry.	Teenusepakkuja limiit on täis. Oota hetk ja proovi uuesti.
+	The provider is unavailable right now. Retry in a moment.	Teenusepakkuja pole praegu saadaval. Proovi hetke pärast uuesti.
+	The provider took too long to answer.	Teenusepakkuja vastas liiga kaua.
+	Could not reach the provider. Check the address and the network.	Teenusepakkujaga ei saanud ühendust. Kontrolli aadressi ja võrku.
+	The provider answered with an error.	Teenusepakkuja vastas veaga.
+	Details	Üksikasjad

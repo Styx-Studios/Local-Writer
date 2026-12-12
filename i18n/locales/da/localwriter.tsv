@@ -2447,3 +2447,11 @@ preview	Title	Titel
 	Replaced the selection. Undo brings the original back.	Markeringen blev erstattet. Fortryd henter originalen tilbage.
 	The AI replaced the selection.	AI'en erstattede markeringen.
 	The selection is not one passage; select one stretch of text.	Markeringen er ikke én passage; marker et sammenhængende stykke tekst.
+	The provider refused the API key.	Udbyderen afviste API-nøglen.
+	The provider did not find the model or the address.	Udbyderen fandt ikke modellen eller adressen.
+	The provider's limit was reached. Wait a moment and retry.	Udbyderens grænse er nået. Vent et øjeblik, og prøv igen.
+	The provider is unavailable right now. Retry in a moment.	Udbyderen er ikke tilgængelig lige nu. Prøv igen om et øjeblik.
+	The provider took too long to answer.	Udbyderen var for længe om at svare.
+	Could not reach the provider. Check the address and the network.	Kunne ikke nå udbyderen. Tjek adressen og netværket.
+	The provider answered with an error.	Udbyderen svarede med en fejl.
+	Details	Detaljer

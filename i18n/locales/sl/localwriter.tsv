@@ -2630,3 +2630,10 @@ preview	Title	Naslov
 	Replaced the selection. Undo brings the original back.	Izbor zamenjan. Razveljavi vrne izvirnik.
 	The AI replaced the selection.	UI je zamenjala izbor.
 	The selection is not one passage; select one stretch of text.	Izbor ni en odlomek; izberite en neprekinjen del besedila.
+	The provider refused the API key.	Ponudnik je zavrnil ključ API.
+	The provider did not find the model or the address.	Ponudnik ni našel modela ali naslova.
+	The provider's limit was reached. Wait a moment and retry.	Dosežena je omejitev ponudnika. Počakajte trenutek in poskusite znova.
+	The provider is unavailable right now. Retry in a moment.	Ponudnik trenutno ni na voljo. Poskusite znova čez trenutek.
+	The provider took too long to answer.	Ponudnik je predolgo odgovarjal.
+	Could not reach the provider. Check the address and the network.	Ponudnika ni mogoče doseči. Preverite naslov in omrežje.
+	The provider answered with an error.	Ponudnik je odgovoril z napako.

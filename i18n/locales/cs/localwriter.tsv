@@ -2361,3 +2361,10 @@ preview	Title	Ukázka
 	Replaced the selection. Undo brings the original back.	Výběr nahrazen. Zpět vrátí původní text.
 	The AI replaced the selection.	AI nahradila výběr.
 	The selection is not one passage; select one stretch of text.	Výběr není jedna pasáž; vyberte jeden souvislý úsek textu.
+	The provider refused the API key.	Poskytovatel odmítl klíč API.
+	The provider did not find the model or the address.	Poskytovatel nenašel model ani adresu.
+	The provider's limit was reached. Wait a moment and retry.	Byl dosažen limit poskytovatele. Chvíli počkejte a zkuste to znovu.
+	The provider is unavailable right now. Retry in a moment.	Poskytovatel je teď nedostupný. Zkuste to za chvíli znovu.
+	The provider took too long to answer.	Poskytovateli trvala odpověď příliš dlouho.
+	Could not reach the provider. Check the address and the network.	Poskytovatele se nepodařilo zastihnout. Zkontrolujte adresu a síť.
+	The provider answered with an error.	Poskytovatel odpověděl chybou.

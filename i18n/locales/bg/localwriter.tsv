@@ -2374,3 +2374,10 @@
 	Replaced the selection. Undo brings the original back.	Селекцията е заменена. Отмяната връща оригинала.
 	The AI replaced the selection.	ИИ замени селекцията.
 	The selection is not one passage; select one stretch of text.	Селекцията не е един откъс; изберете един непрекъснат участък от текста.
+	The provider refused the API key.	Доставчикът отхвърли API ключа.
+	The provider did not find the model or the address.	Доставчикът не намери модела или адреса.
+	The provider's limit was reached. Wait a moment and retry.	Достигнат е лимитът на доставчика. Изчакайте малко и опитайте отново.
+	The provider is unavailable right now. Retry in a moment.	Доставчикът в момента не е достъпен. Опитайте отново след малко.
+	The provider took too long to answer.	Доставчикът отговаряше твърде дълго.
+	Could not reach the provider. Check the address and the network.	Доставчикът не може да бъде достигнат. Проверете адреса и мрежата.
+	The provider answered with an error.	Доставчикът отговори с грешка.

@@ -2800,3 +2800,11 @@ preview	Title	Titlu
 	Replaced the selection. Undo brings the original back.	Selecția a fost înlocuită. Anulare readuce originalul.
 	The AI replaced the selection.	IA a înlocuit selecția.
 	The selection is not one passage; select one stretch of text.	Selecția nu este un singur pasaj; selectați o singură porțiune continuă de text.
+	The provider refused the API key.	Furnizorul a refuzat cheia API.
+	The provider did not find the model or the address.	Furnizorul nu a găsit modelul sau adresa.
+	The provider's limit was reached. Wait a moment and retry.	S-a atins limita furnizorului. Așteaptă puțin și încearcă din nou.
+	The provider is unavailable right now. Retry in a moment.	Furnizorul nu este disponibil acum. Încearcă din nou peste puțin timp.
+	The provider took too long to answer.	Furnizorul a răspuns prea greu.
+	Could not reach the provider. Check the address and the network.	Furnizorul nu a putut fi contactat. Verifică adresa și rețeaua.
+	The provider answered with an error.	Furnizorul a răspuns cu o eroare.
+	Details	Detalii

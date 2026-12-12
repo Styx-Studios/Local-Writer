@@ -2133,3 +2133,10 @@
 	Replaced the selection. Undo brings the original back.	選択範囲を置き換えました。元に戻すで元の文章に戻せます。
 	The AI replaced the selection.	AI が選択範囲を置き換えました。
 	The selection is not one passage; select one stretch of text.	選択範囲が 1 つの連続した文章ではありません。連続した範囲を 1 つ選択してください。
+	The provider refused the API key.	プロバイダーが API キーを拒否しました。
+	The provider did not find the model or the address.	プロバイダーがモデルまたはアドレスを見つけられませんでした。
+	The provider's limit was reached. Wait a moment and retry.	プロバイダーの上限に達しました。少し待ってから再試行してください。
+	The provider is unavailable right now. Retry in a moment.	プロバイダーは現在利用できません。しばらくしてから再試行してください。
+	The provider took too long to answer.	プロバイダーの応答に時間がかかりすぎました。
+	Could not reach the provider. Check the address and the network.	プロバイダーに接続できませんでした。アドレスとネットワークを確認してください。
+	The provider answered with an error.	プロバイダーがエラーを返しました。

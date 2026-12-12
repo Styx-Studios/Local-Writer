@@ -2399,3 +2399,10 @@ preview	Title	Tytuł
 	Replaced the selection. Undo brings the original back.	Zaznaczenie zastąpione. Cofnij przywraca oryginał.
 	The AI replaced the selection.	SI zastąpiła zaznaczenie.
 	The selection is not one passage; select one stretch of text.	Zaznaczenie nie jest jednym fragmentem; zaznacz jeden ciągły fragment tekstu.
+	The provider refused the API key.	Dostawca odrzucił klucz API.
+	The provider did not find the model or the address.	Dostawca nie znalazł modelu ani adresu.
+	The provider's limit was reached. Wait a moment and retry.	Osiągnięto limit dostawcy. Poczekaj chwilę i spróbuj ponownie.
+	The provider is unavailable right now. Retry in a moment.	Dostawca jest teraz niedostępny. Spróbuj ponownie za chwilę.
+	The provider took too long to answer.	Dostawca zbyt długo nie odpowiadał.
+	Could not reach the provider. Check the address and the network.	Nie można połączyć się z dostawcą. Sprawdź adres i sieć.
+	The provider answered with an error.	Dostawca odpowiedział błędem.

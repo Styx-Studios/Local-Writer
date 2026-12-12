@@ -2454,3 +2454,10 @@ template	Letter	Thư
 	Replaced the selection. Undo brings the original back.	Đã thay thế vùng chọn. Hoàn tác sẽ đưa bản gốc trở lại.
 	The AI replaced the selection.	AI đã thay thế vùng chọn.
 	The selection is not one passage; select one stretch of text.	Vùng chọn không phải một đoạn liền; hãy chọn một đoạn văn bản liên tục.
+	The provider refused the API key.	Nhà cung cấp đã từ chối khóa API.
+	The provider did not find the model or the address.	Nhà cung cấp không tìm thấy mô hình hoặc địa chỉ.
+	The provider's limit was reached. Wait a moment and retry.	Đã đạt giới hạn của nhà cung cấp. Hãy đợi một lát rồi thử lại.
+	The provider is unavailable right now. Retry in a moment.	Nhà cung cấp hiện không khả dụng. Hãy thử lại sau giây lát.
+	The provider took too long to answer.	Nhà cung cấp phản hồi quá lâu.
+	Could not reach the provider. Check the address and the network.	Không thể kết nối với nhà cung cấp. Hãy kiểm tra địa chỉ và mạng.
+	The provider answered with an error.	Nhà cung cấp đã trả về lỗi.

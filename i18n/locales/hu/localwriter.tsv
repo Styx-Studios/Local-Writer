@@ -2378,3 +2378,10 @@
 	Replaced the selection. Undo brings the original back.	A kijelölés lecserélve. A Visszavonás visszahozza az eredetit.
 	The AI replaced the selection.	Az MI lecserélte a kijelölést.
 	The selection is not one passage; select one stretch of text.	A kijelölés nem egyetlen szakasz; jelöljön ki egy összefüggő szövegrészt.
+	The provider refused the API key.	A szolgáltató elutasította az API-kulcsot.
+	The provider did not find the model or the address.	A szolgáltató nem találta a modellt vagy a címet.
+	The provider's limit was reached. Wait a moment and retry.	Elérted a szolgáltató korlátját. Várj egy kicsit, és próbáld újra.
+	The provider is unavailable right now. Retry in a moment.	A szolgáltató most nem érhető el. Próbáld újra egy kicsit később.
+	The provider took too long to answer.	A szolgáltató túl lassan válaszolt.
+	Could not reach the provider. Check the address and the network.	Nem sikerült elérni a szolgáltatót. Ellenőrizd a címet és a hálózatot.
+	The provider answered with an error.	A szolgáltató hibával válaszolt.

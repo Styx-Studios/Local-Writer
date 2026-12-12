@@ -2360,3 +2360,11 @@ preview	Title	Titel
 	Replaced the selection. Undo brings the original back.	Markeringen ersattes. Ångra tar tillbaka originalet.
 	The AI replaced the selection.	AI:n ersatte markeringen.
 	The selection is not one passage; select one stretch of text.	Markeringen är inte ett sammanhängande stycke; markera en sammanhängande textdel.
+	The provider refused the API key.	Leverantören avvisade API-nyckeln.
+	The provider did not find the model or the address.	Leverantören hittade inte modellen eller adressen.
+	The provider's limit was reached. Wait a moment and retry.	Leverantörens gräns har nåtts. Vänta en stund och försök igen.
+	The provider is unavailable right now. Retry in a moment.	Leverantören är inte tillgänglig just nu. Försök igen om en stund.
+	The provider took too long to answer.	Leverantören tog för lång tid på sig att svara.
+	Could not reach the provider. Check the address and the network.	Det gick inte att nå leverantören. Kontrollera adressen och nätverket.
+	The provider answered with an error.	Leverantören svarade med ett fel.
+	Details	Detaljer

@@ -2394,3 +2394,10 @@ preview	Title	Esempio
 	Replaced the selection. Undo brings the original back.	Selezione sostituita. Annulla ripristina l'originale.
 	The AI replaced the selection.	L'IA ha sostituito la selezione.
 	The selection is not one passage; select one stretch of text.	La selezione non è un unico passaggio; seleziona un tratto di testo continuo.
+	The provider refused the API key.	Il provider ha rifiutato la chiave API.
+	The provider did not find the model or the address.	Il provider non ha trovato il modello o l'indirizzo.
+	The provider's limit was reached. Wait a moment and retry.	È stato raggiunto il limite del provider. Attendi un momento e riprova.
+	The provider is unavailable right now. Retry in a moment.	Il provider non è disponibile al momento. Riprova tra poco.
+	The provider took too long to answer.	Il provider ha impiegato troppo tempo a rispondere.
+	Could not reach the provider. Check the address and the network.	Impossibile raggiungere il provider. Controlla l'indirizzo e la rete.
+	The provider answered with an error.	Il provider ha risposto con un errore.

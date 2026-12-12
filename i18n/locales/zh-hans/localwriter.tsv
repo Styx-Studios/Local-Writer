@@ -2061,3 +2061,10 @@
 	Replaced the selection. Undo brings the original back.	已替换所选内容。撤销可恢复原文。
 	The AI replaced the selection.	AI 已替换所选内容。
 	The selection is not one passage; select one stretch of text.	所选内容不是一段连续的文字；请选择一段连续的文本。
+	The provider refused the API key.	服务商拒绝了 API 密钥。
+	The provider did not find the model or the address.	服务商找不到该模型或地址。
+	The provider's limit was reached. Wait a moment and retry.	已达到服务商的限额。请稍等片刻后重试。
+	The provider is unavailable right now. Retry in a moment.	服务商暂时不可用。请稍后重试。
+	The provider took too long to answer.	服务商响应时间过长。
+	Could not reach the provider. Check the address and the network.	无法连接到服务商。请检查地址和网络。
+	The provider answered with an error.	服务商返回了错误。

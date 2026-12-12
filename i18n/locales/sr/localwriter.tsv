@@ -1969,3 +1969,11 @@
 	Replaced the selection. Undo brings the original back.	Избор замењен. Опозови враћа оригинал.
 	The AI replaced the selection.	ВИ је заменила избор.
 	The selection is not one passage; select one stretch of text.	Избор није један одломак; изаберите један непрекидан део текста.
+	The provider refused the API key.	Добављач је одбио API кључ.
+	The provider did not find the model or the address.	Добављач није пронашао модел или адресу.
+	The provider's limit was reached. Wait a moment and retry.	Достигнуто је ограничење добављача. Сачекајте тренутак и покушајте поново.
+	The provider is unavailable right now. Retry in a moment.	Добављач тренутно није доступан. Покушајте поново за тренутак.
+	The provider took too long to answer.	Добављачу је одговор предуго трајао.
+	Could not reach the provider. Check the address and the network.	Добављач није доступан. Проверите адресу и мрежу.
+	The provider answered with an error.	Добављач је одговорио грешком.
+	Details	Детаљи
