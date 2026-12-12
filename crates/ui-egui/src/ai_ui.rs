@@ -274,18 +274,12 @@ impl AiState {
         let connection = match self.ready_connection() {
             Ok(connection) => connection,
             Err(error) => {
-                self.panel.finish(Err(error));
+                // No connection, no key or no model: all three are fixed in the connections form.
+                self.panel.finish_unconfigured(error);
                 return;
             }
         };
-        let messages: Vec<ai::Msg> = lines
-            .into_iter()
-            .map(|line| match line.role {
-                ui::Role::System => ai::Msg::System(line.text),
-                ui::Role::User => ai::Msg::User(line.text),
-                ui::Role::Assistant => ai::Msg::Assistant(line.text),
-            })
-            .collect();
+        let messages = messages(lines);
         self.strip.begin();
         self.stream = Some(ai::Stream::start(connection, messages));
     }
@@ -513,6 +507,35 @@ fn context_source(session: &Session) -> Option<ui::ContextSource> {
         return None;
     }
     Some(ui::ContextSource::new(ui::ContextKind::Document, tl!("the document"), text, CONTEXT_LIMIT, ui::Side::Head))
+}
+
+/// What stands in the request for a turn of the assistant that left no words in the roll.
+const SILENT_TURN: &str = "(No words in this turn: the answer was only an edit, which the app handled, \
+     or the request failed. The document sent with this request is its current text.)";
+
+/// The request as the provider gets it. A question whose answer left no words (an answer that was
+/// only an edit, or a failed request) would be followed directly by the next question; models
+/// whose chat template wants the roles to alternate refuse that, so the gap gets [`SILENT_TURN`].
+fn messages(lines: Vec<ui::Line>) -> Vec<ai::Msg> {
+    let mut out = Vec::with_capacity(lines.len() + 1);
+    let mut after_question = false;
+    for line in lines {
+        match line.role {
+            ui::Role::System => out.push(ai::Msg::System(line.text)),
+            ui::Role::User => {
+                if after_question {
+                    out.push(ai::Msg::Assistant(SILENT_TURN.to_string()));
+                }
+                after_question = true;
+                out.push(ai::Msg::User(line.text));
+            }
+            ui::Role::Assistant => {
+                after_question = false;
+                out.push(ai::Msg::Assistant(line.text));
+            }
+        }
+    }
+    out
 }
 
 /// The panel's sentences for a failed request, in the app's language.
@@ -1039,6 +1062,29 @@ new item two",
         let answers: Vec<&str> = lines.iter().filter(|line| line.role == ui::Role::Assistant).map(|line| line.text.as_str()).collect();
         assert_eq!(answers, ["I rewrote the document for you."], "the earlier answer as the model wrote it");
         assert!(!lines.iter().any(|line| line.text.contains("The document was not changed")), "the app's line never reaches the model");
+    }
+
+    /// An answer that was only an edit leaves no words in the roll; the next request still goes out
+    /// with the roles alternating, the gap filled by the app's stand-in and never by its note.
+    #[test]
+    fn a_question_after_an_edit_only_answer_keeps_the_roles_alternating() {
+        let mut a = writer(PARAGRAPHS);
+        a.run("select.text", json!({"text": "OLD words"})).expect("select");
+        let basis = crate::ai_edit::Basis::of(&a.session, true);
+        assert!(a.ai.panel.ask("Rewrite the selected passage"));
+        let _request = a.ai.panel.take_request();
+        let WordApp { ai, session, .. } = &mut a;
+        ai.finish(session, Some(basis), "<selection>\nNEW words\n</selection>".to_string());
+        assert_eq!(body(&a), "First paragraph stays.\nSecond paragraph has NEW words in it.\nThird paragraph stays.");
+        assert!(a.ai.panel.ask("Now shorten it"));
+        let sent = super::messages(a.ai.panel.take_request().expect("a request"));
+        let turns: Vec<&ai::Msg> = sent.iter().filter(|message| !matches!(message, ai::Msg::System(_))).collect();
+        assert!(
+            matches!(turns.as_slice(), [.., ai::Msg::User(first), ai::Msg::Assistant(gap), ai::Msg::User(second)]
+                if first == "Rewrite the selected passage" && gap == super::SILENT_TURN && second == "Now shorten it"),
+            "{turns:?}"
+        );
+        assert!(!sent.iter().any(|message| matches!(message, ai::Msg::System(text) | ai::Msg::User(text) | ai::Msg::Assistant(text) if text.contains("Replaced the selection"))));
     }
 
     const PARAGRAPHS: &str = "First paragraph stays.\nSecond paragraph has OLD words in it.\nThird paragraph stays.";
