@@ -53,6 +53,7 @@ impl Default for AiState {
     fn default() -> Self {
         let mut panel = ui::ChatPanel::default();
         panel.set_policy(ui::WindowPolicy { turns: ui::Turns::LastN(8), total_budget_chars: BUDGET_CHARS });
+        panel.set_silent_turn(SILENT_TURN);
         Self {
             open: false,
             settings_open: false,
@@ -514,28 +515,17 @@ const SILENT_TURN: &str = "(No words in this turn: the answer was only an edit, 
      or the request failed. The document sent with this request is its current text.)";
 
 /// The request as the provider gets it. A question whose answer left no words (an answer that was
-/// only an edit, or a failed request) would be followed directly by the next question; models
-/// whose chat template wants the roles to alternate refuse that, so the gap gets [`SILENT_TURN`].
+/// only an edit, or a failed request) is already followed by [`SILENT_TURN`] in the panel's
+/// request (`ChatPanel::set_silent_turn`): the roles alternate as chat templates want.
 fn messages(lines: Vec<ui::Line>) -> Vec<ai::Msg> {
-    let mut out = Vec::with_capacity(lines.len() + 1);
-    let mut after_question = false;
-    for line in lines {
-        match line.role {
-            ui::Role::System => out.push(ai::Msg::System(line.text)),
-            ui::Role::User => {
-                if after_question {
-                    out.push(ai::Msg::Assistant(SILENT_TURN.to_string()));
-                }
-                after_question = true;
-                out.push(ai::Msg::User(line.text));
-            }
-            ui::Role::Assistant => {
-                after_question = false;
-                out.push(ai::Msg::Assistant(line.text));
-            }
-        }
-    }
-    out
+    lines
+        .into_iter()
+        .map(|line| match line.role {
+            ui::Role::System => ai::Msg::System(line.text),
+            ui::Role::User => ai::Msg::User(line.text),
+            ui::Role::Assistant => ai::Msg::Assistant(line.text),
+        })
+        .collect()
 }
 
 /// The panel's sentences for a failed request, in the app's language.
@@ -559,7 +549,7 @@ fn chat_labels<'a>(model: &'a str, ready: bool, caret_only: bool) -> ui::ChatLab
     ui::ChatLabels {
         title: tl!("AI assistant"),
         not_configured: if ready { "" } else { tl!("Configure a connection first.") },
-        configure: tl!("Settings"),
+        configure: tl!("AI connections"),
         settings: tl!("Settings"),
         clear: tl!("Clear"),
         close: tl!("Close"),
@@ -1033,6 +1023,30 @@ new item two",
             a.ai.panel.note(),
             Some(("The document was not changed: The document is too long: the assistant read only its beginning.", ui::NoteTone::Warning))
         );
+    }
+
+    /// With no connection, the failure offers the connections form under its reason, by the name of
+    /// what it opens (the header's Settings is another button and keeps its name), and opens it.
+    #[test]
+    fn without_a_connection_the_failure_opens_the_connections_form() {
+        use egui_kittest::kittest::Queryable;
+        let mut a = WordApp::new(localwriter_engine::Session::new(localwriter_doc::Document::from_text("keep me")), crate::Services::default());
+        a.ai.open = true;
+        a.ai.use_connection(None);
+        assert!(a.ai.panel.ask("Summarize"));
+        let WordApp { ai, session, .. } = &mut a;
+        ai.start(session, false);
+        let mut h = egui_kittest::Harness::builder()
+            .with_size(egui::vec2(1100.0, 760.0))
+            .build_ui_state(|ui, app: &mut WordApp| crate::ai_ui::panel(app, ui), a);
+        h.run_steps(3);
+        assert!(!h.state().ai.settings_open);
+        let reason = h.get_by_label("Configure a connection first.").rect();
+        let below: Vec<_> = h.get_all_by_label("AI connections").filter(|button| button.rect().min.y >= reason.max.y).collect();
+        assert_eq!(below.len(), 1, "one AI connections button in the failure, under its reason");
+        below[0].click();
+        h.run_steps(3);
+        assert!(h.state().ai.settings_open, "the failure's button opens the connections form");
     }
 
     /// The app's line about the document is drawn under the answer, and the next question sends the
