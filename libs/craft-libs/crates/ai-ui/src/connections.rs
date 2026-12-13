@@ -186,7 +186,9 @@ impl ConnectionsPanel {
                 ui.separator();
                 // One width for the whole form: the fields ask the dialog, never the screen.
                 let field = ui.available_width();
-                let provider_label = ui.label(egui::RichText::new(labels.provider).small().weak());
+                // egui's weak text, measured against the dialog's fill (4.5:1).
+                let quiet = crate::contrast::quiet(ui.visuals(), ui.visuals().window_fill);
+                let provider_label = ui.label(egui::RichText::new(labels.provider).small().color(quiet));
                 let selected = self
                     .presets
                     .iter()
@@ -207,15 +209,15 @@ impl ConnectionsPanel {
                 provider_combo.response.labelled_by(provider_label.id);
 
                 ui.add_space(4.0);
-                let url_label = ui.label(egui::RichText::new(labels.base_url).small().weak());
+                let url_label = ui.label(egui::RichText::new(labels.base_url).small().color(quiet));
                 // The placeholder is the chosen provider's own address, never a guess.
                 let placeholder =
                     self.presets.iter().find(|preset| preset.id == self.draft.provider).map(|preset| preset.base_url.clone()).unwrap_or_default();
                 ui.add(egui::TextEdit::singleline(&mut self.draft.base_url).hint_text(placeholder).desired_width(field)).labelled_by(url_label.id);
-                ui.label(egui::RichText::new(labels.hint_url).small().weak());
+                ui.label(egui::RichText::new(labels.hint_url).small().color(quiet));
 
                 ui.add_space(4.0);
-                let model_label = ui.label(egui::RichText::new(labels.model).small().weak());
+                let model_label = ui.label(egui::RichText::new(labels.model).small().color(quiet));
                 ui.horizontal(|ui| {
                     let list = 96.0;
                     ui.add(egui::TextEdit::singleline(&mut self.draft.model).desired_width((field - list).max(120.0))).labelled_by(model_label.id);
@@ -240,13 +242,13 @@ impl ConnectionsPanel {
                 }
 
                 ui.add_space(4.0);
-                let key_label = ui.label(egui::RichText::new(labels.api_key).small().weak());
+                let key_label = ui.label(egui::RichText::new(labels.api_key).small().color(quiet));
                 ui.add(egui::TextEdit::singleline(&mut self.key).password(true).desired_width(field)).labelled_by(key_label.id);
-                ui.label(egui::RichText::new(labels.hint_key).small().weak());
+                ui.label(egui::RichText::new(labels.hint_key).small().color(quiet));
 
                 if let Some(error) = &self.error {
                     ui.add_space(4.0);
-                    ui.label(egui::RichText::new(error).small().color(ui.visuals().warn_fg_color));
+                    ui.label(egui::RichText::new(error).small().color(crate::contrast::warning(ui.visuals(), ui.visuals().window_fill)));
                 }
 
                 ui.add_space(10.0);

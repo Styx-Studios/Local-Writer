@@ -177,6 +177,19 @@ fn the_last_answer_keeps_the_markdown() {
     assert_eq!(harness.state().panel.last_answer(), Some("**bold** and `code`"));
 }
 
+/// The last question got no words: Insert has nothing to write, and is off rather than pointing at
+/// the answer before it.
+#[test]
+fn insert_is_off_after_an_answer_without_words() {
+    let mut panel = asked("primeira");
+    panel.finish(Ok("resposta antiga".into()));
+    assert!(panel.ask("segunda"));
+    assert!(panel.take_request().is_some());
+    panel.finish(Ok(String::new()));
+    let harness = harness(panel, "");
+    assert!(harness.get_by_label("Insert").accesskit_node().is_disabled(), "Insert would write the older answer");
+}
+
 /// An app with no monospace face: code is drawn in the body face instead of failing.
 #[test]
 fn code_without_a_monospace_face_still_draws() {
@@ -338,4 +351,55 @@ fn notes_follow_their_turns() {
     assert_eq!(panel.note(), Some(("second", NoteTone::Warning)));
     panel.clear();
     assert_eq!(panel.note(), None);
+}
+
+/// The colour `text` was painted in (the first text shape that holds it).
+fn painted(harness: &Harness<'_, State>, text: &str) -> egui::Color32 {
+    fn find(shape: &egui::Shape, text: &str) -> Option<egui::Color32> {
+        match shape {
+            egui::Shape::Text(shape) if shape.galley.job.text.contains(text) => {
+                let section = shape.galley.job.sections.first().map_or(egui::Color32::PLACEHOLDER, |section| section.format.color);
+                let color = if section == egui::Color32::PLACEHOLDER { shape.fallback_color } else { section };
+                Some(shape.override_text_color.unwrap_or(color))
+            }
+            egui::Shape::Vec(shapes) => shapes.iter().find_map(|shape| find(shape, text)),
+            _ => None,
+        }
+    }
+    harness.output().shapes.iter().find_map(|clipped| find(&clipped.shape, text)).unwrap_or_else(|| panic!("{text:?} was not painted"))
+}
+
+/// The app's quiet note, the failure's provider line and the chip are read, not glanced at: each
+/// one reaches WCAG AA (4.5:1) on egui's dark and light panels. egui's weak text is about 2.7:1 on
+/// its dark panel.
+#[test]
+fn the_quiet_texts_reach_aa_in_both_themes() {
+    for theme in [egui::Theme::Dark, egui::Theme::Light] {
+        let mut panel = asked("pergunta");
+        panel.finish(Ok("resposta".into()));
+        assert!(panel.set_note("The document was not changed.", NoteTone::Quiet));
+        assert!(panel.ask("outra"));
+        assert!(panel.take_request().is_some());
+        panel.finish(Err(r#"HTTP 401 Unauthorized: {"error":{"message":"Incorrect API key provided."}}"#.into()));
+        let state = State { panel, not_configured: "", actions: Vec::new() };
+        let mut harness =
+            Harness::builder().with_size(egui::vec2(420.0, 640.0)).with_theme(theme).with_context_setup(|ctx| fonts(ctx, true)).build_ui_state(
+                |ui, state: &mut State| {
+                    let _ = state.panel.show(ui, &labels(state.not_configured));
+                },
+                state,
+            );
+        harness.run_steps(3);
+        let visuals = harness.ctx.global_style().visuals.clone();
+        let failure = crate::contrast::over(visuals.warn_fg_color.gamma_multiply(0.12), visuals.panel_fill);
+        for (text, background) in [
+            ("The document was not changed.", visuals.panel_fill),
+            ("Incorrect API key provided.", failure),
+            ("The provider refused the API key.", failure),
+            ("qa-model", visuals.panel_fill),
+        ] {
+            let contrast = crate::contrast::ratio(crate::contrast::over(painted(&harness, text), background), background);
+            assert!(contrast >= crate::contrast::AA_TEXT, "{theme:?}: {text:?} at {contrast:.2}:1");
+        }
+    }
 }

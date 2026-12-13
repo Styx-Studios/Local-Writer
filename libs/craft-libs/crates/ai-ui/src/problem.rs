@@ -1,13 +1,18 @@
 //! A failed request, read for the reader: what kind of failure it is and a short line about it.
 //!
-//! The error the app hands [`crate::ChatPanel::finish`] is whatever its client produced: for a
-//! provider that answered with an error, `local-ai` gives `HTTP 401 Unauthorized: {body}` (the body
-//! often JSON, sometimes a gateway's HTML page), or just the provider's own message when it found
-//! one, sometimes with that message itself JSON (an upstream provider's body passed through). Shown
-//! as it is, that is a wall of JSON. [`Problem::read`] turns it into a kind (a refused key, a model
-//! not found, a limit, a provider down, a network failure) that the panel words in the app's
-//! language, plus the status and the provider's message cut short. The whole text stays available
-//! as the details, with anything that looks like a key taken out.
+//! The error the app hands [`crate::ChatPanel::finish`] is whatever its client produced. For a
+//! provider that answered with an error status, `local-ai` always writes the status first,
+//! `HTTP 401 Unauthorized: {reason}`, where the reason is the message the JSON body carried (with
+//! the upstream provider's name in front when a gateway names one: `Google AI Studio: ...`), else
+//! the raw body (a gateway's HTML page, JSON without a message), else nothing. The message can be
+//! JSON itself: OpenRouter passes the upstream provider's body through. An error inside a 200
+//! answer (an `error` event in the stream) has no status of its own: a numeric `code` stands in for
+//! it, written the same way, and without one only the reason comes, with no `HTTP` in front.
+//! Transport failures are the client's own words (`io: Connection refused`, `timeout: global`).
+//! Shown as it is, that can be a wall of JSON. [`Problem::read`] turns it into a kind (a refused
+//! key, a model not found, a limit, a provider down, a network failure) that the panel words in the
+//! app's language, plus the status and the provider's message cut short. The whole text stays
+//! available as the details, with anything that looks like a key taken out.
 //!
 //! Plain text parsing on purpose: no JSON parser comes with this crate for one field.
 
@@ -300,6 +305,19 @@ mod tests {
         assert_eq!(problem.line(), "HTTP 401 · Incorrect API key provided.");
         assert!(problem.has_details());
         assert!(problem.wants_settings());
+    }
+
+    /// What `local-ai` writes today for a provider's error status: the status, then the reason it
+    /// read from the body (the upstream provider's name in front), or nothing when the body was empty.
+    #[test]
+    fn local_ais_status_and_reason_read_as_a_kind_and_a_line() {
+        let problem = Problem::read("HTTP 429 Too Many Requests: Google AI Studio: rate-limited upstream.");
+        assert_eq!(problem.kind, ProblemKind::RateLimited);
+        assert_eq!(problem.line(), "HTTP 429 · Google AI Studio: rate-limited upstream.");
+        let bare = Problem::read("HTTP 401 Unauthorized");
+        assert_eq!(bare.kind, ProblemKind::KeyRefused);
+        assert_eq!(bare.line(), "HTTP 401");
+        assert_eq!(bare.details, "HTTP 401 Unauthorized");
     }
 
     #[test]

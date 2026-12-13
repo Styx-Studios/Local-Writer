@@ -415,7 +415,7 @@ pub(crate) fn show(ui: &mut egui::Ui, parsed: &Parsed, size: f32) {
                 });
             }
             Block::Quote(_) => {
-                let quote = Looks { color: ui.visuals().weak_text_color(), ..looks.clone() };
+                let quote = Looks { color: crate::contrast::quiet(ui.visuals(), ui.visuals().panel_fill), ..looks.clone() };
                 let shown = egui::Frame::new().inner_margin(egui::Margin { left: 10, ..egui::Margin::ZERO }).show(ui, |ui| {
                     ui.label(quote.job(runs));
                 });
@@ -474,7 +474,7 @@ impl Looks {
             color: visuals.text_color(),
             strong: visuals.strong_text_color(),
             code_bg: visuals.code_bg_color,
-            address: visuals.weak_text_color(),
+            address: crate::contrast::quiet(visuals, visuals.panel_fill),
             mono: if families.contains(&egui::FontFamily::Monospace) { egui::FontFamily::Monospace } else { egui::FontFamily::Proportional },
             bold: bold_family(&families),
             strong_always: false,

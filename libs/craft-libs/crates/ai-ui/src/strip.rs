@@ -77,7 +77,7 @@ impl StatusStrip {
         if let Some(error) = &self.error {
             let mut action = StripAction::None;
             ui.horizontal(|ui| {
-                ui.label(egui::RichText::new(error).small().color(ui.visuals().warn_fg_color));
+                ui.label(egui::RichText::new(error).small().color(crate::contrast::warning(ui.visuals(), ui.visuals().panel_fill)));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if crate::close_button(ui, labels.dismiss).clicked() {
                         action = StripAction::Dismiss;
@@ -95,9 +95,13 @@ impl StatusStrip {
         let mut action = StripAction::None;
         ui.horizontal(|ui| {
             ui.spinner();
-            ui.label(egui::RichText::new(format!("{}s", self.seconds())).small().weak());
+            let quiet = crate::contrast::quiet(ui.visuals(), ui.visuals().panel_fill);
+            ui.label(egui::RichText::new(format!("{}s", self.seconds())).small().color(quiet));
             // The tail is a label with a fixed width: the row never grows or shrinks with the stream.
-            ui.add_sized([ui.available_width() - 70.0, 16.0], egui::Label::new(egui::RichText::new(self.tail.clone()).small().weak()).truncate());
+            ui.add_sized(
+                [ui.available_width() - 70.0, 16.0],
+                egui::Label::new(egui::RichText::new(self.tail.clone()).small().color(quiet)).truncate(),
+            );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.small_button(labels.stop).clicked() {
                     action = StripAction::Stop;
