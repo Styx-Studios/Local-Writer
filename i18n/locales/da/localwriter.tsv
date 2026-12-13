@@ -2452,6 +2452,6 @@ preview	Title	Titel
 	The provider's limit was reached. Wait a moment and retry.	Udbyderens grænse er nået. Vent et øjeblik, og prøv igen.
 	The provider is unavailable right now. Retry in a moment.	Udbyderen er ikke tilgængelig lige nu. Prøv igen om et øjeblik.
 	The provider took too long to answer.	Udbyderen var for længe om at svare.
-	Could not reach the provider. Check the address and the network.	Kunne ikke nå udbyderen. Tjek adressen og netværket.
+	Could not reach the provider. Check the address and the network.	Der kunne ikke oprettes forbindelse til udbyderen. Tjek adressen og netværket.
 	The provider answered with an error.	Udbyderen svarede med en fejl.
 	Details	Detaljer
