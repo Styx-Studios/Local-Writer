@@ -2435,6 +2435,7 @@ preview	Title	Titel
 	The answer carried two edits at once; nothing was applied.	Het antwoord bevatte twee bewerkingen tegelijk; er is niets toegepast.
 	Replaced the selection. Undo brings the original back.	Selectie vervangen. Ongedaan maken brengt het origineel terug.
 	The AI replaced the selection.	De AI heeft de selectie vervangen.
+	AI connections	AI-verbindingen
 	The selection is not one passage; select one stretch of text.	De selectie is geen enkele passage; selecteer één doorlopend stuk tekst.
 	The provider refused the API key.	De provider heeft de API-sleutel geweigerd.
 	The provider did not find the model or the address.	De provider heeft het model of het adres niet gevonden.

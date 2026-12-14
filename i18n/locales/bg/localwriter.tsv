@@ -2373,6 +2373,7 @@
 	The answer carried two edits at once; nothing was applied.	Отговорът съдържаше две редакции наведнъж; нищо не беше приложено.
 	Replaced the selection. Undo brings the original back.	Селекцията е заменена. Отмяната връща оригинала.
 	The AI replaced the selection.	ИИ замени селекцията.
+	AI connections	Връзки с ИИ
 	The selection is not one passage; select one stretch of text.	Селекцията не е един откъс; изберете един непрекъснат участък от текста.
 	The provider refused the API key.	Доставчикът отхвърли API ключа.
 	The provider did not find the model or the address.	Доставчикът не намери модела или адреса.

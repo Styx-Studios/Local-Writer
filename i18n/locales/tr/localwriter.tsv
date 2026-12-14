@@ -2345,6 +2345,7 @@ preview	Title	Örnek
 	The answer carried two edits at once; nothing was applied.	Yanıtta aynı anda iki düzenleme vardı; hiçbir şey uygulanmadı.
 	Replaced the selection. Undo brings the original back.	Seçim değiştirildi. Geri Al özgün metni geri getirir.
 	The AI replaced the selection.	Yapay zekâ seçimi değiştirdi.
+	AI connections	Yapay zekâ bağlantıları
 	The selection is not one passage; select one stretch of text.	Seçim tek bir bölüm değil; kesintisiz tek bir metin parçası seçin.
 	The provider refused the API key.	Sağlayıcı API anahtarını reddetti.
 	The provider did not find the model or the address.	Sağlayıcı modeli veya adresi bulamadı.

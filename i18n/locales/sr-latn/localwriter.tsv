@@ -2003,6 +2003,7 @@
 	The answer carried two edits at once; nothing was applied.	Odgovor je sadržao dve izmene odjednom; ništa nije primenjeno.
 	Replaced the selection. Undo brings the original back.	Izbor zamenjen. Opozovi vraća original.
 	The AI replaced the selection.	VI je zamenila izbor.
+	AI connections	Veze sa VI
 	The selection is not one passage; select one stretch of text.	Izbor nije jedan odlomak; izaberite jedan neprekidan deo teksta.
 	The provider refused the API key.	Dobavljač je odbio API ključ.
 	The provider did not find the model or the address.	Dobavljač nije pronašao model ili adresu.

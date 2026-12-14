@@ -2360,6 +2360,7 @@ preview	Title	Ukázka
 	The answer carried two edits at once; nothing was applied.	Odpověď obsahovala dvě úpravy najednou; nic nebylo použito.
 	Replaced the selection. Undo brings the original back.	Výběr nahrazen. Zpět vrátí původní text.
 	The AI replaced the selection.	AI nahradila výběr.
+	AI connections	Připojení AI
 	The selection is not one passage; select one stretch of text.	Výběr není jedna pasáž; vyberte jeden souvislý úsek textu.
 	The provider refused the API key.	Poskytovatel odmítl klíč API.
 	The provider did not find the model or the address.	Poskytovatel nenašel model ani adresu.

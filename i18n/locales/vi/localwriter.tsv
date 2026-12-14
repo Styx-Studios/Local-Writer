@@ -2453,6 +2453,7 @@ template	Letter	Thư
 	The answer carried two edits at once; nothing was applied.	Câu trả lời chứa hai chỉnh sửa cùng lúc; không có gì được áp dụng.
 	Replaced the selection. Undo brings the original back.	Đã thay thế vùng chọn. Hoàn tác sẽ đưa bản gốc trở lại.
 	The AI replaced the selection.	AI đã thay thế vùng chọn.
+	AI connections	Kết nối AI
 	The selection is not one passage; select one stretch of text.	Vùng chọn không phải một đoạn liền; hãy chọn một đoạn văn bản liên tục.
 	The provider refused the API key.	Nhà cung cấp đã từ chối khóa API.
 	The provider did not find the model or the address.	Nhà cung cấp không tìm thấy mô hình hoặc địa chỉ.

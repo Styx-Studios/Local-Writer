@@ -2414,6 +2414,7 @@ preview	Title	Titre
 	The answer carried two edits at once; nothing was applied.	La réponse contenait deux modifications à la fois ; rien n'a été appliqué.
 	Replaced the selection. Undo brings the original back.	Sélection remplacée. Annuler rétablit l'original.
 	The AI replaced the selection.	L'IA a remplacé la sélection.
+	AI connections	Connexions IA
 	The selection is not one passage; select one stretch of text.	La sélection n'est pas un seul passage ; sélectionnez un seul bloc de texte continu.
 	The provider refused the API key.	Le fournisseur a refusé la clé d'API.
 	The provider did not find the model or the address.	Le fournisseur n'a pas trouvé le modèle ou l'adresse.

@@ -2042,6 +2042,7 @@
 	The answer carried two edits at once; nothing was applied.	Die Antwort enthielt zwei Änderungen auf einmal; nichts wurde übernommen.
 	Replaced the selection. Undo brings the original back.	Auswahl ersetzt. Rückgängig stellt das Original wieder her.
 	The AI replaced the selection.	Die KI hat die Auswahl ersetzt.
+	AI connections	KI-Verbindungen
 	The selection is not one passage; select one stretch of text.	Die Auswahl ist keine zusammenhängende Passage; wählen Sie einen durchgehenden Textabschnitt aus.
 	The provider refused the API key.	Der Anbieter hat den API-Schlüssel abgelehnt.
 	The provider did not find the model or the address.	Der Anbieter hat das Modell oder die Adresse nicht gefunden.
