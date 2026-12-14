@@ -132,6 +132,10 @@ pub fn window(
         chosen.push((*role, text.clone()));
     }
     chosen.reverse();
+    // The window never opens on an answer whose question fell outside it.
+    if chosen.first().is_some_and(|(role, _)| *role == Role::Assistant) {
+        chosen.remove(0);
+    }
     if let Some(info) = info.as_mut() {
         info.turns = chosen.len();
         info.kept = history.len();
@@ -186,10 +190,10 @@ mod tests {
     #[test]
     fn only_the_last_turns_go_and_the_rest_stay_on_screen() {
         let history = history(20);
-        let (lines, info) = window("s", None, &history, "q", &policy(10_000, 3));
-        // system + 3 turns + question
-        assert_eq!(lines.len(), 5);
-        assert_eq!(lines[1].text, "turno 17");
+        let (lines, info) = window("s", None, &history, "q", &policy(10_000, 4));
+        // system + 4 turns + question
+        assert_eq!(lines.len(), 6);
+        assert_eq!(lines[1].text, "turno 16");
         assert!(info.is_none(), "no document, no chip numbers");
     }
 
@@ -204,6 +208,25 @@ mod tests {
         assert!(info.truncated(), "{info:?}");
         assert!(info.sent < 200, "{info:?}");
         assert_eq!(info.turns, 2);
+    }
+
+    /// A cut that leaves an answer without its question drops the answer too: the turns after the
+    /// system prompt start with a question.
+    #[test]
+    fn the_window_never_starts_with_an_orphan_answer() {
+        let history = vec![
+            (Role::User, "q0".to_string()),
+            (Role::Assistant, "a0".to_string()),
+            (Role::User, "q1".to_string()),
+            (Role::Assistant, "a1".to_string()),
+        ];
+        let (lines, _) = window("s", None, &history, "q", &policy(10_000, 3));
+        let turns: Vec<&str> = lines.iter().filter(|line| line.role != Role::System).map(|line| line.text.as_str()).collect();
+        assert_eq!(turns, ["q1", "a1", "q"]);
+        // The budget, too: "a1" fits and "q1" does not.
+        let (lines, _) = window("s", None, &history, "q", &policy(4, 8));
+        let turns: Vec<&str> = lines.iter().filter(|line| line.role != Role::System).map(|line| line.text.as_str()).collect();
+        assert_eq!(turns, ["q"]);
     }
 
     #[test]

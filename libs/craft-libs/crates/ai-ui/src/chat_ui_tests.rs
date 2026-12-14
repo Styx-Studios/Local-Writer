@@ -355,18 +355,7 @@ fn notes_follow_their_turns() {
 
 /// The colour `text` was painted in (the first text shape that holds it).
 fn painted(harness: &Harness<'_, State>, text: &str) -> egui::Color32 {
-    fn find(shape: &egui::Shape, text: &str) -> Option<egui::Color32> {
-        match shape {
-            egui::Shape::Text(shape) if shape.galley.job.text.contains(text) => {
-                let section = shape.galley.job.sections.first().map_or(egui::Color32::PLACEHOLDER, |section| section.format.color);
-                let color = if section == egui::Color32::PLACEHOLDER { shape.fallback_color } else { section };
-                Some(shape.override_text_color.unwrap_or(color))
-            }
-            egui::Shape::Vec(shapes) => shapes.iter().find_map(|shape| find(shape, text)),
-            _ => None,
-        }
-    }
-    harness.output().shapes.iter().find_map(|clipped| find(&clipped.shape, text)).unwrap_or_else(|| panic!("{text:?} was not painted"))
+    painted_any(harness, text)
 }
 
 /// The app's quiet note, the failure's provider line and the chip are read, not glanced at: each
@@ -401,5 +390,96 @@ fn the_quiet_texts_reach_aa_in_both_themes() {
             let contrast = crate::contrast::ratio(crate::contrast::over(painted(&harness, text), background), background);
             assert!(contrast >= crate::contrast::AA_TEXT, "{theme:?}: {text:?} at {contrast:.2}:1");
         }
+    }
+}
+
+fn chip_words(_: &ContextInfo) -> String {
+    "reading: the note".to_string()
+}
+
+/// The panel and its strip and form as an app shows them: a streaming answer in the strip, a
+/// request with a document behind it (the chip), and the connections form open.
+struct Whole {
+    panel: ChatPanel,
+    strip: crate::strip::StatusStrip,
+    form: crate::connections::ConnectionsPanel,
+}
+
+/// The chip, the strip and the form's captions reach WCAG AA too, on the fill each is painted on.
+#[test]
+fn the_chip_the_strip_and_the_form_captions_reach_aa_in_both_themes() {
+    for theme in [egui::Theme::Dark, egui::Theme::Light] {
+        let mut panel = ChatPanel::default();
+        panel.set_context(Some(crate::policy::ContextSource::new(
+            crate::policy::ContextKind::Note,
+            "the note",
+            "text",
+            1_000,
+            crate::policy::Side::Tail,
+        )));
+        assert!(panel.ask("pergunta"));
+        assert!(panel.take_request().is_some());
+        let mut strip = crate::strip::StatusStrip::default();
+        strip.begin();
+        strip.push("the streaming tail");
+        let mut form = crate::connections::ConnectionsPanel::default();
+        form.open_with(None);
+        let mut harness =
+            Harness::builder().with_size(egui::vec2(900.0, 700.0)).with_theme(theme).with_context_setup(|ctx| fonts(ctx, true)).build_ui_state(
+                |ui, whole: &mut Whole| {
+                    let _ = whole.strip.show(ui, crate::strip::StripLabels { stop: "Stop", dismiss: "Dismiss" });
+                    let mut words = labels("");
+                    words.chip = &chip_words;
+                    let _ = whole.panel.show(ui, &words);
+                    let _ = whole.form.show(ui.ctx(), &form_labels());
+                },
+                Whole { panel, strip, form },
+            );
+        harness.run_steps(3);
+        let visuals = harness.ctx.global_style().visuals.clone();
+        for (text, background) in [
+            ("reading: the note", visuals.panel_fill),
+            ("the streaming tail", visuals.panel_fill),
+            ("Provider", visuals.window_fill),
+            ("Empty uses the provider's own address.", visuals.window_fill),
+        ] {
+            let contrast = crate::contrast::ratio(crate::contrast::over(painted_any(&harness, text), background), background);
+            assert!(contrast >= crate::contrast::AA_TEXT, "{theme:?}: {text:?} at {contrast:.2}:1");
+        }
+    }
+}
+
+/// [`painted`] for any harness state.
+fn painted_any<S>(harness: &Harness<'_, S>, text: &str) -> egui::Color32 {
+    fn find(shape: &egui::Shape, text: &str) -> Option<egui::Color32> {
+        match shape {
+            egui::Shape::Text(shape) if shape.galley.job.text.contains(text) => {
+                let section = shape.galley.job.sections.first().map_or(egui::Color32::PLACEHOLDER, |section| section.format.color);
+                let color = if section == egui::Color32::PLACEHOLDER { shape.fallback_color } else { section };
+                Some(shape.override_text_color.unwrap_or(color))
+            }
+            egui::Shape::Vec(shapes) => shapes.iter().find_map(|shape| find(shape, text)),
+            _ => None,
+        }
+    }
+    harness.output().shapes.iter().find_map(|clipped| find(&clipped.shape, text)).unwrap_or_else(|| panic!("{text:?} was not painted"))
+}
+
+fn form_labels() -> crate::connections::Labels<'static> {
+    crate::connections::Labels {
+        title: "AI connections",
+        provider: "Provider",
+        base_url: "Base URL",
+        model: "Model",
+        api_key: "API key",
+        list_models: "Fetch models",
+        save: "Save",
+        cancel: "Cancel",
+        hint_url: "Empty uses the provider's own address.",
+        hint_key: "The key stays in the keychain.",
+        close: "Close",
+        needs_key: "Paste the key first.",
+        needs_url: "Choose a provider first.",
+        needs_model: "Choose a model first.",
     }
 }

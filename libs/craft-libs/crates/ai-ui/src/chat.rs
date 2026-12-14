@@ -151,6 +151,9 @@ struct Failure {
     unconfigured: bool,
     problem: Problem,
     request: Vec<Line>,
+    /// What streamed before the failure is the roll's last line: a retry replaces it with the
+    /// answer that comes, so the roll never holds two answers in a row.
+    partial: bool,
 }
 
 /// The conversation beside the document.
@@ -321,8 +324,16 @@ impl ChatPanel {
     fn build(&mut self, question: &str) -> Vec<Line> {
         let mut history: Vec<(Role, String)> = Vec::with_capacity(self.lines.len() + 1);
         for line in &self.lines {
-            if line.role == Role::User && history.last().is_some_and(|(role, _)| *role == Role::User) {
-                history.push((Role::Assistant, self.silent.clone()));
+            match (line.role, history.last_mut()) {
+                (Role::User, Some((Role::User, _))) => history.push((Role::Assistant, self.silent.clone())),
+                // Two answers in a row (a replayed transcript, `push_answer`): one turn, so the
+                // roles still alternate.
+                (Role::Assistant, Some((Role::Assistant, before))) => {
+                    before.push_str("\n\n");
+                    before.push_str(&line.text);
+                    continue;
+                }
+                _ => {}
             }
             history.push((line.role, line.text.clone()));
         }
@@ -342,7 +353,13 @@ impl ChatPanel {
 
     /// Starts the failed request again (the same lines, not a re-interpretation).
     pub fn retry(&mut self) -> bool {
-        let Some(Failure { request, .. }) = self.error.take() else { return false };
+        let Some(Failure { request, partial, .. }) = self.error.take() else { return false };
+        if partial && self.lines.last().is_some_and(|line| line.role == Role::Assistant) {
+            let index = self.lines.len() - 1;
+            self.lines.pop();
+            self.parsed.truncate(index);
+            self.notes.retain(|note| note.after != index);
+        }
         self.last_request = Some(request.clone());
         self.busy = true;
         self.stick = true;
@@ -370,13 +387,14 @@ impl ChatPanel {
                 }
             }
             Err(error) => {
-                if !self.answer.is_empty() {
-                    let partial = std::mem::take(&mut self.answer);
-                    self.lines.push(Line { role: Role::Assistant, text: partial });
+                let partial = !self.answer.is_empty();
+                if partial {
+                    let text = std::mem::take(&mut self.answer);
+                    self.lines.push(Line { role: Role::Assistant, text });
                 }
                 // The request that failed is the one to resend, byte for byte.
                 let request = self.last_request.clone().unwrap_or_default();
-                self.error = Some(Failure { problem: Problem::read(&error), raw: error, unconfigured: false, request });
+                self.error = Some(Failure { problem: Problem::read(&error), raw: error, unconfigured: false, request, partial });
             }
         }
         if self.stick {
@@ -811,6 +829,41 @@ mod tests {
         assert!(panel.ask("de novo"));
         let request = panel.take_request().expect("a request");
         assert_eq!(turns(&request), [(Role::User, "edite"), (Role::Assistant, "(só uma edição)"), (Role::User, "de novo")]);
+    }
+
+    /// A stream that failed half way, retried: the full answer replaces the partial one, and the
+    /// next request alternates (one answer per question).
+    #[test]
+    fn a_retried_partial_answer_is_replaced_not_followed() {
+        let mut panel = panel();
+        panel.set_policy(WindowPolicy { turns: Turns::All, total_budget_chars: 10_000 });
+        assert!(panel.ask("pergunta"));
+        let _ = panel.take_request();
+        panel.push("meia");
+        panel.finish(Err("sem rede".into()));
+        assert!(panel.retry());
+        let _ = panel.take_request();
+        panel.push("resposta inteira");
+        panel.finish(Ok(String::new()));
+        assert_eq!(panel.lines().len(), 2, "{:?}", panel.lines());
+        assert_eq!(panel.last_answer(), Some("resposta inteira"));
+        assert!(panel.ask("outra"));
+        let request = panel.take_request().expect("a request");
+        assert_eq!(turns(&request), [(Role::User, "pergunta"), (Role::Assistant, "resposta inteira"), (Role::User, "outra")]);
+    }
+
+    /// Two answers in a row in the roll (a replayed transcript) go as one turn.
+    #[test]
+    fn two_answers_in_a_row_go_as_one_turn() {
+        let mut panel = panel();
+        panel.set_policy(WindowPolicy { turns: Turns::All, total_budget_chars: 10_000 });
+        assert!(panel.ask("pergunta"));
+        let _ = panel.take_request();
+        panel.finish(Ok("um".into()));
+        panel.push_answer("dois");
+        assert!(panel.ask("outra"));
+        let request = panel.take_request().expect("a request");
+        assert_eq!(turns(&request), [(Role::User, "pergunta"), (Role::Assistant, "um\n\ndois"), (Role::User, "outra")]);
     }
 
     /// The chip counts the roll's turns: the stand-ins are not among them.
