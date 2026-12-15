@@ -152,7 +152,7 @@ struct Failure {
     problem: Problem,
     request: Vec<Line>,
     /// What streamed before the failure is the roll's last line: a retry replaces it with the
-    /// answer that comes, so the roll never holds two answers in a row.
+    /// answer that comes (only once words come), so the roll never holds two answers in a row.
     partial: bool,
 }
 
@@ -179,6 +179,9 @@ pub struct ChatPanel {
     request: Option<Vec<Line>>,
     /// The last request sent, kept so a failure can send the same thing again.
     last_request: Option<Vec<Line>>,
+    /// The line a retry will replace (the partial answer of the failed try): it leaves the roll only
+    /// when the new try brings words, so a retry that fails again keeps it.
+    replacing: Option<usize>,
     stick: bool,
     /// Set to scroll the roll to the end on the next frame (the "down" button, a send, a retry).
     scroll_end: bool,
@@ -207,6 +210,7 @@ impl Default for ChatPanel {
             error: None,
             request: None,
             last_request: None,
+            replacing: None,
             stick: true,
             scroll_end: false,
             away: false,
@@ -354,12 +358,7 @@ impl ChatPanel {
     /// Starts the failed request again (the same lines, not a re-interpretation).
     pub fn retry(&mut self) -> bool {
         let Some(Failure { request, partial, .. }) = self.error.take() else { return false };
-        if partial && self.lines.last().is_some_and(|line| line.role == Role::Assistant) {
-            let index = self.lines.len() - 1;
-            self.lines.pop();
-            self.parsed.truncate(index);
-            self.notes.retain(|note| note.after != index);
-        }
+        self.replacing = (partial && self.lines.last().is_some_and(|line| line.role == Role::Assistant)).then(|| self.lines.len() - 1);
         self.last_request = Some(request.clone());
         self.busy = true;
         self.stick = true;
@@ -371,6 +370,9 @@ impl ChatPanel {
     /// A piece of the answer arrived.
     pub fn push(&mut self, delta: &str) {
         self.answer.push_str(delta);
+        if has_words(&self.answer) {
+            self.drop_replaced();
+        }
         if self.stick {
             self.scroll_end = true;
         }
@@ -381,17 +383,16 @@ impl ChatPanel {
         self.busy = false;
         match result {
             Ok(whole) => {
-                let text = if self.answer.is_empty() { whole } else { std::mem::take(&mut self.answer) };
-                if !text.trim().is_empty() {
-                    self.lines.push(Line { role: Role::Assistant, text });
-                }
+                // Blanks streamed and the whole text at the end: the whole text is the answer.
+                let streamed = std::mem::take(&mut self.answer);
+                let text = if has_words(&streamed) { streamed } else { whole };
+                self.settle(text);
             }
             Err(error) => {
-                let partial = !self.answer.is_empty();
-                if partial {
-                    let text = std::mem::take(&mut self.answer);
-                    self.lines.push(Line { role: Role::Assistant, text });
-                }
+                let text = std::mem::take(&mut self.answer);
+                // What streamed, or the earlier try's words a retry kept: the roll's last line.
+                let kept = self.replacing.is_some();
+                let partial = self.settle(text) || kept;
                 // The request that failed is the one to resend, byte for byte.
                 let request = self.last_request.clone().unwrap_or_default();
                 self.error = Some(Failure { problem: Problem::read(&error), raw: error, unconfigured: false, request, partial });
@@ -417,17 +418,39 @@ impl ChatPanel {
     pub fn stopped(&mut self) {
         self.busy = false;
         self.error = None;
-        if !self.answer.is_empty() {
-            let partial = std::mem::take(&mut self.answer);
-            self.lines.push(Line { role: Role::Assistant, text: partial });
-        }
+        let text = std::mem::take(&mut self.answer);
+        self.settle(text);
         if self.stick {
             self.scroll_end = true;
         }
     }
 
+    /// An answer ended (finished, failed or stopped) with `text`: words become a turn, in place of
+    /// the line a retry replaces; no words (none, or only spaces) leave the roll as it was, the
+    /// earlier try's words included. Whether `text` became a turn.
+    fn settle(&mut self, text: String) -> bool {
+        if !has_words(&text) {
+            self.replacing = None;
+            return false;
+        }
+        self.drop_replaced();
+        self.lines.push(Line { role: Role::Assistant, text });
+        true
+    }
+
+    /// The line a retry replaces leaves the roll: the new try brought words.
+    fn drop_replaced(&mut self) {
+        let Some(index) = self.replacing.take() else { return };
+        if index + 1 == self.lines.len() {
+            self.lines.pop();
+            self.parsed.truncate(index);
+            self.notes.retain(|note| note.after != index);
+        }
+    }
+
     /// Forgets the conversation (the app keeps whatever it wants of it).
     pub fn clear(&mut self) {
+        self.replacing = None;
         self.lines.clear();
         self.notes.clear();
         self.parsed.clear();
@@ -603,6 +626,11 @@ impl ChatPanel {
 
         action
     }
+}
+
+/// Whether an answer has words (not nothing, not only spaces and line breaks).
+fn has_words(text: &str) -> bool {
+    !text.trim().is_empty()
 }
 
 /// The failed request: a sentence for what happened, the provider's own words cut short, the whole
@@ -850,6 +878,64 @@ mod tests {
         assert!(panel.ask("outra"));
         let request = panel.take_request().expect("a request");
         assert_eq!(turns(&request), [(Role::User, "pergunta"), (Role::Assistant, "resposta inteira"), (Role::User, "outra")]);
+    }
+
+    /// A retry that ends without words (a failure, a stop before the first word, an empty answer)
+    /// keeps the earlier try's words: the partial answer is only replaced by words.
+    #[test]
+    fn a_retry_without_words_keeps_the_partial_answer() {
+        type End = fn(&mut ChatPanel);
+        let ends: [(&str, End); 3] = [
+            ("a failure", |panel| panel.finish(Err("sem rede".into()))),
+            ("a stop", |panel| panel.stopped()),
+            ("an empty answer", |panel| panel.finish(Ok("  ".into()))),
+        ];
+        for (how, end) in ends {
+            let mut panel = panel();
+            assert!(panel.ask("pergunta"));
+            let _ = panel.take_request();
+            panel.push("meia");
+            panel.finish(Err("sem rede".into()));
+            assert!(panel.retry());
+            let _ = panel.take_request();
+            panel.push(" \n");
+            end(&mut panel);
+            assert_eq!(panel.lines().len(), 2, "{how}: {:?}", panel.lines());
+            assert_eq!(panel.last_answer(), Some("meia"), "{how}");
+        }
+        // A second retry still replaces it once words come.
+        let mut panel = panel();
+        assert!(panel.ask("pergunta"));
+        let _ = panel.take_request();
+        panel.push("meia");
+        panel.finish(Err("sem rede".into()));
+        assert!(panel.retry());
+        let _ = panel.take_request();
+        panel.finish(Err("sem rede de novo".into()));
+        assert!(panel.retry());
+        let _ = panel.take_request();
+        panel.finish(Ok("inteira".into()));
+        assert_eq!(panel.lines().len(), 2, "{:?}", panel.lines());
+        assert_eq!(panel.last_answer(), Some("inteira"));
+    }
+
+    /// A stream that sent only spaces and line breaks before failing or being stopped left no
+    /// answer: nothing joins the roll, and there is nothing to insert.
+    #[test]
+    fn a_partial_answer_of_only_spaces_is_no_answer() {
+        for stop in [false, true] {
+            let mut panel = panel();
+            assert!(panel.ask("pergunta"));
+            let _ = panel.take_request();
+            panel.push("  \n\t");
+            if stop {
+                panel.stopped();
+            } else {
+                panel.finish(Err("sem rede".into()));
+            }
+            assert_eq!(panel.lines().len(), 1, "stop {stop}: {:?}", panel.lines());
+            assert_eq!(panel.last_answer(), None, "stop {stop}");
+        }
     }
 
     /// Two answers in a row in the roll (a replayed transcript) go as one turn.

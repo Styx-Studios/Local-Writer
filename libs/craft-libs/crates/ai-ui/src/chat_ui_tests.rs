@@ -190,6 +190,16 @@ fn insert_is_off_after_an_answer_without_words() {
     assert!(harness.get_by_label("Insert").accesskit_node().is_disabled(), "Insert would write the older answer");
 }
 
+/// A stream that sent only blanks and then failed left no answer: Insert stays off.
+#[test]
+fn insert_is_off_after_a_partial_answer_of_only_spaces() {
+    let mut panel = asked("pergunta");
+    panel.push("   \n");
+    panel.finish(Err("sem rede".into()));
+    let harness = harness(panel, "");
+    assert!(harness.get_by_label("Insert").accesskit_node().is_disabled(), "Insert would write blanks");
+}
+
 /// An app with no monospace face: code is drawn in the body face instead of failing.
 #[test]
 fn code_without_a_monospace_face_still_draws() {
