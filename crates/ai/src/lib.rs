@@ -38,7 +38,8 @@ pub fn legacy_data_dir() -> Option<PathBuf> {
 }
 
 /// Copies the API keys saved under the old keychain service to the current one, for every saved
-/// connection that has none yet. A key already under the current service is never replaced, the
+/// connection that has none yet, without a destination: the copy goes out only to a built-in
+/// provider or a server on this machine until the user types it again (see `local_ai::destination`). A key already under the current service is never replaced, the
 /// old entries stay where they are, and a keychain that can't be read is skipped (logged, never
 /// fatal). Returns how many keys were copied.
 pub fn migrate_legacy_keys() -> usize {
@@ -49,14 +50,18 @@ pub fn migrate_legacy_keys() -> usize {
             return 0;
         }
     };
-    migrate_keys(&all, |c| c.has_key(&APP), |c| c.key(&LEGACY_APP).unwrap_or_default(), |c, key| c.set_key(&APP, key))
+    // The old key is read as stored and imported without a destination (`import_key`, not
+    // `set_key`): this runs on every start, and binding it to the address the connections file has
+    // now would let a file edited by hand decide where the key goes. `local-ai` releases an imported
+    // key only to a built-in provider or this machine; anywhere else the user types it again.
+    migrate_keys(&all, |c| c.has_key(&APP), |c| c.stored_key(&LEGACY_APP), |c, key| c.import_key(&APP, key))
 }
 
 /// [`migrate_legacy_keys`] with the keychain behind three closures (so it can be tested).
 fn migrate_keys(
     all: &[Connection],
     has_current: impl Fn(&Connection) -> bool,
-    legacy_key: impl Fn(&Connection) -> String,
+    legacy_key: impl Fn(&Connection) -> Result<String, String>,
     set_current: impl Fn(&Connection, &str) -> Result<(), String>,
 ) -> usize {
     let mut copied = 0;
@@ -64,10 +69,14 @@ fn migrate_keys(
         if has_current(connection) {
             continue;
         }
-        let key = legacy_key(connection);
-        if key.is_empty() {
-            continue;
-        }
+        let key = match legacy_key(connection) {
+            Ok(key) if !key.is_empty() => key,
+            Ok(_) => continue,
+            Err(e) => {
+                log::warn!("couldn't read the old API key of connection `{}`: {e}", connection.id);
+                continue;
+            }
+        };
         match set_current(connection, &key) {
             Ok(()) => {
                 log::info!("copied the API key of connection `{}` to the Local Writer keychain entry", connection.id);
@@ -95,8 +104,8 @@ pub fn set_key(conn: &Connection, key: &str) -> Result<(), String> {
     conn.set_key(&APP, key)
 }
 
-/// This connection's key, empty when none is saved.
-pub fn key(conn: &Connection) -> Result<String, String> {
+/// This connection's key, empty when none is saved; refused when it was saved for another address.
+pub fn key(conn: &Connection) -> Result<String, local_ai::KeyError> {
     conn.key(&APP)
 }
 
@@ -293,7 +302,7 @@ mod tests {
             migrate_keys(
                 &all,
                 |c| current.borrow().get(&c.id).is_some_and(|k| !k.is_empty()),
-                |c| legacy.get(c.id.as_str()).map(|k| (*k).to_string()).unwrap_or_default(),
+                |c| Ok(legacy.get(c.id.as_str()).map(|k| (*k).to_string()).unwrap_or_default()),
                 |c, key| {
                     current.borrow_mut().insert(c.id.clone(), key.to_string());
                     Ok(())
@@ -308,9 +317,27 @@ mod tests {
     }
 
     #[test]
+    fn an_old_key_that_cannot_be_read_is_skipped() {
+        let all = [connection("a"), connection("b")];
+        let copied = std::cell::RefCell::new(Vec::new());
+        let legacy = |c: &Connection| if c.id == "a" { Err("locked".to_string()) } else { Ok("old-b".to_string()) };
+        let count = migrate_keys(
+            &all,
+            |_| false,
+            legacy,
+            |c, key| {
+                copied.borrow_mut().push((c.id.clone(), key.to_string()));
+                Ok(())
+            },
+        );
+        assert_eq!(count, 1);
+        assert_eq!(*copied.borrow(), vec![("b".to_string(), "old-b".to_string())]);
+    }
+
+    #[test]
     fn a_keychain_that_refuses_is_not_fatal() {
         let all = [connection("a")];
-        assert_eq!(migrate_keys(&all, |_| false, |_| "k".into(), |_, _| Err("locked".into())), 0);
+        assert_eq!(migrate_keys(&all, |_| false, |_| Ok("k".into()), |_, _| Err("locked".into())), 0);
     }
 
     #[test]

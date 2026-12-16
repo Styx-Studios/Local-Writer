@@ -53,7 +53,7 @@ changing anything:** the rules below are the summary, not the whole.
 - `apps/localwriter` — desktop app; `apps/localwriter-cli` — CLI/MCP
 - `apps/localwriter/src/legacy.rs` — what the Local Word → Local Writer rename left behind (the app was called Local Word,
   id `localoffice`): at startup it moves the old-name folders (preferences, updater data and cache, AI
-  connections, portable), once and without overwriting, copies the keychain keys and reads `LOCALOFFICE_*` where `LOCALWRITER_*`
+  connections, portable), once and without overwriting, copies the keychain keys (without a destination: `local-ai` sends them only to a built-in provider or this machine until retyped) and reads `LOCALOFFICE_*` where `LOCALWRITER_*`
   is not set. None of this is deleted: the old stays behind. The MSI keeps UpgradeCode and GUIDs; the old ProgIds leave
   with the old product (MajorUpgrade) and the `LocalWriter.*` ones come in
 - `libs/` — vendored forks: `craft-libs` (b926b5c), `egui` (079906a), `winit` (3fd7ae6),
