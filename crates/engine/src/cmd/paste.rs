@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use localwriter_doc::edit::Fragment;
+use localwriter_doc::props::CharProps;
 use localwriter_doc::{Block, Document, Paragraph};
 use serde_json::{Value, json};
 
@@ -337,6 +338,46 @@ pub fn merge_formatting(s: &Session, frag: &mut Fragment) {
                 // Tracked changes are not formatting: text deleted in the source stays deleted.
                 run.props.ins = src.ins;
                 run.props.del = src.del;
+            }
+            p.touch();
+        });
+    }
+}
+
+/// The look of the text a paste replaces, for text that brings only emphasis (Markdown): the
+/// direct formatting of the selection's first character (font, size, color, highlight, spacing),
+/// without what the pasted text says itself (bold, italic, strikethrough, links), what usually
+/// marks one word rather than a passage (underline, superscript and subscript) and Track Changes.
+pub fn replaced_look(s: &Session) -> CharProps {
+    let mut look = s.typing_props();
+    look.bold = None;
+    look.bold_cs = None;
+    look.italic = None;
+    look.italic_cs = None;
+    look.strike = None;
+    look.double_strike = None;
+    look.underline = None;
+    look.underline_color = None;
+    look.vert_align = None;
+    look.link = None;
+    look.ins = None;
+    look.del = None;
+    look.fmt_change = None;
+    look
+}
+
+/// Gives the body text of `frag` the `look` of the text it replaces, with the fragment's own
+/// formatting on top (bold, a code span's font). Headings, quotes and code blocks keep their
+/// style's look: a heading set in the body's size would not read as one.
+pub fn take_look(frag: &mut Fragment, look: &CharProps) {
+    for b in &mut frag.blocks {
+        each_para(b, 0, &mut |p| {
+            if p.props.style.as_deref().is_some_and(|style| style != "ListParagraph") {
+                return;
+            }
+            for run in &mut p.runs {
+                let own = std::mem::replace(&mut run.props, look.clone());
+                run.props.overlay(&own);
             }
             p.touch();
         });

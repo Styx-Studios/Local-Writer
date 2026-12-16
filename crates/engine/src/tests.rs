@@ -11144,6 +11144,53 @@ fn paste_markdown_turns_markdown_into_real_formatting() {
     assert_eq!(table.rows[0].cells.len(), 2);
 }
 
+/// With `keepLook`, the new text takes the font, size and color of the text it replaces, with the
+/// Markdown's emphasis on top; a heading keeps its style's look; one undo step brings the old back.
+#[test]
+fn paste_markdown_keeping_the_look_takes_the_replaced_texts_font_size_and_color() {
+    let mut s = s();
+    run(&mut s, "document.setText", json!({"text": "before OLD words after"}));
+    run(&mut s, "select.text", json!({"text": "OLD words"}));
+    run(&mut s, "format.font", json!({"name": "Courier New"}));
+    run(&mut s, "format.size", json!({"size": 18}));
+    run(&mut s, "format.color", json!({"color": "C00000"}));
+    run(&mut s, "format.bold", json!({}));
+    let old = s.doc.body[0].as_para().expect("a paragraph").props_of_char(7).clone();
+    let depth = s.undo_depth();
+    run(&mut s, "edit.pasteMarkdown", json!({"text": "NEW *fine* words", "keepLook": true}));
+    assert_eq!(text(&s), "before NEW fine words after");
+    let para = s.doc.body[0].as_para().expect("a paragraph");
+    for at in [7, 11] {
+        let props = para.props_of_char(at);
+        assert_eq!((props.font.as_deref(), props.size, props.color.clone()), (Some("Courier New"), old.size, old.color.clone()), "at {at}");
+        assert_ne!(props.bold, Some(true), "bold is the Markdown's to say, not the old text's");
+    }
+    assert_eq!(para.props_of_char(11).italic, Some(true), "the Markdown's emphasis goes on top");
+    assert_eq!(para.props_of_char(0).font, None, "the text around keeps its own");
+    assert_eq!(s.undo_depth(), depth + 1, "one step");
+    assert!(s.undo());
+    assert_eq!(text(&s), "before OLD words after");
+    assert_eq!(s.doc.body[0].as_para().expect("a paragraph").props_of_char(7), &old, "undo brings the old look back");
+
+    // A heading the Markdown makes keeps the heading's look, not the body text's size.
+    let look = localwriter_doc::props::CharProps { font: Some("Courier New".into()), size: Some(18.0), ..Default::default() };
+    let mut frag = crate::cmd::paste::markdown_fragment(&mut s, "# Title\n\nBody");
+    crate::cmd::paste::take_look(&mut frag, &look);
+    let paras: Vec<&localwriter_doc::Paragraph> = frag.blocks.iter().filter_map(|b| b.as_para()).collect();
+    let heading = paras.iter().find(|p| p.text == "Title").expect("the heading");
+    assert!(heading.props.style.as_deref().is_some_and(|id| id.starts_with("Heading")), "{:?}", heading.props.style);
+    assert_eq!((heading.props_of_char(0).font.as_deref(), heading.props_of_char(0).size), (None, None));
+    let body = paras.iter().find(|p| p.text == "Body").expect("the body text");
+    assert_eq!((body.props_of_char(0).font.as_deref(), body.props_of_char(0).size), (Some("Courier New"), Some(18.0)));
+
+    // Without `keepLook` the paste is as before: the Markdown's formatting only.
+    run(&mut s, "document.setText", json!({"text": "before OLD after"}));
+    run(&mut s, "select.text", json!({"text": "OLD"}));
+    run(&mut s, "format.font", json!({"name": "Courier New"}));
+    run(&mut s, "edit.pasteMarkdown", json!({"text": "NEW"}));
+    assert_eq!(s.doc.body[0].as_para().expect("a paragraph").props_of_char(7).font, None);
+}
+
 #[test]
 fn paste_markdown_replaces_the_selection_in_one_undo_step() {
     let mut s = s();

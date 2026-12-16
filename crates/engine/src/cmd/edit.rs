@@ -78,7 +78,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .params(r#"{"text"?: string}"#)
             .key("Mod+Shift+Alt+V"),
         CommandSpec::new("edit.pasteMarkdown", "Paste: Markdown", "Home › Clipboard › Paste", paste_markdown)
-            .params(r#"{"text": string (Markdown: headings, bold, italic, lists and tables become real formatting; replaces the selection, one undo step)}"#),
+            .params(r#"{"text": string (Markdown: headings, bold, italic, lists and tables become real formatting; replaces the selection, one undo step), "keepLook"?: bool (the new body text takes the font, size and color of the selection's first character; the Markdown's emphasis goes on top)}"#),
         CommandSpec::new("edit.pasteMerge", "Paste: Merge Formatting", "Home › Clipboard › Paste", paste_merge)
             .params(r#"{"text"?: string, "html"?: string, "rtf"?: string}"#),
         CommandSpec::new("edit.clipboardPane", "Clipboard Pane", "Home › Clipboard", |s, v| {
@@ -412,7 +412,11 @@ fn paste_markdown(s: &mut Session, v: &Value) -> CmdResult {
     if text.trim().is_empty() {
         return Err(CmdError::Failed("there is no text to paste".into()));
     }
-    let frag = super::paste::markdown_fragment(s, text);
+    let mut frag = super::paste::markdown_fragment(s, text);
+    if p::bool(v, "keepLook") == Some(true) {
+        let look = super::paste::replaced_look(s);
+        super::paste::take_look(&mut frag, &look);
+    }
     super::paste::insert(s, frag)?;
     sel_result(s)
 }
