@@ -2399,6 +2399,7 @@ preview	Title	Tytuł
 	The AI replaced the selection.	SI zastąpiła zaznaczenie.
 	Deleted the selection. Undo brings it back.	Zaznaczenie usunięte. Cofnij je przywraca.
 	The AI deleted the selection.	SI usunęła zaznaczenie.
+	Could not delete the selection.	Nie udało się usunąć zaznaczenia.
 	The question is too long to send: shorten it, or select a shorter passage.	Pytanie jest za długie, by je wysłać: skróć je albo zaznacz krótszy fragment.
 	AI connections	Połączenia SI
 	The selection is not one passage; select one stretch of text.	Zaznaczenie nie jest jednym fragmentem; zaznacz jeden ciągły fragment tekstu.

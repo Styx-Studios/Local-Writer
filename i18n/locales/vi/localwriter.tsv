@@ -2454,6 +2454,7 @@ template	Letter	Thư
 	The AI replaced the selection.	AI đã thay thế vùng chọn.
 	Deleted the selection. Undo brings it back.	Đã xóa vùng chọn. Hoàn tác sẽ đưa nó trở lại.
 	The AI deleted the selection.	AI đã xóa vùng chọn.
+	Could not delete the selection.	Không thể xóa vùng chọn.
 	The question is too long to send: shorten it, or select a shorter passage.	Câu hỏi quá dài để gửi: hãy rút ngắn hoặc chọn một đoạn ngắn hơn.
 	AI connections	Kết nối AI
 	The selection is not one passage; select one stretch of text.	Vùng chọn không phải một đoạn liền; hãy chọn một đoạn văn bản liên tục.

@@ -11191,6 +11191,42 @@ fn paste_markdown_keeping_the_look_takes_the_replaced_texts_font_size_and_color(
     assert_eq!(s.doc.body[0].as_para().expect("a paragraph").props_of_char(7).font, None);
 }
 
+/// The look `keepLook` carries is the one most of the passage shows: a link, a symbol in its own
+/// font, or a word in another language, hidden or highlighted at the start does not spread to the
+/// new text, whichever way the selection was made; under Track Changes the new text is an insertion.
+#[test]
+fn paste_markdown_keeping_the_look_takes_the_passages_main_look_only() {
+    let mut s = s();
+    run(&mut s, "document.setText", json!({"text": "LINK then the passage text goes on here"}));
+    run(&mut s, "select.text", json!({"text": "then the passage text goes on here"}));
+    run(&mut s, "format.font", json!({"name": "Georgia"}));
+    run(&mut s, "format.color", json!({"color": "1F4E79"}));
+    run(&mut s, "select.text", json!({"text": "LINK"}));
+    run(&mut s, "insert.link", json!({"url": "https://example.org"}));
+    run(&mut s, "format.color", json!({"color": "0563C1"}));
+    run(&mut s, "select.text", json!({"text": "then"}));
+    run(&mut s, "review.language", json!({"lang": "pl-PL"}));
+    run(&mut s, "format.highlight", json!({"color": "yellow"}));
+    run(&mut s, "format.hidden", json!({"value": true}));
+    run(&mut s, "caret.docStart", json!({}));
+    run(&mut s, "insert.symbol", json!({"char": "\u{F0FE}", "font": "Wingdings"}));
+    run(&mut s, "review.trackChanges", json!({"value": true}));
+    // Selected from the end back to the start.
+    let len = s.doc.body[0].as_para().expect("a paragraph").len();
+    let at = |off| serde_json::to_value(Pos::body(0, off)).expect("a position");
+    run(&mut s, "select.range", json!({"anchor": at(len), "focus": at(0)}));
+    run(&mut s, "edit.pasteMarkdown", json!({"text": "NEW **text**", "keepLook": true}));
+    let para = s.doc.body[0].as_para().expect("a paragraph");
+    let start = para.text.find("NEW").expect("the new text");
+    let props = para.props_of_char(start);
+    assert_eq!(props.font.as_deref(), Some("Georgia"), "{props:?}");
+    assert_eq!(props.color, Some(localwriter_doc::props::TextColor::Rgb(localwriter_doc::Rgb::parse("1F4E79").expect("a color"))), "{props:?}");
+    assert_eq!((props.link.as_ref(), props.sym_font.as_ref(), props.lang.as_ref()), (None, None, None), "{props:?}");
+    assert_eq!((props.highlight.as_ref(), props.hidden), (None, None), "{props:?}");
+    assert!(props.ins.is_some(), "under Track Changes the new text is an insertion: {props:?}");
+    assert_eq!(para.props_of_char(start + 4).bold, Some(true), "the Markdown's bold");
+}
+
 #[test]
 fn paste_markdown_replaces_the_selection_in_one_undo_step() {
     let mut s = s();

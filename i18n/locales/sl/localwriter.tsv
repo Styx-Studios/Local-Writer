@@ -2630,6 +2630,7 @@ preview	Title	Naslov
 	The AI replaced the selection.	UI je zamenjala izbor.
 	Deleted the selection. Undo brings it back.	Izbor izbrisan. Razveljavi ga vrne.
 	The AI deleted the selection.	UI je izbrisala izbor.
+	Could not delete the selection.	Izbora ni bilo mogoče izbrisati.
 	The question is too long to send: shorten it, or select a shorter passage.	Vprašanje je predolgo za pošiljanje: skrajšajte ga ali izberite krajši odlomek.
 	AI connections	Povezave z UI
 	The selection is not one passage; select one stretch of text.	Izbor ni en odlomek; izberite en neprekinjen del besedila.

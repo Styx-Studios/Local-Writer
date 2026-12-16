@@ -303,8 +303,9 @@ impl AiState {
         self.stream = Some(ai::Stream::start(connection, messages));
     }
 
-    /// Writes the last answer into the document: at the caret, or over the selection, and as real
-    /// formatting (the engine's Markdown paste), in one undo step. Why it failed, if it did. Only
+    /// Writes the last answer into the document: at the caret, or over the selection (taking the
+    /// look of the text it replaces, as the assistant's own edits do), and as real formatting (the
+    /// engine's Markdown paste), in one undo step. Why it failed, if it did. Only
     /// the last turn counts: an answer that was only an edit left no words, and an older answer is
     /// not what the user is looking at.
     fn insert_answer(&mut self, session: &mut Session) -> Result<(), String> {
@@ -317,7 +318,7 @@ impl AiState {
             .filter(|answer| !answer.is_empty())
             .ok_or_else(|| tl!("There is no answer to insert.").to_string())?;
         session
-            .run("edit.pasteMarkdown", &serde_json::json!({ "text": answer }))
+            .run("edit.pasteMarkdown", &serde_json::json!({ "text": answer, "keepLook": !session.sel.is_collapsed() }))
             .map(|_| ())
             .map_err(|error| crate::i18n::fmt(tl!("Could not insert the answer: {error}"), &[("error", &error.to_string())]))
     }
@@ -836,15 +837,17 @@ mod tests {
     /// selection) is not sent: the panel says why, in a sentence of the app's.
     #[test]
     fn a_question_over_the_budget_is_refused_with_a_clear_message() {
-        let mut a = writer(PARAGRAPHS);
+        let mut a = writer(&"word ".repeat(3_800));
         a.ai.use_connection(None);
+        a.run("select.all", json!({})).expect("select all");
         let mut h = egui_kittest::Harness::builder()
             .with_size(egui::vec2(1100.0, 760.0))
             .build_ui_state(|ui, app: &mut WordApp| crate::ai_ui::panel(app, ui), a);
         h.run_steps(2);
         {
             let WordApp { ai, session, .. } = h.state_mut();
-            assert!(ai.panel.ask("q ".repeat(BUDGET_CHARS / 2 + 1)));
+            // Under the budget alone; over it with the system prompt, which carries the passage.
+            assert!(ai.panel.ask("q ".repeat((BUDGET_CHARS - 10_000) / 2)));
             ai.start(session, false);
             assert!(ai.stream.is_none(), "nothing left the machine");
         }

@@ -2133,6 +2133,7 @@
 	The AI replaced the selection.	AI が選択範囲を置き換えました。
 	Deleted the selection. Undo brings it back.	選択範囲を削除しました。元に戻すで復元できます。
 	The AI deleted the selection.	AI が選択範囲を削除しました。
+	Could not delete the selection.	選択範囲を削除できませんでした。
 	The question is too long to send: shorten it, or select a shorter passage.	質問が長すぎるため送信できません。質問を短くするか、より短い範囲を選択してください。
 	The selection is not one passage; select one stretch of text.	選択範囲が 1 つの連続した文章ではありません。連続した範囲を 1 つ選択してください。
 	The provider refused the API key.	プロバイダーが API キーを拒否しました。

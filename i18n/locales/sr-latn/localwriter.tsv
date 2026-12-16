@@ -2004,6 +2004,7 @@
 	The AI replaced the selection.	VI je zamenila izbor.
 	Deleted the selection. Undo brings it back.	Izbor izbrisan. Opozovi ga vraća.
 	The AI deleted the selection.	VI je izbrisala izbor.
+	Could not delete the selection.	Izbor nije moguće izbrisati.
 	The question is too long to send: shorten it, or select a shorter passage.	Pitanje je predugačko za slanje: skratite ga ili izaberite kraći odlomak.
 	AI connections	Veze sa VI
 	The selection is not one passage; select one stretch of text.	Izbor nije jedan odlomak; izaberite jedan neprekidan deo teksta.

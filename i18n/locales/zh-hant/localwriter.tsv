@@ -2054,6 +2054,7 @@
 	The AI replaced the selection.	AI 已取代所選內容。
 	Deleted the selection. Undo brings it back.	已刪除所選內容。復原可將其還原。
 	The AI deleted the selection.	AI 已刪除所選內容。
+	Could not delete the selection.	無法刪除所選內容。
 	The question is too long to send: shorten it, or select a shorter passage.	問題太長，無法傳送：請縮短問題，或選取更短的段落。
 	AI connections	AI 連線
 	The selection is not one passage; select one stretch of text.	所選內容不是一段連續的文字；請選取一段連續的文字。

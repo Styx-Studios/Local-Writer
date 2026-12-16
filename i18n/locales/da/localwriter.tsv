@@ -2447,6 +2447,7 @@ preview	Title	Titel
 	The AI replaced the selection.	AI'en erstattede markeringen.
 	Deleted the selection. Undo brings it back.	Markeringen blev slettet. Fortryd henter den tilbage.
 	The AI deleted the selection.	AI'en slettede markeringen.
+	Could not delete the selection.	Markeringen kunne ikke slettes.
 	The question is too long to send: shorten it, or select a shorter passage.	Spørgsmålet er for langt til at sende: forkort det, eller marker en kortere passage.
 	AI connections	AI-forbindelser
 	The selection is not one passage; select one stretch of text.	Markeringen er ikke én passage; marker et sammenhængende stykke tekst.

@@ -2354,6 +2354,7 @@ preview	Title	Título
 	The AI replaced the selection.	La IA reemplazó la selección.
 	Deleted the selection. Undo brings it back.	Selección eliminada. Deshacer la recupera.
 	The AI deleted the selection.	La IA eliminó la selección.
+	Could not delete the selection.	No se pudo eliminar la selección.
 	The question is too long to send: shorten it, or select a shorter passage.	La pregunta es demasiado larga para enviarla: acórtala o selecciona un fragmento más corto.
 	The selection is not one passage; select one stretch of text.	La selección no es un solo fragmento; selecciona un tramo continuo de texto.
 	The provider refused the API key.	El proveedor rechazó la clave de API.

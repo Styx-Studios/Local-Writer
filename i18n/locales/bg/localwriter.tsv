@@ -2374,6 +2374,7 @@
 	The AI replaced the selection.	ИИ замени селекцията.
 	Deleted the selection. Undo brings it back.	Селекцията е изтрита. Отмяната я връща.
 	The AI deleted the selection.	ИИ изтри селекцията.
+	Could not delete the selection.	Селекцията не можа да бъде изтрита.
 	The question is too long to send: shorten it, or select a shorter passage.	Въпросът е твърде дълъг, за да бъде изпратен: съкратете го или изберете по-кратък откъс.
 	AI connections	Връзки с ИИ
 	The selection is not one passage; select one stretch of text.	Селекцията не е един откъс; изберете един непрекъснат участък от текста.

@@ -2415,6 +2415,7 @@ preview	Title	Titre
 	The AI replaced the selection.	L'IA a remplacé la sélection.
 	Deleted the selection. Undo brings it back.	Sélection supprimée. Annuler la rétablit.
 	The AI deleted the selection.	L'IA a supprimé la sélection.
+	Could not delete the selection.	Impossible de supprimer la sélection.
 	The question is too long to send: shorten it, or select a shorter passage.	La question est trop longue pour être envoyée : raccourcissez-la ou sélectionnez un passage plus court.
 	AI connections	Connexions IA
 	The selection is not one passage; select one stretch of text.	La sélection n'est pas un seul passage ; sélectionnez un seul bloc de texte continu.

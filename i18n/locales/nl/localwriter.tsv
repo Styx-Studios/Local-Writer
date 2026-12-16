@@ -2436,6 +2436,7 @@ preview	Title	Titel
 	The AI replaced the selection.	De AI heeft de selectie vervangen.
 	Deleted the selection. Undo brings it back.	Selectie verwijderd. Ongedaan maken brengt die terug.
 	The AI deleted the selection.	De AI heeft de selectie verwijderd.
+	Could not delete the selection.	De selectie kon niet worden verwijderd.
 	The question is too long to send: shorten it, or select a shorter passage.	De vraag is te lang om te versturen: maak hem korter of selecteer een kortere passage.
 	AI connections	AI-verbindingen
 	The selection is not one passage; select one stretch of text.	De selectie is geen enkele passage; selecteer één doorlopend stuk tekst.

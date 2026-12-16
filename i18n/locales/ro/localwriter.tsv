@@ -2800,6 +2800,7 @@ preview	Title	Titlu
 	The AI replaced the selection.	IA a înlocuit selecția.
 	Deleted the selection. Undo brings it back.	Selecția a fost ștearsă. Anulare o readuce.
 	The AI deleted the selection.	IA a șters selecția.
+	Could not delete the selection.	Selecția nu a putut fi ștearsă.
 	The question is too long to send: shorten it, or select a shorter passage.	Întrebarea este prea lungă pentru a fi trimisă: scurtați-o sau selectați un pasaj mai scurt.
 	The selection is not one passage; select one stretch of text.	Selecția nu este un singur pasaj; selectați o singură porțiune continuă de text.
 	The provider refused the API key.	Furnizorul a refuzat cheia API.

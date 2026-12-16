@@ -2361,6 +2361,7 @@ preview	Title	Ukázka
 	The AI replaced the selection.	AI nahradila výběr.
 	Deleted the selection. Undo brings it back.	Výběr odstraněn. Zpět ho vrátí.
 	The AI deleted the selection.	AI odstranila výběr.
+	Could not delete the selection.	Výběr se nepodařilo odstranit.
 	The question is too long to send: shorten it, or select a shorter passage.	Otázka je příliš dlouhá na odeslání: zkraťte ji, nebo vyberte kratší pasáž.
 	AI connections	Připojení AI
 	The selection is not one passage; select one stretch of text.	Výběr není jedna pasáž; vyberte jeden souvislý úsek textu.

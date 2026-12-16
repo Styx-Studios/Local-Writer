@@ -335,8 +335,8 @@ pub enum Replaced {
 
 /// Puts `markdown` in place of the selected passage the request carried, as formatting, in one
 /// undo step; the rest of the document is left as it is. The new text takes the font, size and
-/// color of the passage's first character, with the Markdown's emphasis on top: the Markdown the
-/// model read and wrote carries only emphasis, so the look it cannot see is kept. An empty passage
+/// color most of the passage shows, with the Markdown's emphasis on top: the Markdown the model
+/// read and wrote carries only emphasis, so the look it cannot see is kept. An empty passage
 /// deletes the selection. Why not, if it was not applied (the document is then as it was).
 pub fn apply_selection(session: &mut Session, basis: &Basis, markdown: &str) -> Result<Replaced, String> {
     let Some(picked) = &basis.selection else {
@@ -363,6 +363,12 @@ pub fn apply_selection(session: &mut Session, basis: &Basis, markdown: &str) -> 
     if let Err(error) = result {
         session.sel = selection;
         return Err(not_applied(error));
+    }
+    // A delete that found nothing it could remove (protected text, text already deleted under
+    // Track Changes) left the document as it was: saying it was deleted would be false.
+    if session.rev() == basis.rev {
+        session.sel = selection;
+        return Err(tl!("Could not delete the selection.").to_string());
     }
     Ok(replaced)
 }

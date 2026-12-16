@@ -2072,6 +2072,7 @@
 	The AI replaced the selection.	A IA substituiu a seleção.
 	Deleted the selection. Undo brings it back.	Seleção apagada. Desfazer a traz de volta.
 	The AI deleted the selection.	A IA apagou a seleção.
+	Could not delete the selection.	Não foi possível apagar a seleção.
 	The question is too long to send: shorten it, or select a shorter passage.	A pergunta é longa demais para enviar: encurte-a ou selecione um trecho menor.
 	The selection is not one passage; select one stretch of text.	A seleção não é um trecho só; selecione um trecho contínuo de texto.
 	The provider refused the API key.	O provedor recusou a chave de API.

@@ -2362,6 +2362,7 @@ preview	Title	Пример
 	The AI replaced the selection.	ИИ заменил выделение.
 	Deleted the selection. Undo brings it back.	Выделение удалено. Отмена возвращает его.
 	The AI deleted the selection.	ИИ удалил выделение.
+	Could not delete the selection.	Не удалось удалить выделение.
 	The question is too long to send: shorten it, or select a shorter passage.	Вопрос слишком длинный для отправки: сократите его или выделите фрагмент покороче.
 	AI connections	Подключения ИИ
 	The selection is not one passage; select one stretch of text.	Выделение не является одним фрагментом; выделите один непрерывный участок текста.

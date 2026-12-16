@@ -2358,6 +2358,7 @@ preview	Title	Naslov
 	The AI replaced the selection.	UI je zamijenila odabir.
 	Deleted the selection. Undo brings it back.	Odabir izbrisan. Poništi ga vraća.
 	The AI deleted the selection.	UI je izbrisala odabir.
+	Could not delete the selection.	Odabir nije moguće izbrisati.
 	The question is too long to send: shorten it, or select a shorter passage.	Pitanje je predugo za slanje: skratite ga ili odaberite kraći odlomak.
 	The selection is not one passage; select one stretch of text.	Odabir nije jedan odlomak; odaberite jedan neprekinut dio teksta.
 	The provider refused the API key.	Pružatelj je odbio API ključ.

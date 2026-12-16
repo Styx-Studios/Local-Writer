@@ -2803,6 +2803,7 @@ preview	Title	სათაური
 	The AI replaced the selection.	AI-მ მონიშნული ჩაანაცვლა.
 	Deleted the selection. Undo brings it back.	მონიშნული წაიშალა. გაუქმება მას დააბრუნებს.
 	The AI deleted the selection.	AI-მ მონიშნული წაშალა.
+	Could not delete the selection.	მონიშნულის წაშლა ვერ მოხერხდა.
 	The question is too long to send: shorten it, or select a shorter passage.	კითხვა ძალიან გრძელია გასაგზავნად: შეამოკლეთ ის ან მონიშნეთ უფრო მოკლე ფრაგმენტი.
 	The selection is not one passage; select one stretch of text.	მონიშნული ერთი ფრაგმენტი არ არის; მონიშნეთ ტექსტის ერთი უწყვეტი მონაკვეთი.
 	The provider refused the API key.	პროვაიდერმა API გასაღები უარყო.

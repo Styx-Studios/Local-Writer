@@ -2043,6 +2043,7 @@
 	The AI replaced the selection.	Die KI hat die Auswahl ersetzt.
 	Deleted the selection. Undo brings it back.	Auswahl gelöscht. Rückgängig stellt sie wieder her.
 	The AI deleted the selection.	Die KI hat die Auswahl gelöscht.
+	Could not delete the selection.	Die Auswahl konnte nicht gelöscht werden.
 	The question is too long to send: shorten it, or select a shorter passage.	Die Frage ist zu lang zum Senden: Kürzen Sie sie oder wählen Sie eine kürzere Passage aus.
 	AI connections	KI-Verbindungen
 	The selection is not one passage; select one stretch of text.	Die Auswahl ist keine zusammenhängende Passage; wählen Sie einen durchgehenden Textabschnitt aus.

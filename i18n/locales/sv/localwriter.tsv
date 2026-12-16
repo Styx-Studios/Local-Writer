@@ -2360,6 +2360,7 @@ preview	Title	Titel
 	The AI replaced the selection.	AI:n ersatte markeringen.
 	Deleted the selection. Undo brings it back.	Markeringen togs bort. Ångra tar tillbaka den.
 	The AI deleted the selection.	AI:n tog bort markeringen.
+	Could not delete the selection.	Markeringen kunde inte tas bort.
 	The question is too long to send: shorten it, or select a shorter passage.	Frågan är för lång för att skickas: korta ner den eller markera ett kortare stycke.
 	AI connections	AI-anslutningar
 	The selection is not one passage; select one stretch of text.	Markeringen är inte ett sammanhängande stycke; markera en sammanhängande textdel.

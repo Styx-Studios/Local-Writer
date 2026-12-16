@@ -1989,6 +1989,7 @@
 	The AI replaced the selection.	AI asendas valiku.
 	Deleted the selection. Undo brings it back.	Valik kustutati. Võta tagasi toob selle tagasi.
 	The AI deleted the selection.	AI kustutas valiku.
+	Could not delete the selection.	Valikut ei saanud kustutada.
 	The question is too long to send: shorten it, or select a shorter passage.	Küsimus on saatmiseks liiga pikk: lühenda seda või vali lühem lõik.
 	The selection is not one passage; select one stretch of text.	Valik ei ole üks lõik; vali üks katkematu tekstiosa.
 	The provider refused the API key.	Teenusepakkuja lükkas API-võtme tagasi.

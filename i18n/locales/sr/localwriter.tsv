@@ -1969,6 +1969,7 @@
 	The AI replaced the selection.	ВИ је заменила избор.
 	Deleted the selection. Undo brings it back.	Избор избрисан. Опозови га враћа.
 	The AI deleted the selection.	ВИ је избрисала избор.
+	Could not delete the selection.	Избор није могуће избрисати.
 	The question is too long to send: shorten it, or select a shorter passage.	Питање је предугачко за слање: скратите га или изаберите краћи одломак.
 	The selection is not one passage; select one stretch of text.	Избор није један одломак; изаберите један непрекидан део текста.
 	The provider refused the API key.	Добављач је одбио API кључ.

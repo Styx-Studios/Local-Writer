@@ -78,7 +78,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .params(r#"{"text"?: string}"#)
             .key("Mod+Shift+Alt+V"),
         CommandSpec::new("edit.pasteMarkdown", "Paste: Markdown", "Home › Clipboard › Paste", paste_markdown)
-            .params(r#"{"text": string (Markdown: headings, bold, italic, lists and tables become real formatting; replaces the selection, one undo step), "keepLook"?: bool (the new body text takes the font, size and color of the selection's first character; the Markdown's emphasis goes on top)}"#),
+            .params(r#"{"text": string (Markdown: headings, bold, italic, lists and tables become real formatting; replaces the selection, one undo step), "keepLook"?: bool (the new body text takes the font, size and color most of the selection shows; the Markdown's emphasis goes on top)}"#),
         CommandSpec::new("edit.pasteMerge", "Paste: Merge Formatting", "Home › Clipboard › Paste", paste_merge)
             .params(r#"{"text"?: string, "html"?: string, "rtf"?: string}"#),
         CommandSpec::new("edit.clipboardPane", "Clipboard Pane", "Home › Clipboard", |s, v| {

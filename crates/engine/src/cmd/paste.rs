@@ -345,25 +345,49 @@ pub fn merge_formatting(s: &Session, frag: &mut Fragment) {
 }
 
 /// The look of the text a paste replaces, for text that brings only emphasis (Markdown): the
-/// direct formatting of the selection's first character (font, size, color, highlight, spacing),
-/// without what the pasted text says itself (bold, italic, strikethrough, links), what usually
-/// marks one word rather than a passage (underline, superscript and subscript) and Track Changes.
+/// font, size and color the selected text shows most, by characters, from its direct formatting.
+/// Links, symbols and text deleted under Track Changes do not count (a link's blue, a Wingdings
+/// box); with nothing else selected, the formatting at the caret. Only those three go over:
+/// emphasis is the pasted text's to say, and what marks a word (underline, highlight, hidden,
+/// language, a character style) would spread to the whole passage.
 pub fn replaced_look(s: &Session) -> CharProps {
-    let mut look = s.typing_props();
-    look.bold = None;
-    look.bold_cs = None;
-    look.italic = None;
-    look.italic_cs = None;
-    look.strike = None;
-    look.double_strike = None;
-    look.underline = None;
-    look.underline_color = None;
-    look.vert_align = None;
-    look.link = None;
-    look.ins = None;
-    look.del = None;
-    look.fmt_change = None;
-    look
+    let pick = |props: &CharProps| CharProps {
+        font: props.font.clone(),
+        font_ea: props.font_ea.clone(),
+        font_cs: props.font_cs.clone(),
+        size: props.size,
+        size_cs: props.size_cs,
+        color: props.color.clone(),
+        ..Default::default()
+    };
+    let (a, b) = s.sel.ordered();
+    if s.sel.is_collapsed() {
+        return pick(&s.caret_props());
+    }
+    let mut copy = s.doc.copy_range(&a, &b);
+    let mut seen: Vec<(CharProps, usize)> = Vec::new();
+    for block in &mut copy.blocks {
+        each_para(block, 0, &mut |p| {
+            let mut at = 0;
+            for run in &p.runs {
+                let text = p.text.get(at..at + run.len).unwrap_or_default();
+                at += run.len;
+                let props = &run.props;
+                if props.link.is_some() || props.sym_font.is_some() || props.del.is_some() || text.trim().is_empty() {
+                    continue;
+                }
+                let look = pick(props);
+                let count = text.chars().count();
+                match seen.iter_mut().find(|(known, _)| *known == look) {
+                    Some((_, total)) => *total += count,
+                    None => seen.push((look, count)),
+                }
+            }
+        });
+    }
+    // The first of the most used, so a tie goes to the passage's start.
+    let most = seen.iter().map(|(_, count)| *count).max().unwrap_or(0);
+    seen.into_iter().find(|(_, count)| *count == most).map(|(look, _)| look).unwrap_or_default()
 }
 
 /// Gives the body text of `frag` the `look` of the text it replaces, with the fragment's own

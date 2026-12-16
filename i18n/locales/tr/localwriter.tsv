@@ -2346,6 +2346,7 @@ preview	Title	Örnek
 	The AI replaced the selection.	Yapay zekâ seçimi değiştirdi.
 	Deleted the selection. Undo brings it back.	Seçim silindi. Geri Al onu geri getirir.
 	The AI deleted the selection.	Yapay zekâ seçimi sildi.
+	Could not delete the selection.	Seçim silinemedi.
 	The question is too long to send: shorten it, or select a shorter passage.	Soru göndermek için çok uzun: kısaltın veya daha kısa bir bölüm seçin.
 	AI connections	Yapay zekâ bağlantıları
 	The selection is not one passage; select one stretch of text.	Seçim tek bir bölüm değil; kesintisiz tek bir metin parçası seçin.
