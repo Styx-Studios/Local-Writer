@@ -2063,7 +2063,7 @@
 	The selection is too long for the assistant to rewrite.	Виділення задовге, щоб асистент його переписав.
 	Nothing was selected when you asked, so no passage was replaced.	Коли ви запитали, нічого не було виділено, тож жоден фрагмент не замінено.
 	The selection changed while the assistant was writing; select the passage and ask again.	Виділення змінилося, поки асистент писав; виділіть фрагмент і запитайте знову.
-	The answer ended before the passage did.	Відповідь закінчилася раніше за фрагмент.
+	The answer ended before the passage did.	Відповідь обірвалася до кінця фрагмента.
 	The answer carried two edits at once; nothing was applied.	Відповідь містила дві правки одночасно; нічого не застосовано.
 	Replaced the selection. Undo brings the original back.	Виділення замінено. Скасування повертає оригінал.
 	The AI replaced the selection.	ШІ замінив виділення.

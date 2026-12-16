@@ -2033,8 +2033,8 @@
 	{words} words	Wörter: {words}
 	“{text}” ({row}, {series}) isn't a number.	„{text}“ ({row}, {series}) ist keine Zahl.
 	The document was not changed.	Das Dokument wurde nicht geändert.
-	The selection has pictures, drawings or equations that a rewrite would lose.	Die Auswahl enthält Bilder, Zeichnungen oder Formeln, die beim Umschreiben verloren gingen.
-	The selection is too long for the assistant to rewrite.	Die Auswahl ist zu lang, um sie vom Assistenten umschreiben zu lassen.
+	The selection has pictures, drawings or equations that a rewrite would lose.	Die Auswahl enthält Bilder, Zeichnungen oder Formeln, die beim Umschreiben verloren gehen würden.
+	The selection is too long for the assistant to rewrite.	Die Auswahl ist zu lang, als dass der Assistent sie umschreiben könnte.
 	Nothing was selected when you asked, so no passage was replaced.	Bei der Anfrage war nichts ausgewählt; es wurde keine Passage ersetzt.
 	The selection changed while the assistant was writing; select the passage and ask again.	Die Auswahl hat sich geändert, während der Assistent schrieb; wählen Sie die Passage aus und fragen Sie erneut.
 	The answer ended before the passage did.	Die Antwort endete vor dem Ende der Passage.

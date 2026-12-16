@@ -2356,7 +2356,7 @@ preview	Title	Пример
 	The selection is too long for the assistant to rewrite.	Выделение слишком длинное, чтобы ассистент его переписал.
 	Nothing was selected when you asked, so no passage was replaced.	Когда вы спросили, ничего не было выделено, поэтому ни один фрагмент не заменён.
 	The selection changed while the assistant was writing; select the passage and ask again.	Выделение изменилось, пока ассистент писал; выделите фрагмент и спросите снова.
-	The answer ended before the passage did.	Ответ закончился раньше фрагмента.
+	The answer ended before the passage did.	Ответ оборвался до конца фрагмента.
 	The answer carried two edits at once; nothing was applied.	В ответе было сразу две правки; ничего не применено.
 	Replaced the selection. Undo brings the original back.	Выделение заменено. Отмена возвращает исходный текст.
 	The AI replaced the selection.	ИИ заменил выделение.

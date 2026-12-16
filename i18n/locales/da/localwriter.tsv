@@ -2441,7 +2441,7 @@ preview	Title	Titel
 	The selection is too long for the assistant to rewrite.	Markeringen er for lang til, at assistenten kan omskrive den.
 	Nothing was selected when you asked, so no passage was replaced.	Intet var markeret, da du spurgte, så ingen passage blev erstattet.
 	The selection changed while the assistant was writing; select the passage and ask again.	Markeringen ændrede sig, mens assistenten skrev; marker passagen, og spørg igen.
-	The answer ended before the passage did.	Svaret sluttede, før passagen gjorde.
+	The answer ended before the passage did.	Svaret sluttede, før passagen var færdig.
 	The answer carried two edits at once; nothing was applied.	Svaret indeholdt to ændringer på én gang; intet blev anvendt.
 	Replaced the selection. Undo brings the original back.	Markeringen blev erstattet. Fortryd henter originalen tilbage.
 	The AI replaced the selection.	AI'en erstattede markeringen.

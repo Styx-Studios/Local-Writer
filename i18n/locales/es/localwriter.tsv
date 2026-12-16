@@ -2348,7 +2348,7 @@ preview	Title	Título
 	The selection is too long for the assistant to rewrite.	La selección es demasiado larga para que el asistente la reescriba.
 	Nothing was selected when you asked, so no passage was replaced.	No había nada seleccionado cuando lo pediste; no se reemplazó ningún fragmento.
 	The selection changed while the assistant was writing; select the passage and ask again.	La selección cambió mientras el asistente escribía; selecciona el fragmento y vuelve a pedirlo.
-	The answer ended before the passage did.	La respuesta terminó antes que el fragmento.
+	The answer ended before the passage did.	La respuesta terminó antes del final del fragmento.
 	The answer carried two edits at once; nothing was applied.	La respuesta traía dos ediciones a la vez; no se aplicó nada.
 	Replaced the selection. Undo brings the original back.	Selección reemplazada. Deshacer recupera el original.
 	The AI replaced the selection.	La IA reemplazó la selección.
