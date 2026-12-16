@@ -324,10 +324,21 @@ pub fn apply(session: &mut Session, basis: &Basis, markdown: &str) -> Result<(),
     Ok(())
 }
 
+/// What a selection edit did to the passage.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Replaced {
+    /// New text stands in its place.
+    Rewritten,
+    /// The answer's passage was empty ("delete this"): the passage is gone.
+    Deleted,
+}
+
 /// Puts `markdown` in place of the selected passage the request carried, as formatting, in one
-/// undo step; the rest of the document is left as it is. Why not, if it was not applied (the
-/// document is then as it was).
-pub fn apply_selection(session: &mut Session, basis: &Basis, markdown: &str) -> Result<(), String> {
+/// undo step; the rest of the document is left as it is. The new text takes the font, size and
+/// color of the passage's first character, with the Markdown's emphasis on top: the Markdown the
+/// model read and wrote carries only emphasis, so the look it cannot see is kept. An empty passage
+/// deletes the selection. Why not, if it was not applied (the document is then as it was).
+pub fn apply_selection(session: &mut Session, basis: &Basis, markdown: &str) -> Result<Replaced, String> {
     let Some(picked) = &basis.selection else {
         return Err(tl!("Nothing was selected when you asked, so no passage was replaced.").to_string());
     };
@@ -343,15 +354,17 @@ pub fn apply_selection(session: &mut Session, basis: &Basis, markdown: &str) -> 
     if session.rev() != basis.rev {
         return Err(changed());
     }
-    if markdown.trim().is_empty() {
-        return Err(tl!("The assistant sent an empty passage.").to_string());
-    }
     let selection = session.sel.clone();
-    if let Err(error) = session.run("edit.pasteMarkdown", &json!({ "text": markdown })) {
+    let (result, replaced) = if markdown.trim().is_empty() {
+        (session.run("text.delete", &json!({})), Replaced::Deleted)
+    } else {
+        (session.run("edit.pasteMarkdown", &json!({ "text": markdown, "keepLook": true })), Replaced::Rewritten)
+    };
+    if let Err(error) = result {
         session.sel = selection;
         return Err(not_applied(error));
     }
-    Ok(())
+    Ok(replaced)
 }
 
 #[cfg(test)]
@@ -543,19 +556,52 @@ Body.",
         assert_eq!(Basis::of(&s, false).nothing_editable(), Some(Blocked::DocumentTooLong));
     }
 
-    /// The known limit (ROADMAP): the new passage takes the formatting its Markdown carries, not
-    /// the font the selected text had; the paragraph around it keeps its own.
+    /// The new passage takes the font, size and color the selected text had, with the Markdown's
+    /// emphasis on top; the text around keeps its own, and one undo step brings the old back.
     #[test]
-    fn a_replaced_passage_takes_the_markdowns_formatting_not_the_old_font() {
+    fn a_replaced_passage_keeps_the_old_font_size_and_color() {
         let mut s = session("Keep this OLD text here.");
         s.run("select.text", &json!({"text": "OLD"})).expect("select");
         s.run("format.font", &json!({"name": "Courier New"})).expect("font");
+        s.run("format.size", &json!({"size": 18})).expect("size");
+        s.run("format.color", &json!({"color": "C00000"})).expect("color");
+        let old = s.doc.body[0].as_para().expect("a paragraph").props_of_char(10).clone();
         let basis = Basis::of(&s, true);
-        apply_selection(&mut s, &basis, "NEW").expect("replaced");
-        assert_eq!(s.doc.plain_text(StoryRef::Body), "Keep this NEW text here.");
+        let depth = s.undo_depth();
+        assert_eq!(apply_selection(&mut s, &basis, "NEW **bold**"), Ok(Replaced::Rewritten));
+        assert_eq!(s.doc.plain_text(StoryRef::Body), "Keep this NEW bold text here.");
         let para = s.doc.body[0].as_para().expect("a paragraph");
-        assert_ne!(para.props_of_char(10).font.as_deref(), Some("Courier New"), "the old font is not carried over");
+        for at in [10, 14] {
+            let props = para.props_of_char(at);
+            assert_eq!((props.font.as_deref(), props.size, props.color.clone()), (Some("Courier New"), old.size, old.color.clone()), "at {at}");
+        }
+        assert_eq!(para.props_of_char(14).bold, Some(true), "the Markdown's emphasis is kept");
         assert_eq!(para.props_of_char(0).font, None, "the text around keeps its own");
+        assert_eq!(s.undo_depth(), depth + 1, "one undo step");
+        s.run("edit.undo", &json!({})).expect("undo");
+        assert_eq!(s.doc.plain_text(StoryRef::Body), "Keep this OLD text here.");
+        assert_eq!(s.doc.body[0].as_para().expect("a paragraph").props_of_char(10), &old);
+    }
+
+    /// "Delete this": an empty passage between the lines is an answer, not a mistake. The
+    /// selection goes, in one undo step that brings it back.
+    #[test]
+    fn an_empty_passage_deletes_the_selection_in_one_undo_step() {
+        assert_eq!(split("Deleted.\n<selection>\n</selection>").edit, Some((Target::Selection, Ok(String::new()))));
+        assert_eq!(split("<selection></selection>").edit, Some((Target::Selection, Ok(String::new()))));
+        let mut s = session("Keep this OLD text here.");
+        s.run("select.text", &json!({"text": "OLD "})).expect("select");
+        let basis = Basis::of(&s, true);
+        let depth = s.undo_depth();
+        assert_eq!(apply_selection(&mut s, &basis, "\n"), Ok(Replaced::Deleted));
+        assert_eq!(s.doc.plain_text(StoryRef::Body), "Keep this text here.");
+        assert_eq!(s.undo_depth(), depth + 1, "one undo step");
+        s.run("edit.undo", &json!({})).expect("undo");
+        assert_eq!(s.doc.plain_text(StoryRef::Body), "Keep this OLD text here.");
+        // The whole document is never deleted that way: an empty document is still refused.
+        let basis = Basis::of(&s, true);
+        assert!(apply(&mut s, &basis, "").is_err());
+        assert_eq!(s.doc.plain_text(StoryRef::Body), "Keep this OLD text here.");
     }
 
     /// A column block is not one passage: it is neither sent nor replaced.

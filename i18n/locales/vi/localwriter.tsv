@@ -2448,11 +2448,13 @@ template	Letter	Thư
 	The selection is too long for the assistant to rewrite.	Vùng chọn quá dài để trợ lý viết lại.
 	Nothing was selected when you asked, so no passage was replaced.	Không có gì được chọn khi bạn hỏi, nên không đoạn nào bị thay thế.
 	The selection changed while the assistant was writing; select the passage and ask again.	Vùng chọn đã thay đổi trong lúc trợ lý đang viết; hãy chọn đoạn đó và hỏi lại.
-	The assistant sent an empty passage.	Trợ lý đã gửi một đoạn trống.
 	The answer ended before the passage did.	Câu trả lời kết thúc trước khi đoạn văn kết thúc.
 	The answer carried two edits at once; nothing was applied.	Câu trả lời chứa hai chỉnh sửa cùng lúc; không có gì được áp dụng.
 	Replaced the selection. Undo brings the original back.	Đã thay thế vùng chọn. Hoàn tác sẽ đưa bản gốc trở lại.
 	The AI replaced the selection.	AI đã thay thế vùng chọn.
+	Deleted the selection. Undo brings it back.	Đã xóa vùng chọn. Hoàn tác sẽ đưa nó trở lại.
+	The AI deleted the selection.	AI đã xóa vùng chọn.
+	The question is too long to send: shorten it, or select a shorter passage.	Câu hỏi quá dài để gửi: hãy rút ngắn hoặc chọn một đoạn ngắn hơn.
 	AI connections	Kết nối AI
 	The selection is not one passage; select one stretch of text.	Vùng chọn không phải một đoạn liền; hãy chọn một đoạn văn bản liên tục.
 	The provider refused the API key.	Nhà cung cấp đã từ chối khóa API.

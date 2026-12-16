@@ -2348,11 +2348,13 @@ preview	Title	Título
 	The selection is too long for the assistant to rewrite.	La selección es demasiado larga para que el asistente la reescriba.
 	Nothing was selected when you asked, so no passage was replaced.	No había nada seleccionado cuando lo pediste; no se reemplazó ningún fragmento.
 	The selection changed while the assistant was writing; select the passage and ask again.	La selección cambió mientras el asistente escribía; selecciona el fragmento y vuelve a pedirlo.
-	The assistant sent an empty passage.	El asistente envió un fragmento vacío.
 	The answer ended before the passage did.	La respuesta terminó antes que el fragmento.
 	The answer carried two edits at once; nothing was applied.	La respuesta traía dos ediciones a la vez; no se aplicó nada.
 	Replaced the selection. Undo brings the original back.	Selección reemplazada. Deshacer recupera el original.
 	The AI replaced the selection.	La IA reemplazó la selección.
+	Deleted the selection. Undo brings it back.	Selección eliminada. Deshacer la recupera.
+	The AI deleted the selection.	La IA eliminó la selección.
+	The question is too long to send: shorten it, or select a shorter passage.	La pregunta es demasiado larga para enviarla: acórtala o selecciona un fragmento más corto.
 	The selection is not one passage; select one stretch of text.	La selección no es un solo fragmento; selecciona un tramo continuo de texto.
 	The provider refused the API key.	El proveedor rechazó la clave de API.
 	The provider did not find the model or the address.	El proveedor no encontró el modelo o la dirección.

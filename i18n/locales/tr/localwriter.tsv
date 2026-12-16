@@ -2340,11 +2340,13 @@ preview	Title	Örnek
 	The selection is too long for the assistant to rewrite.	Seçim, asistanın yeniden yazması için çok uzun.
 	Nothing was selected when you asked, so no passage was replaced.	Sorduğunuzda hiçbir şey seçili değildi, bu yüzden hiçbir bölüm değiştirilmedi.
 	The selection changed while the assistant was writing; select the passage and ask again.	Asistan yazarken seçim değişti; bölümü seçip yeniden sorun.
-	The assistant sent an empty passage.	Asistan boş bir bölüm gönderdi.
 	The answer ended before the passage did.	Yanıt, bölüm bitmeden sona erdi.
 	The answer carried two edits at once; nothing was applied.	Yanıtta aynı anda iki düzenleme vardı; hiçbir şey uygulanmadı.
 	Replaced the selection. Undo brings the original back.	Seçim değiştirildi. Geri Al özgün metni geri getirir.
 	The AI replaced the selection.	Yapay zekâ seçimi değiştirdi.
+	Deleted the selection. Undo brings it back.	Seçim silindi. Geri Al onu geri getirir.
+	The AI deleted the selection.	Yapay zekâ seçimi sildi.
+	The question is too long to send: shorten it, or select a shorter passage.	Soru göndermek için çok uzun: kısaltın veya daha kısa bir bölüm seçin.
 	AI connections	Yapay zekâ bağlantıları
 	The selection is not one passage; select one stretch of text.	Seçim tek bir bölüm değil; kesintisiz tek bir metin parçası seçin.
 	The provider refused the API key.	Sağlayıcı API anahtarını reddetti.

@@ -1963,11 +1963,13 @@
 	The selection is too long for the assistant to rewrite.	Избор је предугачак да би га помоћник преписао.
 	Nothing was selected when you asked, so no passage was replaced.	Ништа није било изабрано када сте питали, па ниједан одломак није замењен.
 	The selection changed while the assistant was writing; select the passage and ask again.	Избор се променио док је помоћник писао; изаберите одломак и питајте поново.
-	The assistant sent an empty passage.	Помоћник је послао празан одломак.
 	The answer ended before the passage did.	Одговор се завршио пре краја одломка.
 	The answer carried two edits at once; nothing was applied.	Одговор је садржао две измене одједном; ништа није примењено.
 	Replaced the selection. Undo brings the original back.	Избор замењен. Опозови враћа оригинал.
 	The AI replaced the selection.	ВИ је заменила избор.
+	Deleted the selection. Undo brings it back.	Избор избрисан. Опозови га враћа.
+	The AI deleted the selection.	ВИ је избрисала избор.
+	The question is too long to send: shorten it, or select a shorter passage.	Питање је предугачко за слање: скратите га или изаберите краћи одломак.
 	The selection is not one passage; select one stretch of text.	Избор није један одломак; изаберите један непрекидан део текста.
 	The provider refused the API key.	Добављач је одбио API кључ.
 	The provider did not find the model or the address.	Добављач није пронашао модел или адресу.

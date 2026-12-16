@@ -2048,11 +2048,13 @@
 	The selection is too long for the assistant to rewrite.	所選內容太長，助理無法重寫。
 	Nothing was selected when you asked, so no passage was replaced.	提問時沒有選取任何內容，因此沒有取代任何段落。
 	The selection changed while the assistant was writing; select the passage and ask again.	助理撰寫期間所選內容已改變；請選取該段落後再問一次。
-	The assistant sent an empty passage.	助理傳送了空白段落。
 	The answer ended before the passage did.	回答在段落結束前就中斷了。
 	The answer carried two edits at once; nothing was applied.	回答同時包含兩處編輯；未套用任何內容。
 	Replaced the selection. Undo brings the original back.	已取代所選內容。復原可還原原文。
 	The AI replaced the selection.	AI 已取代所選內容。
+	Deleted the selection. Undo brings it back.	已刪除所選內容。復原可將其還原。
+	The AI deleted the selection.	AI 已刪除所選內容。
+	The question is too long to send: shorten it, or select a shorter passage.	問題太長，無法傳送：請縮短問題，或選取更短的段落。
 	AI connections	AI 連線
 	The selection is not one passage; select one stretch of text.	所選內容不是一段連續的文字；請選取一段連續的文字。
 	The provider refused the API key.	服務商拒絕了 API 金鑰。

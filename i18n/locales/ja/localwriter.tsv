@@ -2127,11 +2127,13 @@
 	The selection is too long for the assistant to rewrite.	選択範囲が長すぎるため、アシスタントは書き直せません。
 	Nothing was selected when you asked, so no passage was replaced.	依頼時に何も選択されていなかったため、どの部分も置き換えられていません。
 	The selection changed while the assistant was writing; select the passage and ask again.	アシスタントの書き込み中に選択範囲が変わりました。範囲を選択してもう一度依頼してください。
-	The assistant sent an empty passage.	アシスタントが空の文章を送りました。
 	The answer ended before the passage did.	文章の途中で回答が終わりました。
 	The answer carried two edits at once; nothing was applied.	回答に 2 つの編集が同時に含まれていたため、何も適用されていません。
 	Replaced the selection. Undo brings the original back.	選択範囲を置き換えました。元に戻すで元の文章に戻せます。
 	The AI replaced the selection.	AI が選択範囲を置き換えました。
+	Deleted the selection. Undo brings it back.	選択範囲を削除しました。元に戻すで復元できます。
+	The AI deleted the selection.	AI が選択範囲を削除しました。
+	The question is too long to send: shorten it, or select a shorter passage.	質問が長すぎるため送信できません。質問を短くするか、より短い範囲を選択してください。
 	The selection is not one passage; select one stretch of text.	選択範囲が 1 つの連続した文章ではありません。連続した範囲を 1 つ選択してください。
 	The provider refused the API key.	プロバイダーが API キーを拒否しました。
 	The provider did not find the model or the address.	プロバイダーがモデルまたはアドレスを見つけられませんでした。

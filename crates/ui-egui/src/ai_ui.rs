@@ -14,8 +14,12 @@ use crate::WordApp;
 /// How much of the document goes as context (the head: a document is read from the top).
 const CONTEXT_LIMIT: usize = 60_000;
 
-/// The whole request budget: the turns plus the document.
+/// The whole request budget: the system prompt (with the selected passage in it), the turns and
+/// the document.
 const BUDGET_CHARS: usize = 120_000;
+
+/// How many of the last turns go with a request.
+const TURNS: usize = 8;
 
 /// The chat beside the document.
 pub struct AiState {
@@ -52,7 +56,7 @@ pub struct AiState {
 impl Default for AiState {
     fn default() -> Self {
         let mut panel = ui::ChatPanel::default();
-        panel.set_policy(ui::WindowPolicy { turns: ui::Turns::LastN(8), total_budget_chars: BUDGET_CHARS });
+        panel.set_policy(policy_for(""));
         panel.set_silent_turn(SILENT_TURN);
         Self {
             open: false,
@@ -179,7 +183,12 @@ impl AiState {
     /// document changed is said by the app, never taken from the model's words: an answer without
     /// an edit gets "The document was not changed." under it.
     fn finish(&mut self, session: &mut Session, basis: Option<crate::ai_edit::Basis>, whole: String) -> Option<String> {
-        use crate::ai_edit::Target;
+        use crate::ai_edit::{Replaced, Target};
+        /// What an edit that went in changed.
+        enum Edited {
+            Document,
+            Selection(Replaced),
+        }
         let raw = if self.raw.is_empty() { whole } else { std::mem::take(&mut self.raw) };
         let reply = crate::ai_edit::split(&raw);
         let Some((target, text)) = reply.edit else {
@@ -204,15 +213,18 @@ impl AiState {
             .to_string()),
             (false, Ok(_), None) => Err(tl!("The document changed while the assistant was writing; ask again.").to_string()),
             (false, Ok(markdown), Some(basis)) => match target {
-                Target::Document => crate::ai_edit::apply(session, &basis, &markdown),
-                Target::Selection => crate::ai_edit::apply_selection(session, &basis, &markdown),
+                Target::Document => crate::ai_edit::apply(session, &basis, &markdown).map(|()| Edited::Document),
+                Target::Selection => crate::ai_edit::apply_selection(session, &basis, &markdown).map(Edited::Selection),
             },
         };
         // An edit that went in is information; one that was refused is what the reader must not miss.
-        let (note, tone) = match (&outcome, target) {
-            (Ok(()), Target::Document) => (tl!("Edited the document. Undo brings the original back.").to_string(), ui::NoteTone::Quiet),
-            (Ok(()), Target::Selection) => (tl!("Replaced the selection. Undo brings the original back.").to_string(), ui::NoteTone::Quiet),
-            (Err(reason), _) => (crate::i18n::fmt(tl!("The document was not changed: {reason}"), &[("reason", reason)]), ui::NoteTone::Warning),
+        let (note, tone) = match &outcome {
+            Ok(Edited::Document) => (tl!("Edited the document. Undo brings the original back.").to_string(), ui::NoteTone::Quiet),
+            Ok(Edited::Selection(Replaced::Rewritten)) => {
+                (tl!("Replaced the selection. Undo brings the original back.").to_string(), ui::NoteTone::Quiet)
+            }
+            Ok(Edited::Selection(Replaced::Deleted)) => (tl!("Deleted the selection. Undo brings it back.").to_string(), ui::NoteTone::Quiet),
+            Err(reason) => (crate::i18n::fmt(tl!("The document was not changed: {reason}"), &[("reason", reason)]), ui::NoteTone::Warning),
         };
         let mut tail = String::new();
         if self.shown == 0 && !reply.before.is_empty() {
@@ -226,10 +238,11 @@ impl AiState {
         }
         self.panel.push(&tail);
         self.panel.finish(Ok(tail));
-        let status = match (outcome, target) {
-            (Ok(()), Target::Document) => tl!("The AI edited the document.").to_string(),
-            (Ok(()), Target::Selection) => tl!("The AI replaced the selection.").to_string(),
-            (Err(_), _) => note.clone(),
+        let status = match outcome {
+            Ok(Edited::Document) => tl!("The AI edited the document.").to_string(),
+            Ok(Edited::Selection(Replaced::Rewritten)) => tl!("The AI replaced the selection.").to_string(),
+            Ok(Edited::Selection(Replaced::Deleted)) => tl!("The AI deleted the selection.").to_string(),
+            Err(_) => note.clone(),
         };
         self.note(note, tone);
         Some(status)
@@ -263,6 +276,11 @@ impl AiState {
     /// selection it carried), not the document as it is now.
     fn start(&mut self, session: &Session, retry: bool) {
         let Some(lines) = self.panel.take_request() else { return };
+        if too_long(&lines) {
+            // The policy never cuts the system prompt nor the question: said here, not sent.
+            self.panel.finish(Err(tl!("The question is too long to send: shorten it, or select a shorter passage.").to_string()));
+            return;
+        }
         let read_whole = self.panel.context_info().is_none_or(|info| info.sent >= info.total);
         let basis = match (retry, &self.sent) {
             (true, Some(sent)) => sent.clone(),
@@ -310,6 +328,7 @@ impl AiState {
         let (context, blocked) = self.context_for(session);
         let mut notice = None;
         let system = self.system_for(session, blocked);
+        self.panel.set_policy(policy_for(&system));
         self.panel.set_system(system);
         self.panel.set_context(context);
         let labels = chat_labels(model, ready, session.sel.is_collapsed());
@@ -457,7 +476,8 @@ const SELECTION_PROMPT: &str = "When the user asks to change the selection, the 
      changed, then a line with exactly <selection>, then only the new passage in Markdown, then a \
      line with exactly </selection>. Do not put those lines in a code block. The app puts the new \
      passage in place of the selected one, as one undo step, and leaves the rest of the document \
-     as it is, so do not repeat the rest of the document.";
+     as it is, so do not repeat the rest of the document. To delete the passage, put nothing \
+     between the two lines. The new passage keeps the font, size and color of the selected one.";
 
 /// The system prompt: the one contract about changes, and the edits the chat can make now (the
 /// whole document, the selected passage) or why it cannot.
@@ -499,6 +519,25 @@ fn system_prompt(blocked: Option<crate::ai_edit::Blocked>, passage: Option<&crat
         )),
     }
     prompt
+}
+
+/// The panel's policy for a request whose system prompt is `system`. The panel's budget leaves the
+/// system prompt out, and here it carries the selected passage (up to
+/// [`crate::ai_edit::SELECTION_LIMIT`]): the turns and the document share what it leaves, so the
+/// whole request stays within [`BUDGET_CHARS`].
+fn policy_for(system: &str) -> ui::WindowPolicy {
+    ui::WindowPolicy { turns: ui::Turns::LastN(TURNS), total_budget_chars: BUDGET_CHARS.saturating_sub(system.chars().count()) }
+}
+
+/// Whether the parts of a request the policy never cuts, the system prompt (the first line) and
+/// the question (the last), are over the budget by themselves.
+fn too_long(lines: &[ui::Line]) -> bool {
+    let fixed = match lines {
+        [] => 0,
+        [only] => only.text.chars().count(),
+        [first, .., last] => first.text.chars().count() + last.text.chars().count(),
+    };
+    fixed > BUDGET_CHARS
 }
 
 /// The document as the panel's context: the head of the body as Markdown, within the budget.
@@ -761,6 +800,57 @@ mod tests {
         let policy = a.ai.panel.policy();
         assert_eq!(policy.turns, ui::Turns::LastN(8));
         assert_eq!(policy.total_budget_chars, BUDGET_CHARS);
+    }
+
+    /// The selected passage travels in the system prompt, which the panel's budget leaves out: the
+    /// turns and the document get only what it leaves, so the whole request (system prompt,
+    /// selection, turns, document, question) stays within the budget.
+    #[test]
+    fn the_selected_passage_counts_in_the_request_budget() {
+        let mut a = writer(&"word ".repeat(3_800));
+        a.run("select.all", json!({})).expect("select all");
+        let passage = crate::ai_edit::passage(&a.session).expect("a passage");
+        assert!(passage.blocked.is_none() && passage.markdown.chars().count() > 15_000, "a long passage the chat still sends");
+        let mut h = egui_kittest::Harness::builder()
+            .with_size(egui::vec2(1100.0, 760.0))
+            .build_ui_state(|ui, app: &mut WordApp| crate::ai_ui::panel(app, ui), a);
+        h.run_steps(2);
+        let ai = &mut h.state_mut().ai;
+        for n in 0..4 {
+            assert!(ai.panel.ask(format!("Question {n}")));
+            let _request = ai.panel.take_request();
+            ai.panel.finish(Ok(format!("Answer {n} {}", "long answer ".repeat(2_400))));
+        }
+        assert!(ai.panel.ask("And now?"));
+        let lines = ai.panel.take_request().expect("a request");
+        let system = lines.first().map(|line| line.text.clone()).unwrap_or_default();
+        assert!(system.contains("word word"), "the passage is in the system prompt");
+        let sent: usize = lines.iter().map(|line| line.text.chars().count()).sum();
+        // The document's line starts with its label ("the document") and a blank line.
+        assert!(sent <= BUDGET_CHARS + 16, "{sent} characters sent, budget {BUDGET_CHARS}");
+        let info = ai.panel.context_info().expect("the chip's numbers");
+        assert!(info.truncated(), "the document is what shrinks: {info:?}");
+    }
+
+    /// A question that is over the budget by itself (with the system prompt, which carries the
+    /// selection) is not sent: the panel says why, in a sentence of the app's.
+    #[test]
+    fn a_question_over_the_budget_is_refused_with_a_clear_message() {
+        let mut a = writer(PARAGRAPHS);
+        a.ai.use_connection(None);
+        let mut h = egui_kittest::Harness::builder()
+            .with_size(egui::vec2(1100.0, 760.0))
+            .build_ui_state(|ui, app: &mut WordApp| crate::ai_ui::panel(app, ui), a);
+        h.run_steps(2);
+        {
+            let WordApp { ai, session, .. } = h.state_mut();
+            assert!(ai.panel.ask("q ".repeat(BUDGET_CHARS / 2 + 1)));
+            ai.start(session, false);
+            assert!(ai.stream.is_none(), "nothing left the machine");
+        }
+        h.run_steps(3);
+        h.get_by_label_contains("The question is too long to send");
+        assert!(h.query_by_label_contains("Configure a connection first.").is_none(), "refused before the connection is even looked at");
     }
 
     /// A reply as long as the panel is tall must not push the composer out of the window: the roll
@@ -1132,6 +1222,34 @@ new item two",
         assert!(!roll.contains("<selection>") && !roll.contains("NEW **bold**"), "{roll:?}");
         assert_eq!(a.session.undo_depth(), depth + 1, "one undo step");
         a.run("edit.undo", json!({})).expect("undo");
+        assert_eq!(body(&a), PARAGRAPHS);
+    }
+
+    /// "Delete this": the answer's passage is empty, so the selection goes, the app says so under
+    /// the answer and in the status bar, and Undo brings it back in one step. An answer without the
+    /// closing line is still refused.
+    #[test]
+    fn an_empty_selection_edit_deletes_the_passage() {
+        let mut a = writer(PARAGRAPHS);
+        a.run("select.text", json!({"text": "OLD "})).expect("select");
+        let basis = crate::ai_edit::Basis::of(&a.session, true);
+        assert!(a.ai.panel.ask("Delete this"));
+        let _request = a.ai.panel.take_request();
+        let depth = a.session.undo_depth();
+        let WordApp { ai, session, .. } = &mut a;
+        let notice = ai.finish(session, Some(basis.clone()), "Deleted.\n<selection>\n</selection>".to_string());
+        assert_eq!(notice.as_deref(), Some("The AI deleted the selection."));
+        assert_eq!(body(&a), "First paragraph stays.\nSecond paragraph has words in it.\nThird paragraph stays.");
+        assert_eq!(a.ai.panel.note(), Some(("Deleted the selection. Undo brings it back.", ui::NoteTone::Quiet)));
+        assert_eq!(a.session.undo_depth(), depth + 1, "one undo step");
+        a.run("edit.undo", json!({})).expect("undo");
+        assert_eq!(body(&a), PARAGRAPHS);
+
+        a.run("select.text", json!({"text": "OLD "})).expect("select again");
+        let basis = crate::ai_edit::Basis::of(&a.session, true);
+        let WordApp { ai, session, .. } = &mut a;
+        let notice = ai.finish(session, Some(basis), "Deleted.\n<selection>\n".to_string());
+        assert!(notice.is_some_and(|n| n.contains("not changed")), "a cut answer is still refused");
         assert_eq!(body(&a), PARAGRAPHS);
     }
 

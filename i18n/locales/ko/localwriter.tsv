@@ -2284,11 +2284,13 @@ preview	Title	제목
 	The selection is too long for the assistant to rewrite.	선택 영역이 너무 길어 도우미가 다시 쓸 수 없습니다.
 	Nothing was selected when you asked, so no passage was replaced.	요청할 때 선택된 내용이 없어 아무 구절도 바뀌지 않았습니다.
 	The selection changed while the assistant was writing; select the passage and ask again.	도우미가 쓰는 동안 선택 영역이 바뀌었습니다. 구절을 선택하고 다시 요청하세요.
-	The assistant sent an empty passage.	도우미가 빈 구절을 보냈습니다.
 	The answer ended before the passage did.	구절이 끝나기 전에 답변이 끝났습니다.
 	The answer carried two edits at once; nothing was applied.	답변에 편집이 두 개 함께 있어 아무것도 적용하지 않았습니다.
 	Replaced the selection. Undo brings the original back.	선택 영역을 바꿨습니다. 실행 취소로 원래대로 되돌릴 수 있습니다.
 	The AI replaced the selection.	AI가 선택 영역을 바꿨습니다.
+	Deleted the selection. Undo brings it back.	선택 영역을 삭제했습니다. 실행 취소로 되돌릴 수 있습니다.
+	The AI deleted the selection.	AI가 선택 영역을 삭제했습니다.
+	The question is too long to send: shorten it, or select a shorter passage.	질문이 너무 길어 보낼 수 없습니다. 질문을 줄이거나 더 짧은 구절을 선택하세요.
 	AI connections	AI 연결
 	The selection is not one passage; select one stretch of text.	선택 영역이 하나의 구절이 아닙니다. 이어진 텍스트 한 부분을 선택하세요.
 	The provider refused the API key.	공급자가 API 키를 거부했습니다.

@@ -2354,11 +2354,13 @@ preview	Title	Titel
 	The selection is too long for the assistant to rewrite.	Markeringen är för lång för assistenten att skriva om.
 	Nothing was selected when you asked, so no passage was replaced.	Inget var markerat när du frågade, så inget stycke ersattes.
 	The selection changed while the assistant was writing; select the passage and ask again.	Markeringen ändrades medan assistenten skrev; markera stycket och fråga igen.
-	The assistant sent an empty passage.	Assistenten skickade ett tomt stycke.
 	The answer ended before the passage did.	Svaret tog slut innan stycket gjorde det.
 	The answer carried two edits at once; nothing was applied.	Svaret innehöll två ändringar samtidigt; inget tillämpades.
 	Replaced the selection. Undo brings the original back.	Markeringen ersattes. Ångra tar tillbaka originalet.
 	The AI replaced the selection.	AI:n ersatte markeringen.
+	Deleted the selection. Undo brings it back.	Markeringen togs bort. Ångra tar tillbaka den.
+	The AI deleted the selection.	AI:n tog bort markeringen.
+	The question is too long to send: shorten it, or select a shorter passage.	Frågan är för lång för att skickas: korta ner den eller markera ett kortare stycke.
 	AI connections	AI-anslutningar
 	The selection is not one passage; select one stretch of text.	Markeringen är inte ett sammanhängande stycke; markera en sammanhängande textdel.
 	The provider refused the API key.	Leverantören avvisade API-nyckeln.

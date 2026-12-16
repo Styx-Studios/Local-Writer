@@ -20,8 +20,11 @@ Independent fork of wordcraft (ArtCraft), rebranded for the Local suite. Version
   replaced if the selection or the document changed while the answer was coming, and a column block or
   pieces selected apart are not rewritten. Whether the document changed is said by the app under each
   answer ("The document was not changed." and why, when the answer carried no edit), never taken from
-  the model's words; that line is the panel's note, never sent back to the model nor inserted. A replaced passage takes the formatting its Markdown carries (bold, italic, lists),
-  not the font or color the selected text had. "Write with AI" creates a new document or rewrites a
+  the model's words; that line is the panel's note, never sent back to the model nor inserted. A replaced passage keeps the font, size and color of
+  the selected text's first character, with the formatting its Markdown carries (bold, italic, lists) on
+  top; an empty passage in the answer ("delete this") deletes the selection, one undo step too. The
+  selected passage counts in the request's budget with the turns and the document; a question too long
+  to send with it is refused with a message, never sent cut. "Write with AI" creates a new document or rewrites a
   copy next to the original.
 - Direct printing on the desktop (`craft-print`) and signed updates (`craft-update`).
 - Recovery of unsaved work (`docs/recovery.md`), Zotero (`docs/zotero.md`), Hunspell dictionaries

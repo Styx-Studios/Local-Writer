@@ -2624,11 +2624,13 @@ preview	Title	Naslov
 	The selection is too long for the assistant to rewrite.	Izbor je predolg, da bi ga pomočnik prepisal.
 	Nothing was selected when you asked, so no passage was replaced.	Ko ste vprašali, ni bilo nič izbrano, zato noben odlomek ni bil zamenjan.
 	The selection changed while the assistant was writing; select the passage and ask again.	Izbor se je spremenil, medtem ko je pomočnik pisal; izberite odlomek in vprašajte znova.
-	The assistant sent an empty passage.	Pomočnik je poslal prazen odlomek.
 	The answer ended before the passage did.	Odgovor se je končal pred koncem odlomka.
 	The answer carried two edits at once; nothing was applied.	Odgovor je vseboval dve spremembi hkrati; nič ni bilo uveljavljeno.
 	Replaced the selection. Undo brings the original back.	Izbor zamenjan. Razveljavi vrne izvirnik.
 	The AI replaced the selection.	UI je zamenjala izbor.
+	Deleted the selection. Undo brings it back.	Izbor izbrisan. Razveljavi ga vrne.
+	The AI deleted the selection.	UI je izbrisala izbor.
+	The question is too long to send: shorten it, or select a shorter passage.	Vprašanje je predolgo za pošiljanje: skrajšajte ga ali izberite krajši odlomek.
 	AI connections	Povezave z UI
 	The selection is not one passage; select one stretch of text.	Izbor ni en odlomek; izberite en neprekinjen del besedila.
 	The provider refused the API key.	Ponudnik je zavrnil ključ API.

@@ -2372,11 +2372,13 @@
 	The selection is too long for the assistant to rewrite.	A kijelölés túl hosszú ahhoz, hogy az asszisztens átírja.
 	Nothing was selected when you asked, so no passage was replaced.	A kéréskor semmi sem volt kijelölve, így egyetlen szakasz sem lett lecserélve.
 	The selection changed while the assistant was writing; select the passage and ask again.	A kijelölés megváltozott, miközben az asszisztens írt; jelölje ki a szakaszt, és kérje újra.
-	The assistant sent an empty passage.	Az asszisztens üres szakaszt küldött.
 	The answer ended before the passage did.	A válasz a szakasz vége előtt véget ért.
 	The answer carried two edits at once; nothing was applied.	A válasz egyszerre két módosítást tartalmazott; semmi sem lett alkalmazva.
 	Replaced the selection. Undo brings the original back.	A kijelölés lecserélve. A Visszavonás visszahozza az eredetit.
 	The AI replaced the selection.	Az MI lecserélte a kijelölést.
+	Deleted the selection. Undo brings it back.	A kijelölés törölve. A Visszavonás visszahozza.
+	The AI deleted the selection.	Az MI törölte a kijelölést.
+	The question is too long to send: shorten it, or select a shorter passage.	A kérdés túl hosszú az elküldéshez: rövidítsd le, vagy jelölj ki rövidebb szakaszt.
 	AI connections	MI-kapcsolatok
 	The selection is not one passage; select one stretch of text.	A kijelölés nem egyetlen szakasz; jelöljön ki egy összefüggő szövegrészt.
 	The provider refused the API key.	A szolgáltató elutasította az API-kulcsot.
