@@ -357,7 +357,7 @@ pub fn replaced_look(s: &Session) -> CharProps {
         font_cs: props.font_cs.clone(),
         size: props.size,
         size_cs: props.size_cs,
-        color: props.color.clone(),
+        color: props.color,
         ..Default::default()
     };
     let (a, b) = s.sel.ordered();

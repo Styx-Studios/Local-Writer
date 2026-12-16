@@ -579,7 +579,7 @@ Body.",
         let para = s.doc.body[0].as_para().expect("a paragraph");
         for at in [10, 14] {
             let props = para.props_of_char(at);
-            assert_eq!((props.font.as_deref(), props.size, props.color.clone()), (Some("Courier New"), old.size, old.color.clone()), "at {at}");
+            assert_eq!((props.font.as_deref(), props.size, props.color), (Some("Courier New"), old.size, old.color), "at {at}");
         }
         assert_eq!(para.props_of_char(14).bold, Some(true), "the Markdown's emphasis is kept");
         assert_eq!(para.props_of_char(0).font, None, "the text around keeps its own");
