@@ -11192,15 +11192,19 @@ fn paste_markdown_keeping_the_look_takes_the_replaced_texts_font_size_and_color(
 }
 
 /// The look `keepLook` carries is the one most of the passage shows: a link, a symbol in its own
-/// font, or a word in another language, hidden or highlighted at the start does not spread to the
-/// new text, whichever way the selection was made; under Track Changes the new text is an insertion.
+/// font or a short label in another color at the start does not spread to the new text, nor does
+/// what marks one word (language, hidden, highlight), whichever way the selection was made; under
+/// Track Changes the new text is an insertion.
 #[test]
 fn paste_markdown_keeping_the_look_takes_the_passages_main_look_only() {
     let mut s = s();
-    run(&mut s, "document.setText", json!({"text": "LINK then the passage text goes on here"}));
+    run(&mut s, "document.setText", json!({"text": "LINK Note: then the passage text goes on here"}));
     run(&mut s, "select.text", json!({"text": "then the passage text goes on here"}));
     run(&mut s, "format.font", json!({"name": "Georgia"}));
     run(&mut s, "format.color", json!({"color": "1F4E79"}));
+    // A short label in its own color comes first: the look most of the passage shows still wins.
+    run(&mut s, "select.text", json!({"text": "Note:"}));
+    run(&mut s, "format.color", json!({"color": "C00000"}));
     run(&mut s, "select.text", json!({"text": "LINK"}));
     run(&mut s, "insert.link", json!({"url": "https://example.org"}));
     run(&mut s, "format.color", json!({"color": "0563C1"}));
