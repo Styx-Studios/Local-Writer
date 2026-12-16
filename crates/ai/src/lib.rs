@@ -136,9 +136,13 @@ impl Stream {
     }
 }
 
-/// The provider's model list, sorted for the picker.
-pub fn list_models(conn: &Connection) -> Result<Vec<String>, String> {
-    local_ai::list_models(&APP, conn)
+/// The provider's model list for the connections form's "Fetch models", sorted for the picker.
+/// `typed` is the key field as it is now: nothing is written to or removed from the keychain (the
+/// form may still be cancelled), and a blank field uses the saved key only when it may go to this
+/// connection's address (`local_ai::Connection::key_for_models`).
+pub fn list_models(conn: &Connection, typed: &str) -> Result<Vec<String>, String> {
+    let key = conn.key_for_models(&APP, typed)?;
+    local_ai::list_models_with_key(&APP, conn, &key)
 }
 
 #[cfg(test)]

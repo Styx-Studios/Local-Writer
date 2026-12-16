@@ -426,16 +426,13 @@ impl AiState {
         }
     }
 
-    /// Asks the provider for its model list, on a worker thread.
+    /// Asks the provider for its model list, on a worker thread. The key in the field is used for
+    /// this request only: nothing is saved before Save, so Cancel leaves the saved key as it was.
     fn fetch_models(&mut self, draft: ui::ConnectionDraft, key: String) {
         let connection = connection_of(&draft);
-        if let Err(error) = ai::set_key(&connection, &key) {
-            self.connections.failed(error);
-            return;
-        }
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            let _ = tx.send(ai::list_models(&connection));
+            let _ = tx.send(ai::list_models(&connection, &key));
         });
         self.models_job = Some(rx);
     }
