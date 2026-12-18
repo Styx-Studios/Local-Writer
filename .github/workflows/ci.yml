@@ -60,22 +60,16 @@ jobs:
           [ "$ok" = 1 ]
       - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master (2026-11-15)
         with:
-          toolchain: nightly
-          components: rustfmt
+          toolchain: stable
+          components: rustfmt, clippy
       # Only main saves the cache; branches and PRs read main's (they do not fill the 10 GB quota with
       # short-lived caches that would evict the good one).
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Formatação (nightly; só o nosso código — libs/ mantém o estilo de origem)
+      - name: Formatting (workspace members only - libs/ and assets/craft-fonts keep their upstream style)
         shell: bash
-        run: |
-          files=$(git ls-files '*.rs' | grep -v -E '^(libs|assets)/')
-          rustfmt +nightly --edition 2024 --check $files
-      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master (2026-11-15)
-        with:
-          toolchain: stable
-          components: rustfmt, clippy
+        run: cargo xtask fmt
       - name: Clippy
         run: cargo clippy --locked --all-targets -- -D warnings
       - name: Build --locked
