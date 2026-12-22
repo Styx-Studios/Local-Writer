@@ -20,7 +20,7 @@ fn temp_file(extension: &str) -> PathBuf {
 /// The reader keeps that part as it found it only when it holds elements the reader does not model,
 /// and the writer merges them into the settings it generates: a saved document that had them
 /// reopens with a different original of that same part (the merge's own output). That difference is
-/// older than the `zip` change — the three files in `C:\Dev\test-files\LocalOffice` differ the same
+/// older than the `zip` change — the three files in `C:\Dev\test-files\local-writer\originais` differ the same
 /// way, byte for byte, with `zip` 3.0.0. Only that one entry is dropped: every other part kept
 /// verbatim must be equal already, and any other difference still fails the comparison.
 fn without_the_settings_copy_the_first_save_replaced(opened: Document, reopened: Document) -> (Document, Document) {
