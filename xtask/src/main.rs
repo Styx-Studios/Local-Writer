@@ -302,10 +302,32 @@ fn cmd_deny() -> Result<(), String> {
     }
 }
 
+/// The bash that runs this repository's scripts. On Windows, the one Git for Windows installs: a bare
+/// `bash` resolves to `System32\bash.exe` first, the WSL launcher, and once WSL has a distribution the
+/// script runs inside Linux (no git there, other paths) instead of failing to start. Looked for beside
+/// the `git.exe` on the `PATH` (`<Git>\cmd\git.exe`, wherever Git is installed), then in the two
+/// default install folders.
+fn bash() -> std::path::PathBuf {
+    if cfg!(windows) {
+        let under = |var: &str, rest: &str| std::env::var_os(var).map(|dir| std::path::PathBuf::from(dir).join(rest));
+        let beside_git = std::env::var_os("PATH")
+            .and_then(|path| std::env::split_paths(&path).find(|dir| dir.join("git.exe").is_file()))
+            .and_then(|cmd| Some(cmd.parent()?.join("bin").join("bash.exe")));
+        let found = [beside_git, under("ProgramFiles", "Git/bin/bash.exe"), under("LocalAppData", "Programs/Git/bin/bash.exe")]
+            .into_iter()
+            .flatten()
+            .find(|p| p.is_file());
+        if let Some(path) = found {
+            return path;
+        }
+    }
+    "bash".into()
+}
+
 /// The crates and assets mirrored from the local-libs against their source (`scripts/check-mirror.sh`);
 /// skipped with a note when bash is unavailable.
 fn cmd_mirror() -> Result<(), String> {
-    let mut c = Command::new("bash");
+    let mut c = Command::new(bash());
     c.current_dir(root()).arg("scripts/check-mirror.sh");
     match c.status() {
         Ok(status) if status.success() => Ok(()),
