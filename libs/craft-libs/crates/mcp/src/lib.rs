@@ -14,6 +14,8 @@
 //! - [`automation`]: the `--automation-read-root` / `--automation-write-root` flags and the
 //!   containment check they promise. The same flags in every app mean one MCP client config for
 //!   the whole suite.
+//! - [`control_auth`]: the token every connection to an app's control channel sends first: the
+//!   server's handshake, the per-port token file, and the client that finds and sends it.
 //! - [`remote`]: the bridge from the MCP server to a running app over its loopback JSON control
 //!   channel (`mcp --connect PORT`).
 //!
@@ -26,6 +28,7 @@
 #![forbid(unsafe_code)]
 
 pub mod automation;
+pub mod control_auth;
 pub mod jsonrpc;
 pub mod remote;
 pub mod script;
