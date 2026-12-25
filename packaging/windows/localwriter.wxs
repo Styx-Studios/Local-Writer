@@ -145,9 +145,8 @@ Manufacturer="Local Writer contributors"
         </File>
 
         <RegistryValue Root="HKMU" Key="Software\Microsoft\Windows\CurrentVersion\App Paths\localwriter.exe" Value="[#LocalWriterExe]" Type="string" />
-        <!-- Where this MSI installed the app. The app's own updater reads it (HKLM here) under the
-             suite's key to know this is an MSI install, so it updates with the new MSI rather than
-             the portable zip. -->
+        <!-- Where this MSI installed the app, for people and scripts. The app's own updater does not
+             read it: it knows an MSI install by the App Paths entry above. -->
         <RegistryValue Root="HKLM" Key="Software\Anon5T4R\LocalWriter" Name="InstallDir" Value="[INSTALLFOLDER]" Type="string" />
       </Component>
 
