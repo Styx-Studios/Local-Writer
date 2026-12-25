@@ -84,6 +84,8 @@ pub struct Artifact {
     last: Option<Last>,
     strip: ui::StatusStrip,
     stream: Option<Stream>,
+    /// How much of the answer has arrived.
+    received: usize,
     /// What the answer will be interpreted as.
     request: Option<actions::Request>,
     /// Why the last attempt did not become a document: the dialog reopens showing it.
@@ -94,6 +96,17 @@ impl Artifact {
     /// Whether a request is in flight.
     pub fn running(&self) -> bool {
         self.stream.is_some()
+    }
+
+    /// A document asked to `stream`.
+    #[cfg(test)]
+    pub(crate) fn ask_for_test(&mut self, stream: Stream) {
+        self.stream = Some(stream);
+    }
+
+    /// What the request in flight says of itself ([`crate::ai_ui::AiState::progress`]).
+    pub(crate) fn progress(&self) -> Option<String> {
+        self.running().then(|| format!("document {};", self.received))
     }
 
     /// The strip and the button that opens the dialog, drawn above the chat.
@@ -125,6 +138,7 @@ impl Artifact {
         let stream = self.stream.as_ref()?;
         let (pieces, done) = stream.poll();
         for piece in pieces {
+            self.received = self.received.saturating_add(piece.len());
             self.strip.push(&piece);
         }
         let result = done?;
@@ -277,6 +291,7 @@ impl Artifact {
         self.last = Some(Last { kind: self.kind, topic: self.topic.clone(), shape: self.shape });
         self.request = Some(request);
         self.strip.begin();
+        self.received = 0;
         self.stream = Some(Stream::start(connection, messages));
         self.dialog = false;
     }

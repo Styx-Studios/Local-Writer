@@ -150,6 +150,11 @@ impl Windows {
         self.shown
     }
 
+    /// The state of every window but the drawn one, whose state is in [`WordApp`]'s fields.
+    pub(crate) fn others(&self) -> impl Iterator<Item = &WindowUi> {
+        self.open.iter().filter_map(|w| w.ui.as_deref())
+    }
+
     fn get(&self, key: u64) -> Option<&Window> {
         self.open.iter().find(|w| w.key == key)
     }

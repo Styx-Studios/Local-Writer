@@ -21,6 +21,19 @@ const BUDGET_CHARS: usize = 120_000;
 /// How many of the last turns go with a request.
 const TURNS: usize = 8;
 
+/// Where the connections and their keys are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Store {
+    /// Nowhere: what an app is made with, so that a test neither reads nor changes the person's.
+    Detached,
+    /// The person's connections file and keychain.
+    User,
+}
+
+/// What an app with no store says. Only an app made by a test is detached, so the words stay
+/// English, outside the catalogs: no user ever reads them.
+const DETACHED: &str = "this window has no access to the AI connections";
+
 /// The chat beside the document.
 pub struct AiState {
     pub open: bool,
@@ -30,6 +43,8 @@ pub struct AiState {
     connections: ui::ConnectionsPanel,
     /// The connection in use, loaded from the suite's store.
     connection: Option<ai::Connection>,
+    /// Where the connection and its key are kept.
+    store: Store,
     /// Whether the store was read already (once per state: the panel is drawn every frame).
     loaded: bool,
     stream: Option<ai::Stream>,
@@ -65,9 +80,8 @@ impl Default for AiState {
             strip: ui::StatusStrip::default(),
             connections: ui::ConnectionsPanel::default(),
             connection: None,
-            // A unit test never reads the user's store: it hands the panel a stub connection
-            // (`use_connection`) or none. The app reads the store the first time the panel opens.
-            loaded: cfg!(test),
+            store: Store::Detached,
+            loaded: false,
             stream: None,
             models_job: None,
             artifact: crate::ai_artifact::Artifact::default(),
@@ -83,12 +97,37 @@ impl Default for AiState {
 }
 
 impl AiState {
+    /// The person's connections file and keychain from now on: the app's start calls it
+    /// ([`crate::WordApp::use_system`]), a test never.
+    pub(crate) fn use_user_store(&mut self) {
+        self.store = Store::User;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn store(&self) -> Store {
+        self.store
+    }
+
+    /// A question asked to `stream`.
+    #[cfg(test)]
+    pub(crate) fn ask_for_test(&mut self, stream: ai::Stream) {
+        self.stream = Some(stream);
+    }
+
+    /// Whether `connection` has a key in the keychain (never, detached).
+    fn has_key(&self, connection: &ai::Connection) -> bool {
+        self.store == Store::User && ai::has_key(connection)
+    }
+
     /// Loads the saved connection, if there is one (once: the panel is drawn every frame).
     pub fn load(&mut self) {
         if self.loaded {
             return;
         }
         self.loaded = true;
+        if self.store == Store::Detached {
+            return;
+        }
         #[cfg(test)]
         tests::STORE_READS.with(|reads| reads.set(reads.get() + 1));
         match ai::load_all() {
@@ -107,7 +146,7 @@ impl AiState {
     /// The connection in use, or why there is none.
     pub(crate) fn ready_connection(&self) -> Result<ai::Connection, String> {
         let connection = self.connection.clone().ok_or_else(|| tl!("Configure a connection first.").to_string())?;
-        if !ai::has_key(&connection) {
+        if !self.has_key(&connection) {
             return Err(tl!("The connection has no API key").to_string());
         }
         if connection.model.trim().is_empty() {
@@ -118,7 +157,7 @@ impl AiState {
 
     /// Whether the panel has somewhere to send a question.
     pub fn ready(&self) -> bool {
-        self.connection.as_ref().is_some_and(|connection| ai::has_key(connection) && !connection.model.trim().is_empty())
+        self.connection.as_ref().is_some_and(|connection| self.has_key(connection) && !connection.model.trim().is_empty())
     }
 
     /// The connection in use (for the audit's list of names that are the user's own).
@@ -134,6 +173,19 @@ impl AiState {
     /// Whether anything is in flight (the command that toggles the panel keeps it open then).
     pub fn busy(&self) -> bool {
         self.stream.is_some() || self.panel.busy()
+    }
+
+    /// Whether a dialog of the assistant holds what the person typed: a connection with its key, or
+    /// what to write.
+    pub(crate) fn dialog_open(&self) -> bool {
+        self.settings_open || self.artifact.dialog
+    }
+
+    /// What the requests in flight say of themselves, for a wait that ends when nothing moves: empty
+    /// with none.
+    pub(crate) fn progress(&self) -> String {
+        let chat = self.busy().then(|| format!("answer {};", self.raw.len()));
+        chat.into_iter().chain(self.artifact.progress()).collect()
     }
 
     /// What arrived since the last frame. Called once per frame from the app's own loop. What the
@@ -411,6 +463,10 @@ impl AiState {
     /// Stores the connection (key in the keychain) and keeps it in use.
     fn save(&mut self, draft: ui::ConnectionDraft, key: String) {
         let connection = connection_of(&draft);
+        if self.store == Store::Detached {
+            self.connections.failed(DETACHED.to_string());
+            return;
+        }
         if let Err(error) = ai::set_key(&connection, &key) {
             self.connections.failed(error);
             return;
@@ -430,6 +486,11 @@ impl AiState {
     /// this request only: nothing is saved before Save, so Cancel leaves the saved key as it was.
     fn fetch_models(&mut self, draft: ui::ConnectionDraft, key: String) {
         let connection = connection_of(&draft);
+        if self.store == Store::Detached {
+            // A blank key field would send the key of the person's keychain.
+            self.connections.failed(DETACHED.to_string());
+            return;
+        }
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let _ = tx.send(ai::list_models(&connection, &key));

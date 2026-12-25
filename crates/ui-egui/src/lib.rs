@@ -25,6 +25,7 @@ pub mod backstage;
 pub mod canvas;
 pub mod caret_glide;
 pub mod chrome;
+mod closing;
 pub mod colors;
 pub mod content_controls;
 pub mod control;
@@ -73,6 +74,7 @@ pub mod ribbon;
 pub mod ribbon_fit;
 pub mod ruler_tabs;
 pub mod scroll;
+mod system;
 pub mod system_clipboard;
 pub mod table_mouse;
 pub mod table_pen;
@@ -734,6 +736,8 @@ pub struct WordApp {
     pub(crate) windows: windows::Windows,
     /// The document the last print job was for: its window reports how the job went.
     print_document: Option<u64>,
+    /// The background work an update waits for, as last seen ([`closing`]).
+    closing_progress: closing::Progress,
 }
 
 /// The answer to "Do you want to save changes?" (`ui.saveChanges`).
@@ -759,7 +763,11 @@ impl WordApp {
     /// Creates the app: adopts the system locale, then initializes the document session, UI state,
     /// services, printing, canvas, dialogs, previews, control and screenshot state, font and theme
     /// tracking.
-    pub fn new(session: Session, services: Services) -> Self {
+    ///
+    /// It has no access to the person's updates, AI connections and voice until the desktop app
+    /// gives it ([`WordApp::use_system`]).
+    pub fn new(mut session: Session, services: Services) -> Self {
+        session.read_aloud.backend = localwriter_engine::speech::Backend::Hold;
         // Numeral › System follows the system locale, found here rather than in layout.
         if let Some(tag) = sys_locale::get_locale() {
             localwriter_engine::set_system_locale(&tag);
@@ -872,6 +880,7 @@ impl WordApp {
             parked: Default::default(),
             windows: windows::Windows::new(shown_document),
             print_document: None,
+            closing_progress: Default::default(),
             canvas,
             controls,
             dialog,
@@ -1067,14 +1076,7 @@ impl WordApp {
             && discards_document(id, &params)
             && !self.closes_only_its_window(id, &params)
         {
-            let name = self.prompt_name();
-            self.dialog = Some(dialogs::Dialog::SaveChanges {
-                name,
-                then: id.to_string(),
-                params,
-                document: self.session.document_id(),
-                message: String::new(),
-            });
+            self.ask_to_save(id.to_string(), params, self.session.document_id(), String::new());
             return Ok(json!({"pending": "saveChanges"}));
         }
         // The ribbon and context-menu Paste commands send no text: read the system clipboard's, as
@@ -1451,6 +1453,13 @@ impl WordApp {
         self.saves_in_flight.iter().any(|s| s.marked_saved && s.document == document)
     }
 
+    /// The Save Changes prompt, asking about the active document before command `then`. The offer of an
+    /// update, which is drawn over everything, leaves first.
+    fn ask_to_save(&mut self, then: String, params: Value, document: u64, message: String) {
+        self.updates_rt.updater.dismiss_offer();
+        self.dialog = Some(dialogs::Dialog::SaveChanges { name: self.prompt_name(), then, params, document, message });
+    }
+
     /// The document's name as the Save Changes prompt shows it: its file's name, else its title.
     fn prompt_name(&self) -> String {
         self.session.path.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| self.title_stem())
@@ -1472,8 +1481,7 @@ impl WordApp {
     fn prompt_again(&mut self, message: String, then: String, params: Value, document: u64) -> String {
         self.status(message.clone());
         if document == self.session.document_id() {
-            let name = self.prompt_name();
-            self.dialog = Some(dialogs::Dialog::SaveChanges { name, then, params, document, message: message.clone() });
+            self.ask_to_save(then, params, document, message.clone());
         }
         message
     }
@@ -1520,14 +1528,7 @@ impl WordApp {
                 }
                 // Edited while the picker was open (those edits may not be written yet): ask again.
                 async_saves::SaveOutcome::Saved => {
-                    let name = self.prompt_name();
-                    self.dialog = Some(dialogs::Dialog::SaveChanges {
-                        name,
-                        then: wait.then,
-                        params: wait.params,
-                        document: wait.document,
-                        message: String::new(),
-                    });
+                    self.ask_to_save(wait.then, wait.params, wait.document, String::new());
                 }
                 async_saves::SaveOutcome::Cancelled => {
                     let name = self.prompt_name();
@@ -3391,6 +3392,9 @@ fn control_click_as_secondary(events: &mut [egui::Event], held: &mut bool) {
 
 #[cfg(test)]
 mod gpu_lock;
+
+#[cfg(test)]
+mod system_tests;
 
 #[cfg(test)]
 mod tests_perf;

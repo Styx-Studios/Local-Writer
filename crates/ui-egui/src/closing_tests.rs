@@ -1,0 +1,405 @@
+//! Closing the app with something open in it: by an update, by its other ways out, and at the end of the
+//! session of the system.
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use egui_kittest::kittest::Queryable;
+use localwriter_ai::Stream;
+use serde_json::{Value, json};
+
+use super::*;
+use crate::file_dialogs::{AfterPick, FileDialogRequest};
+use crate::{Services, file_browser, updates_ui};
+
+/// A folder of one test, gone with it.
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let name = format!("localwriter-closing-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
+        let folder = std::env::temp_dir().join(name);
+        std::fs::create_dir(&folder).unwrap();
+        Self(folder)
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        if let Err(why) = std::fs::remove_dir_all(&self.0) {
+            eprintln!("left behind: {} ({why})", self.0.display());
+        }
+    }
+}
+
+/// An app with a document open, and nothing changed in it.
+fn app() -> WordApp {
+    WordApp::new(localwriter_engine::Session::new(localwriter_doc::Document::from_text("One two three.")), Services::default())
+}
+
+fn run(app: &mut WordApp, id: &str, params: Value) -> Value {
+    app.run(id, params).unwrap_or_else(|e| panic!("{id}: {e}"))
+}
+
+fn change(app: &mut WordApp) {
+    run(app, "text.insert", json!({"text": "New "}));
+}
+
+/// A second document in a window of its own, which is the one drawn.
+fn another_window(app: &mut WordApp) {
+    let windows = app.windows.others().count();
+    run(app, "file.new", json!({}));
+    app.sync_document();
+    assert_eq!(app.windows.others().count(), windows + 1);
+}
+
+/// One turn of the update card, with `answer` in the place of the real card's. Returns what the card was
+/// told about closing the app, and what the windows were asked.
+fn update_step(app: &mut WordApp, input: egui::RawInput, answer: Action) -> (bool, Vec<egui::ViewportCommand>) {
+    let ctx = egui::Context::default();
+    let mut answer = Some(answer);
+    let mut told = None;
+    let mut output = ctx.run_ui(input, |ui| {
+        if let Some(answer) = answer.take() {
+            app.update_step(ui.ctx(), |_, _, can_start| {
+                told = Some(can_start);
+                answer
+            });
+        }
+    });
+    // Nothing paints here.
+    output.textures_delta.clear();
+    // egui itself tells the window its theme in the first frame.
+    let theirs = |command: &egui::ViewportCommand| matches!(command, egui::ViewportCommand::SetTheme(_));
+    (told.unwrap(), output.viewport_output.into_values().flat_map(|view| view.commands).filter(|c| !theirs(c)).collect())
+}
+
+fn can_close(app: &mut WordApp) -> bool {
+    update_step(app, egui::RawInput::default(), Action::None).0
+}
+
+// ── What an update waits for ────────────────────────────────────────────────────────────────────────────
+
+/// Each kind of thing left open, one at a time in an app that could close.
+#[test]
+fn an_update_waits_for_what_a_close_would_lose() {
+    type Open = fn(&mut WordApp);
+    fn draft(app: &mut WordApp) {
+        run(app, "select.all", json!({}));
+        run(app, "review.newComment", json!({"text": "First"}));
+        app.session.dirty = false;
+        let id = *app.session.doc.comments.keys().next().unwrap();
+        crate::panes::draft_for_test(app, id, "Typed");
+    }
+    fn dialog(app: &mut WordApp) {
+        app.dialog = Dialog::open("watermark", app);
+        assert!(app.dialog.is_some());
+    }
+    let cases: [(&str, Open); 18] = [
+        ("an unsaved document", change),
+        ("a document in another window", |app| {
+            change(app);
+            another_window(app);
+        }),
+        ("a comment being typed", draft),
+        ("a comment typed in another window", |app| {
+            draft(app);
+            another_window(app);
+        }),
+        ("a dialog", dialog),
+        ("a dialog in another window", |app| {
+            dialog(app);
+            another_window(app);
+            assert!(app.dialog.is_none());
+        }),
+        ("a colour being mixed", |app| {
+            run(app, "ui.dialog", json!({"name": "colors"}));
+            assert!(app.colors.is_some());
+        }),
+        ("a colour being mixed in another window", |app| {
+            run(app, "ui.dialog", json!({"name": "colors"}));
+            another_window(app);
+            assert!(app.colors.is_none());
+        }),
+        ("the password that restricts editing", |app| {
+            app.restrict.open = true;
+            app.restrict.asking = true;
+        }),
+        ("a file dialog", |app| {
+            app.services.file_dialog = Some(Box::new(|_| {
+                let (answer, rx) = std::sync::mpsc::channel();
+                std::mem::forget(answer);
+                rx
+            }));
+            run(app, "file.open", json!({}));
+            assert!(app.file_dialog.is_some());
+        }),
+        ("the app's own file list", |app| {
+            let open = FileDialogRequest::Open { purpose: "picture".into() };
+            app.file_browser.open = Some(Box::new(file_browser::FileBrowser::new(open, AfterPick::Picture, std::env::temp_dir(), false)));
+        }),
+        ("the connections of the assistant", |app| app.ai.settings_open = true),
+        ("what the assistant should write", |app| app.ai.artifact.dialog = true),
+        ("an answer of the assistant", |app| {
+            let (stream, deltas, done) = Stream::by_hand();
+            std::mem::forget((deltas, done));
+            app.ai.ask_for_test(stream);
+        }),
+        ("a document of the assistant", |app| {
+            let (stream, deltas, done) = Stream::by_hand();
+            std::mem::forget((deltas, done));
+            app.ai.artifact.ask_for_test(stream);
+        }),
+        ("a citation", |app| app.zotero.busy = Some(localwriter_zotero::client::Command::Refresh)),
+        ("a question of Zotero's", |app| app.zotero.alert_for_test()),
+        ("a print job", |app| {
+            app.printing.printers = vec![crate::printing::Printer { name: "Test Printer".into(), label: String::new(), default: true }];
+            app.printing.settings.printer = "Test Printer".into();
+            app.services.print_native = Some(Box::new(|_, _, _, _| {
+                let (answer, rx) = std::sync::mpsc::channel();
+                std::mem::forget(answer);
+                rx
+            }));
+            run(app, "file.print", json!({}));
+            run(app, "ui.print", json!({}));
+        }),
+    ];
+    let missed: Vec<_> = cases
+        .iter()
+        .filter(|(what, open)| {
+            let mut app = app();
+            assert!(can_close(&mut app), "{what}: before");
+            open(&mut app);
+            can_close(&mut app)
+        })
+        .map(|(what, _)| what)
+        .collect();
+    assert!(missed.is_empty(), "closes over {missed:?}");
+}
+
+/// A dialog that holds what was typed or chosen in it holds the update; one that only shows, or asks
+/// again, does not.
+#[test]
+fn an_update_waits_for_a_dialog_with_something_in_it() {
+    let mut app = app();
+    for (name, waits) in [
+        ("font", true),
+        ("paragraph", true),
+        ("find", true),
+        ("link", true),
+        ("pageSetup", true),
+        ("customizeKeyboard", true),
+        ("about", false),
+        ("wordCount", false),
+        ("zoom", false),
+    ] {
+        app.dialog = Dialog::open(name, &mut app);
+        assert!(app.dialog.is_some(), "{name}");
+        assert_eq!(!can_close(&mut app), waits, "{name}");
+    }
+    app.dialog = Some(Dialog::DiscardRecovery { id: "1".into(), name: "Report".into() });
+    assert!(can_close(&mut app), "the copy stays, and is offered again");
+}
+
+/// A server that never answers does not hold updates for good; an answer that still arrives does,
+/// however long.
+#[test]
+fn work_that_stopped_moving_holds_an_update_for_a_while_only() {
+    let mut app = app();
+    let ctx = egui::Context::default();
+    let start = Instant::now();
+    let minutes = |n: u64| start + Duration::from_secs(n * 60);
+    let (stream, deltas, done) = Stream::by_hand();
+    app.ai.ask_for_test(stream);
+    assert!(app.holds_open_work(&ctx, start) && app.holds_open_work(&ctx, minutes(9)));
+    deltas.send("One more sentence.".into()).unwrap();
+    app.ai.poll(&mut app.session);
+    assert!(app.holds_open_work(&ctx, minutes(12)) && app.holds_open_work(&ctx, minutes(21)), "it moved at 12");
+    assert!(!app.holds_open_work(&ctx, minutes(23)), "nothing new in 11 minutes");
+    done.send(Ok("One more sentence.".into())).unwrap();
+    app.ai.poll(&mut app.session);
+    assert!(!app.holds_open_work(&ctx, minutes(24)));
+    // The next piece of work starts anew.
+    app.zotero.busy = Some(localwriter_zotero::client::Command::Refresh);
+    assert!(app.holds_open_work(&ctx, minutes(25)));
+}
+
+#[test]
+fn an_update_waits_for_a_drag_only_while_the_button_is_down() {
+    let mut app = app();
+    let pos = egui::pos2(10.0, 10.0);
+    let button = |pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+    let input = |events| egui::RawInput { events, ..Default::default() };
+    assert!(!update_step(&mut app, input(vec![egui::Event::PointerMoved(pos), button(true)]), Action::None).0);
+    assert!(update_step(&mut app, input(vec![egui::Event::PointerMoved(pos), button(true), button(false)]), Action::None).0);
+}
+
+// ── The close itself ────────────────────────────────────────────────────────────────────────────────────
+
+/// The card closed the window it was drawn in: with another one open, the app stayed, and the update
+/// waited for it for good.
+#[test]
+fn the_close_of_an_update_ends_the_app_with_every_window() {
+    let mut app = app();
+    another_window(&mut app);
+    let link = "https://example.invalid/";
+    assert_eq!(update_step(&mut app, egui::RawInput::default(), Action::OpenUrl(link.into())), (true, vec![]));
+    assert!(!app.quit_requested);
+    assert_eq!(update_step(&mut app, egui::RawInput::default(), Action::Close), (true, vec![]), "no window is closed by itself");
+    assert!(app.quit_requested);
+}
+
+/// The document changed between the card's answer and the close: the question of every close comes up,
+/// nothing is lost.
+#[test]
+fn the_close_of_an_update_still_asks_about_an_unsaved_document() {
+    let mut app = app();
+    change(&mut app);
+    assert_eq!(update_step(&mut app, egui::RawInput::default(), Action::Close), (false, vec![]));
+    assert!(!app.quit_requested && matches!(app.dialog, Some(Dialog::SaveChanges { .. })));
+}
+
+fn a_release() -> craft_update::Release {
+    // No file of it is for any system: not even an app that forgets to refuse gets to the network or to a
+    // file.
+    let nothing = craft_update::Asset { name: "nothing.txt".into(), size: 0, url: String::new(), sha256: None };
+    craft_update::Release {
+        tag: "v99.0.0".into(),
+        version: None,
+        name: "Local Writer v99.0.0".into(),
+        published_at: None,
+        html_url: "https://example.invalid/v99.0.0".into(),
+        notes: String::new(),
+        prerelease: false,
+        assets: vec![nothing],
+    }
+}
+
+fn harness(app: WordApp) -> egui_kittest::Harness<'static, WordApp> {
+    egui_kittest::Harness::builder().with_size(egui::vec2(1200.0, 900.0)).build_ui_state(
+        |ui, app: &mut WordApp| {
+            let ctx = ui.ctx().clone();
+            app.logic(&ctx);
+            app.ui(ui);
+        },
+        app,
+    )
+}
+
+/// The real card, as each frame shows it: over an unsaved document, UPDATE AND RESTART is refused and
+/// nothing is installed.
+///
+/// A program run by cargo is offered only the download, unless a variable says otherwise, and a debug
+/// build alone reads it: the test runs itself again with that variable.
+#[cfg(debug_assertions)]
+#[test]
+fn the_update_card_of_the_frame_refuses_over_an_unsaved_document() {
+    const NAME: &str = "closing::tests::the_update_card_of_the_frame_refuses_over_an_unsaved_document";
+    if std::env::var_os(craft_update::self_update::DEV_VAR).is_none() {
+        let mut again = std::process::Command::new(std::env::current_exe().unwrap());
+        again.args(["--exact", NAME, "--nocapture"]).env(craft_update::self_update::DEV_VAR, "1").env_remove("CRAFT_UPDATE_TEST_DIR");
+        let again = again.output().unwrap();
+        let said = String::from_utf8_lossy(&again.stdout);
+        assert!(again.status.success() && said.contains("1 passed"), "{said}\n{}", String::from_utf8_lossy(&again.stderr));
+        return;
+    }
+    let folder = Folder::new();
+    let mut app = app();
+    change(&mut app);
+    app.updates_rt.updater = updates_ui::updater_in(&folder.0);
+    let mut h = harness(app);
+    h.run_steps(2);
+    h.state_mut().updates_rt.updater.offer(a_release());
+    h.run_steps(3);
+    h.get_by_label("UPDATE AND RESTART").click();
+    h.run_steps(3);
+    h.get_by_label_contains("Save or close your open work first");
+    assert!(h.state().session.dirty && !h.state().quit_requested);
+}
+
+/// The offer is drawn over everything: it goes before the app asks whether to save, whichever command
+/// closes.
+#[test]
+fn the_offer_of_an_update_leaves_before_the_question_about_saving() {
+    type Way = (&'static str, fn(&mut WordApp));
+    let ways: [Way; 5] = [
+        ("Close", |app| {
+            app.run("file.close", json!({})).ok();
+        }),
+        ("New, in one window", |app| {
+            app.windows.single();
+            app.run("file.close", json!({"quit": true})).ok();
+        }),
+        ("the window", |app| assert!(!app.close_requested())),
+        ("Exit", |app| assert!(!app.quit())),
+        ("the window, with the document in another", |app| {
+            another_window(app);
+            app.updates_rt.updater.offer(a_release());
+            assert!(!app.close_requested());
+        }),
+    ];
+    for (way, close) in ways {
+        let mut app = app();
+        change(&mut app);
+        app.updates_rt.updater.offer(a_release());
+        assert!(app.updates_rt.updater.prompt_open());
+        close(&mut app);
+        assert!(matches!(app.dialog, Some(Dialog::SaveChanges { .. })), "{way}: nothing asked");
+        assert!(!app.updates_rt.updater.prompt_open(), "{way}: the offer covers the question");
+    }
+}
+
+/// Every question about saving is asked through the one way that puts the offer away.
+#[test]
+fn nothing_else_opens_the_question_about_saving() {
+    let mut asking = Vec::new();
+    for name in crate::system_tests::sources().iter().filter(|name| name.starts_with("crates/ui-egui/src/")) {
+        let text = crate::system_tests::source(name);
+        let code = text.strip_suffix(crate::system_tests::tests_of(name, &text)).unwrap();
+        let code = crate::system_tests::squeezed(code);
+        asking.extend(code.match_indices("Some(Dialog::SaveChanges{").chain(code.match_indices("Some(dialogs::Dialog::SaveChanges{")).filter_map(
+            |(at, what)| {
+                let made = code[..at].ends_with("self.dialog=") || code[..at].ends_with("app.dialog=");
+                made.then(|| format!("{name}: {}", &code[at..(at + what.len() + 20).min(code.len())]))
+            },
+        ));
+    }
+    assert_eq!(asking.len(), 1, "asks by itself: {asking:#?}");
+}
+
+// ── The end of the session of the system ────────────────────────────────────────────────────────────────
+
+/// Comments typed and not yet sent, in the window drawn and in another, are in the copies.
+#[test]
+fn the_end_of_the_session_takes_the_comments_being_typed() {
+    let folder = Folder::new();
+    let mut app = app();
+    app.session.enable_recovery(folder.0.join("recovery"), std::sync::Arc::new(|| {})).unwrap();
+    let drafts = |app: &mut WordApp, text: &str| {
+        run(app, "select.all", json!({}));
+        run(app, "review.newComment", json!({"text": "First"}));
+        let id = *app.session.doc.comments.keys().next().unwrap();
+        crate::panes::draft_for_test(app, id, text);
+    };
+    drafts(&mut app, "Typed in one");
+    another_window(&mut app);
+    change(&mut app);
+    drafts(&mut app, "Typed in the other");
+    let mut meanwhile = false;
+    let left = app.save_for_session_end(Instant::now() + Duration::from_secs(20), || meanwhile = true);
+    assert!(meanwhile && left == SessionEndCopies::default(), "{left:?}");
+    let mut texts = Vec::new();
+    for d in app.session.documents() {
+        let comments = |s: &mut localwriter_engine::Session| {
+            let parts: Vec<_> = s.doc.comments.values().map(|c| c.part).collect();
+            parts.into_iter().map(|part| s.doc.plain_text(localwriter_doc::StoryRef::Part(part))).collect::<Vec<_>>()
+        };
+        texts.extend(app.session.with_document(d.id, comments).unwrap());
+    }
+    texts.sort();
+    assert_eq!(texts, ["Typed in one", "Typed in the other"]);
+    let copies = std::fs::read_dir(folder.0.join("recovery")).unwrap().flatten().filter(|e| e.path().is_dir()).count();
+    assert_eq!(copies, 2);
+    assert!(app.dialog.is_none() && !app.quit_requested);
+}

@@ -121,6 +121,15 @@ impl Stream {
         Self { deltas, done, cancelled }
     }
 
+    /// A request to nobody, for the tests of what shows or waits for one: what the provider would say
+    /// is sent by hand.
+    #[doc(hidden)]
+    pub fn by_hand() -> (Self, std::sync::mpsc::Sender<String>, std::sync::mpsc::Sender<Result<String, String>>) {
+        let (deltas_tx, deltas) = std::sync::mpsc::channel();
+        let (done_tx, done) = std::sync::mpsc::channel();
+        (Self { deltas, done, cancelled: std::sync::Arc::default() }, deltas_tx, done_tx)
+    }
+
     /// What arrived since the last frame, and the final result once there is one.
     pub fn poll(&self) -> (Vec<String>, Option<Result<String, String>>) {
         let mut pieces = Vec::new();

@@ -2,12 +2,12 @@
 
 use crate::{UiState, WordApp};
 
-use craft_update::updater::{Action, Status, Updater};
+use craft_update::updater::{Status, Updater};
 
 pub(crate) struct Runtime {
-    updater: Updater,
+    pub(crate) updater: Updater,
     /// The desktop app turns the check at start on; tests leave it off.
-    startup_check: bool,
+    pub(crate) startup_check: bool,
     check_requested: bool,
     /// The context of the last frame, to wake the UI when a check is queued from a menu callback.
     repaint: Option<egui::Context>,
@@ -17,22 +17,22 @@ pub(crate) struct Runtime {
 
 impl Default for Runtime {
     fn default() -> Self {
-        Self {
-            updater: Updater::new(&craft_update::suite::LOCALWRITER, env!("CARGO_PKG_VERSION")),
-            startup_check: false,
-            check_requested: false,
-            repaint: None,
-            manual_window_open: false,
-            status_message: None,
-        }
+        Self { updater: detached(), startup_check: false, check_requested: false, repaint: None, manual_window_open: false, status_message: None }
     }
 }
 
-impl WordApp {
-    /// Whether the app asks for a newer release when it starts (off until the desktop app turns it on).
-    pub fn set_startup_update_check(&mut self, on: bool) {
-        self.updates_rt.startup_check = on;
-    }
+/// The updater an app is made with. One with a source of its own has no network and no folders, so
+/// it neither takes the person's `window.lock` nor calls off an update that waits for their window.
+/// The desktop app's own comes from [`WordApp::use_system`].
+fn detached() -> Updater {
+    Updater::new(&craft_update::suite::LOCALWRITER, env!("CARGO_PKG_VERSION"))
+        .with_source(std::sync::Arc::new(|| Err("this window has no access to the network".to_string())))
+}
+
+/// The real thing, but for its folders, which are under `root`.
+#[cfg(test)]
+pub(crate) fn updater_in(root: &std::path::Path) -> Updater {
+    Updater::new(&craft_update::suite::LOCALWRITER, env!("CARGO_PKG_VERSION")).with_paths(craft_update::Paths::under(root))
 }
 
 pub(crate) fn check(app: &mut WordApp) {
@@ -61,13 +61,7 @@ pub(crate) fn tick(app: &mut WordApp, ctx: &egui::Context) {
 }
 
 pub(crate) fn show(app: &mut WordApp, ctx: &egui::Context) {
-    // The restart helper is scheduled before the app closes, so no update starts over unsaved work.
-    let clean = !(app.session.dirty || app.save_unconfirmed() || app.printing.busy() || crate::panes::has_comment_drafts(app));
-    match app.updates_rt.updater.show_if(ctx, clean) {
-        Action::OpenUrl(url) => ctx.open_url(egui::OpenUrl::new_tab(url)),
-        Action::Close => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
-        Action::None => {}
-    }
+    app.update_step(ctx, Updater::show_if);
     // The window answers Help ▸ Check for Updates, so it follows the updater's status.
     let rt = &mut app.updates_rt;
     (rt.manual_window_open, rt.status_message) = match rt.updater.status() {
@@ -117,14 +111,12 @@ pub(crate) fn show(app: &mut WordApp, ctx: &egui::Context) {
     }
 }
 
-/// Test hook: the app's updater answers `release` as the newer version, with no network and no
-/// pinned-version file of the user's; the next `check` brings up the update card.
+/// Test hook: the app's updater answers `release` as the newer version, with no network; the next
+/// `check` brings up the update card.
 #[cfg(test)]
 pub(crate) fn offer_for_test(app: &mut WordApp, release: craft_update::Release) {
-    let pins = std::env::temp_dir().join("localwriter-offer-for-test-no-such-dir").join("versions.json");
     app.updates_rt.updater = Updater::new(&craft_update::suite::LOCALWRITER, env!("CARGO_PKG_VERSION"))
-        .with_source(std::sync::Arc::new(move || Ok(Some(release.clone()))))
-        .with_pins_path(pins);
+        .with_source(std::sync::Arc::new(move || Ok(Some(release.clone()))));
     check(app);
 }
 
@@ -138,13 +130,10 @@ mod tests {
     use super::*;
     use crate::UiState;
 
-    /// An app whose updater answers "nothing newer" without touching the network or the user's
-    /// version choices.
+    /// An app whose updater answers "nothing newer" without touching the network.
     fn app_up_to_date() -> WordApp {
         let mut app = WordApp::new(localwriter_engine::Session::new(localwriter_engine::sample::sample_document()), crate::Services::default());
-        let pins = std::env::temp_dir().join("localwriter-updates-ui-tests-no-such-dir").join("versions.json");
-        app.updates_rt.updater =
-            Updater::new(&craft_update::suite::LOCALWRITER, env!("CARGO_PKG_VERSION")).with_source(Arc::new(|| Ok(None))).with_pins_path(pins);
+        app.updates_rt.updater = Updater::new(&craft_update::suite::LOCALWRITER, env!("CARGO_PKG_VERSION")).with_source(Arc::new(|| Ok(None)));
         app
     }
 

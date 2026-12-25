@@ -47,6 +47,17 @@ pub struct ZoteroLink {
 }
 
 impl ZoteroLink {
+    /// What the command in flight says of itself, for a wait that ends when nothing moves.
+    pub(crate) fn progress(&self) -> Option<String> {
+        self.busy.as_ref().map(|command| format!("zotero {command:?} {};", self.methods.len()))
+    }
+
+    /// An alert from Zotero.
+    #[cfg(test)]
+    pub(crate) fn alert_for_test(&mut self) {
+        self.alert = Some(Alert { text: "Keep going?".into(), buttons: 1, reply: std::sync::mpsc::channel().0 });
+    }
+
     /// Whether an alert from Zotero is waiting for an answer.
     pub(crate) fn alert_open(&self) -> bool {
         self.alert.is_some()
