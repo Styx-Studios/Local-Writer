@@ -72,7 +72,7 @@ pub fn stop(app: &mut WordApp) -> bool {
 fn on_page(rects: &[Rect], layout: &DocLayout, scale: f32, page: usize, p: Pos2) -> Option<(f32, f32)> {
     let r = rects.get(page)?;
     let scale = layout.pages.get(page).filter(|pg| pg.w > 0.0).map_or(scale, |pg| r.width() / pg.w);
-    (scale > 0.0).then(|| ((p.x - r.min.x) / scale, (p.y - r.min.y) / scale))
+    (scale > 0.0).then_some(((p.x - r.min.x) / scale, (p.y - r.min.y) / scale))
 }
 
 /// Mouse input while a tool is on; `false` (nothing done) when none is, so the caret logic runs.
