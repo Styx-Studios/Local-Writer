@@ -68,6 +68,40 @@ changing anything:** the rules below are the summary, not the whole.
 - `xtask/` — build/CI tasks (`cargo xtask ci`, `fmt`)
 - `scripts/check-mirror.sh` — checks the crates and assets (`craft-fonts`) mirrored from `local-libs` against the source (CI and `xtask ci`)
 
+## Opening the window (`apps/localwriter/src/main.rs`)
+- **The first statement of `main` answers the OpenGL probe**, and nothing may come before it: the copy of the app that
+  tries the driver runs `main` down to there. A unit test checks the source, and `tests/it/opengl_probe_copy.rs` runs the
+  copy (only once the source has passed). Then the command line (`args.rs`): what only prints or is refused (an unknown
+  option, named without what is stuck to it, code 2) ends before any folder is moved, any dictionary written or any log
+  opened; `tests/it` holds it to that in a profile of its own. After `--` everything is a file.
+- **`craft_platform::graphics::Launch`** opens the window: on Windows it chooses the backends (DirectX 12 with the system's
+  own shader compiler; OpenGL only where DirectX 12 has no usable GPU and the driver loads in a copy; `WGPU_BACKEND` decides
+  alone) and starts a second time when the first finds no graphics. When nothing opens it says so in the language of
+  the preferences (`language.rs`; on stderr with `--control`), the exit code is not 0, and `logs/graphics.log` in the settings
+  folder has the record. The app's own is `indirect_validation.rs` alone (macOS on Intel).
+- **Preferences** (`prefs.rs`) are merged into `ui.json` a few seconds after they change, when the session of the system
+  ends and at exit, always under the file's lock and through a temporary file: another window's changes are kept.
+- **No test reaches the system of whoever runs it**: an app is made without the network, the AI connections and the
+  voice, and only `main` calls `WordApp::use_system` (`crates/ui-egui/src/system.rs`). `system_tests.rs` reads the sources
+  and lists the files that may name each way to the system.
+
+## Closing the app (`crates/ui-egui/src/closing.rs`)
+- **An update** closes through the normal path, whose question covers documents alone, so it waits while
+  `holds_open_work` says so: an unsaved document (a comment being typed included); in any window, the question about saving, a dialog
+  with something typed or chosen (`holds` is an exhaustive match: a new dialog has to be placed), a colour being mixed, the
+  password that restricts editing, a file dialog or list, a save that a command waits for; the AI's connections and "Write with AI";
+  a question of Zotero's; printing; the button of the mouse down or a text field with the keyboard; an answer of the AI or a
+  command of Zotero's. Everything there ends by itself or is on the screen. An answer or a command that says nothing
+  new for 10 minutes stops counting.
+- **The question about saving** goes through `ask_to_save`, which puts the update's offer away: it is drawn over all.
+- **The end of the Windows session** asks nothing: `on_session_end` writes a recovery copy of every changed document, whatever
+  is left of its interval, and the preferences, waiting 1.5 seconds at most in each of the two phases. A copy the disk refused is tried once in each phase; one still being
+  written goes on while the process lives, and the previous one stays whole meanwhile.
+- **What a close still loses.** An update: a question typed and not sent to the AI, the conversation, and an answer not
+  inserted; work stopped for more than 10 minutes. The end of the session: that, **a document with a password**
+  (a copy would be plain text on the disk; the log has how many), any dialog, a print job on its way, and what is being composed in
+  an input method. A power cut or a crash: also up to 10 seconds of changes.
+
 ## Agent-native (MCP)
 The app is agent-native from its origin (inherited from wordcraft): `crates/mcp` (stdio server + headless/remote
 backends), `crates/control-key` (control channel key, in a file or

@@ -47,8 +47,10 @@ the shortcut, so the controls after it are not walked by the test.
 
 ## Download
 
-Windows 10/11 (x64): `.msi` installer for all users (needs admin), `-user` `.msi` installer for your
-account only (no admin), or portable `.zip`. Linux (x86_64): `.AppImage`, `.deb`, `.rpm`, Arch
+Windows 10 version 1709 or later, 64-bit: `.msi` installer for all users (needs admin), `-user` `.msi`
+installer for your account only (no admin), or portable `.zip`. Without a graphics card that DirectX 12 or
+OpenGL can use, the processor draws the window, more slowly; if nothing can draw it, the app says so and
+does not open. Linux (x86_64): `.AppImage`, `.deb`, `.rpm`, Arch
 `.pkg.tar.zst` or `.tar.gz`, and the command-line tool on its own. All in
 [Releases](https://github.com/Styx-Studios/Local-Writer/releases/latest). macOS is not published.
 

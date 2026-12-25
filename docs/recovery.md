@@ -33,7 +33,11 @@ unsaved documents leaves a copy of each, and the next start lists them all.
 | Close without saving (Don't Save, `file.closeDocument`) | Deleted on the next worker cycle |
 | Don't Save when quitting | Deleted before the app exits |
 | Clean exit | Waits for the worker, then deletes the copies of documents saved, closed or protected since their last copy; dirty documents keep theirs |
+| End of the system's session (sign out, shut down) | Written at once for every dirty document, whatever is left of its interval, waiting 1.5 seconds at most in each of Windows' two phases; nothing is asked. Documents with a password get none, and lose what was not saved |
 | Crash | Kept |
+
+A deletion that fails (another program has the file open) is tried again every ten seconds and at the exit; the
+copy is listed meanwhile.
 
 ## Storage and timing
 
@@ -48,7 +52,8 @@ making it active, and queues at most one job. A document is snapshotted at most 
 seconds, and only when its revision changes. Only a document whose copy is due is cloned (the
 shared document model) for the worker. Encoding, file I/O, full-document validation and discovery run on the worker.
 An unchanged document does not schedule repeated recovery repaints. The most recent edits can
-be lost if a crash happens before the next snapshot or while its write is still pending.
+be lost if a crash happens before the next snapshot or while its write is still pending. At the end of the
+system's session a write still pending goes on while the process lives; the previous copy stays valid.
 
 Version 1 snapshots wrap the native JSON document with an id, document name, timestamp and
 monotonic generation. Native JSON now includes media bytes, opaque preserved parts, and
@@ -75,7 +80,7 @@ Copies are retained until saved or explicitly discarded; there is no automatic a
 Over-limit writes report an error and retain the previous valid copy. A failure caused by the
 snapshot itself (the size limit, the folder or disk budget, a value the format cannot keep) is
 not retried until the document changes; other failures, such as a lock or I/O error, are tried
-again at the next interval. Base64 takes 4/3 of a part's size (a 27 MiB picture makes a 36 MiB
+again at the next interval. The end of the system's session tries both once more. Base64 takes 4/3 of a part's size (a 27 MiB picture makes a 36 MiB
 copy), and DOCX compresses, so a copy can still be larger than the DOCX it came from. This first
 version has a fixed
 interval, English fallback for new labels, and no cloud or version-history recovery.

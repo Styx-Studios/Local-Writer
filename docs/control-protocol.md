@@ -23,7 +23,8 @@ writes a new key. `LOCALWRITER_PROFILE_DIR` overrides the whole profile folder f
 including recovery copies. See [local recovery](recovery.md). `<settings>` is the folder that holds the preferences: on Linux
 `$XDG_CONFIG_HOME/localwriter` (by default `~/.config/localwriter`), on macOS
 `~/Library/Application Support/LocalWriter`, on Windows `%APPDATA%\LocalWriter`. `<instance>` is the
-Flatpak instance id inside Flatpak, and `local-<port>` otherwise. On Unix the file has mode 0600.
+Flatpak instance id inside Flatpak, and `local-<port>` otherwise. On Unix the file has mode 0600; on
+Windows it has the permissions of its folder, which other accounts of the computer normally can't read.
 
 ```sh
 cat ~/.config/localwriter/control-key.local-7981   # Linux, outside Flatpak, port 7981
@@ -40,6 +41,8 @@ cat ~/.config/localwriter/control-key.local-7981   # Linux, outside Flatpak, por
 - A connection that sends no authorised request within 30 s of being accepted is closed. That is
   one limit: blank lines and bad JSON do not extend it. After an authorised request the
   connection may stay idle.
+- Up to 16 connections may wait for their first authorised request at the same time. One more gets
+  `{"ok": false, "error": "too many connections waiting to authenticate; try again later"}` and is closed.
 
 `localwriter-cli mcp --connect` takes the key from `LOCALWRITER_CONTROL_KEY`, or else from the key
 file for the port it connects to, and reads it again on every new connection (the app may have
