@@ -29,7 +29,10 @@ type KeyFinder = Box<dyn Fn(&str) -> Result<String, String> + Send>;
 /// A running LocalWriter app, reached through its loopback control port.
 pub struct Remote {
     addr: String,
-    conn: Option<(BufReader<TcpStream>, TcpStream)>,
+    /// The one handle to the socket, to write on too: on Windows every program started meanwhile
+    /// inherits the second that `TcpStream::try_clone` makes, and the app then doesn't see this side
+    /// close.
+    conn: Option<BufReader<TcpStream>>,
     next_id: u64,
     /// Whether a connection ever succeeded (`lazy` starts without one; the app may open later).
     connected: bool,
@@ -162,8 +165,7 @@ impl Remote {
                     // The app answers within 60 s (its own timeout); leave headroom.
                     s.set_read_timeout(Some(Duration::from_secs(90))).ok();
                     self.send_key = may_send_key(&self.addr, s.peer_addr().ok());
-                    let read = s.try_clone()?;
-                    self.conn = Some((BufReader::new(read), s));
+                    self.conn = Some(BufReader::new(s));
                     self.connected = true;
                     return Ok(());
                 }
@@ -189,9 +191,10 @@ impl Remote {
     }
 
     fn roundtrip(&mut self, line: &str) -> std::io::Result<String> {
-        let Some((reader, writer)) = self.conn.as_mut() else {
+        let Some(reader) = self.conn.as_mut() else {
             return Err(std::io::Error::new(std::io::ErrorKind::NotConnected, "not connected"));
         };
+        let writer = reader.get_mut();
         writer.write_all(line.as_bytes())?;
         writer.write_all(b"\n")?;
         writer.flush()?;
@@ -357,6 +360,50 @@ mod tests {
         assert_eq!(targets("LOCALHOST:7981").unwrap(), vec![at]);
         assert_eq!(targets("127.0.0.1:7981").unwrap(), vec![at]);
         assert_eq!(targets("[::1]:7981").unwrap(), vec!["[::1]:7981".parse::<SocketAddr>().unwrap()]);
+    }
+
+    /// A program that a test starts and that lives until its standard input closes: this test, run by
+    /// itself again.
+    #[test]
+    fn a_program_that_waits() {
+        if std::env::var_os(WAITS).is_some() {
+            println!("waiting");
+            let _ = std::io::stdin().read_line(&mut String::new());
+        }
+    }
+
+    const WAITS: &str = "LOCALWRITER_TEST_PROGRAM_WAITS";
+
+    struct Program(std::process::Child);
+
+    impl Drop for Program {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    #[test]
+    fn a_program_started_meanwhile_does_not_keep_the_connection_open() {
+        let app = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let addr = app.local_addr().unwrap().to_string();
+        let remote = Remote::connect_with(&addr, Box::new(|_| Ok("key".into()))).unwrap();
+        let (mut seen, _) = app.accept().unwrap();
+        seen.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let mut program = Program(
+            std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "backend::tests::a_program_that_waits", "--nocapture"])
+                .env(WAITS, "1")
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .spawn()
+                .unwrap(),
+        );
+        let mut said = BufReader::new(program.0.stdout.take().unwrap()).lines();
+        assert!(said.any(|line| line.is_ok_and(|line| line.contains("waiting"))), "the program did not start");
+        drop(remote);
+        assert_eq!(std::io::Read::read(&mut seen, &mut [0; 1]).expect("the program holds the connection"), 0);
+        assert!(program.0.try_wait().unwrap().is_none(), "the program ended before the connection was looked at");
     }
 
     /// A stand-in for the app on 127.0.0.1: every request line goes to the returned channel and
