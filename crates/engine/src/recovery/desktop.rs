@@ -49,9 +49,44 @@ impl From<&str> for SaveError {
         message.to_owned().into()
     }
 }
+/// Why a record could not be locked or deleted.
+#[derive(Debug, PartialEq, Eq)]
+enum RecordError {
+    /// Another window has it open: the work in it is that window's.
+    InUse,
+    /// Another window wrote it after the copy that was to go.
+    Changed,
+    Failed(String),
+}
+impl std::fmt::Display for RecordError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::InUse => f.write_str("recovery copy is in use by another window"),
+            Self::Changed => f.write_str("recovery copy has newer work from another window; it was not deleted"),
+            Self::Failed(message) => f.write_str(message),
+        }
+    }
+}
+impl From<String> for RecordError {
+    fn from(message: String) -> Self {
+        Self::Failed(message)
+    }
+}
+impl From<RecordError> for String {
+    fn from(e: RecordError) -> Self {
+        e.to_string()
+    }
+}
+impl From<RecordError> for SaveError {
+    fn from(e: RecordError) -> Self {
+        e.to_string().into()
+    }
+}
 struct Entry {
     info: RecoveryInfo,
     path: PathBuf,
+    /// The newest generation in the record when it was read, readable or not.
+    newest: u64,
 }
 struct Store {
     root: PathBuf,
@@ -169,25 +204,65 @@ impl Store {
         paths.sort_by_key(|p| std::cmp::Reverse(generation(p)));
         Ok(paths)
     }
+    /// The newest generation in a record's folder, 0 when it has none.
+    fn newest(dir: &Path) -> Result<u64, String> {
+        Ok(Self::files(dir)?.first().and_then(|p| generation(p)).unwrap_or(0))
+    }
+    /// The newest readable copy in a record's folder, and whether another could not be read.
+    fn read(dir: &Path, id: &str) -> Result<(Option<Entry>, bool), String> {
+        let files = Self::files(dir)?;
+        let newest = files.first().and_then(|p| generation(p)).unwrap_or(0);
+        let mut unreadable = false;
+        for path in files {
+            match read_snapshot(&path) {
+                Ok(s) if s.info.id == id && Some(s.generation) == generation(&path) => {
+                    return Ok((Some(Entry { info: s.info, path, newest }), unreadable));
+                }
+                Ok(_) => {
+                    unreadable = true;
+                    log::warn!("recovery: mismatched record {}", path.display());
+                }
+                Err(e) => {
+                    unreadable = true;
+                    log::warn!("recovery: unreadable {}: {e}", path.display());
+                }
+            }
+        }
+        Ok((None, unreadable))
+    }
+    /// The generation of record `id` that this store lists, 0 for none.
+    fn listed(&self, id: &str) -> u64 {
+        self.entries.get(id).map_or(0, |e| e.newest)
+    }
+    /// Reads record `id` again, which another window wrote since it was listed.
+    fn list_again(&mut self, id: &str) -> Result<(), String> {
+        if let (Some(entry), _) = Self::read(&self.root.join(id), id)? {
+            self.entries.insert(id.to_owned(), entry);
+        }
+        Ok(())
+    }
     /// Locks a record's `owner.lock`, retrying [`LOCK_RETRIES`] times 10 ms apart.
-    fn lock(&self, id: &str) -> Result<File, String> {
+    fn lock(&self, id: &str) -> Result<File, RecordError> {
         if !id_ok(id) {
-            return Err("invalid recovery id".into());
+            return Err(RecordError::Failed("invalid recovery id".into()));
         }
         let file = private_file(&self.root.join(id).join("owner.lock"), false).map_err(|e| e.to_string())?;
         // A process another part of the app (or a test) is starting holds the lock for a moment
         // (a forked child shares it until it execs): wait that out, but not a live owner.
-        for _ in 0..LOCK_RETRIES {
+        let mut tries = 0;
+        loop {
             match file.try_lock() {
                 Ok(()) => return Ok(file),
-                Err(std::fs::TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(10)),
-                Err(e) => return Err(format!("recovery copy is in use or cannot be locked: {e}")),
+                Err(fs::TryLockError::WouldBlock) if tries >= LOCK_RETRIES => return Err(RecordError::InUse),
+                Err(fs::TryLockError::WouldBlock) => {
+                    tries += 1;
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(fs::TryLockError::Error(e)) => return Err(RecordError::Failed(format!("recovery copy cannot be locked: {e}"))),
             }
         }
-        file.try_lock().map_err(|e| format!("recovery copy is in use or cannot be locked: {e}"))?;
-        Ok(file)
     }
-    fn acquire(&mut self, id: &str) -> Result<(), String> {
+    fn acquire(&mut self, id: &str) -> Result<(), RecordError> {
         if !self.locks.contains_key(id) {
             let lock = self.lock(id)?;
             self.locks.insert(id.to_string(), lock);
@@ -220,27 +295,16 @@ impl Store {
                     fs::remove_file(entry.path()).map_err(|e| e.to_string())?;
                 }
             }
-            for path in Self::files(&dir)? {
-                match read_snapshot(&path) {
-                    Ok(s) if s.info.id == id && Some(s.generation) == generation(&path) => {
-                        entries.insert(id.to_string(), Entry { info: s.info, path });
-                        break;
-                    }
-                    Ok(_) => {
-                        unreadable = true;
-                        log::warn!("recovery: mismatched record {}", path.display());
-                    }
-                    Err(e) => {
-                        unreadable = true;
-                        log::warn!("recovery: unreadable {}: {e}", path.display());
-                    }
-                }
+            let (entry, some_unreadable) = Self::read(&dir, id)?;
+            unreadable |= some_unreadable;
+            if let Some(entry) = entry {
+                entries.insert(id.to_string(), entry);
             }
             drop(guard);
             // A crash before the first commit leaves no document to recover. Reclaim
             // that slot only under a fresh lock and the discard path's entry checks.
             if Self::files(&dir)?.is_empty()
-                && let Err(e) = self.discard(id)
+                && let Err(e) = self.discard(id, 0)
             {
                 log::warn!("recovery: cannot remove empty record: {e}");
             }
@@ -269,7 +333,7 @@ impl Store {
         // A record containing any committed generation is never removed here.
         if result.is_err()
             && Self::files(&self.root.join(&id)).is_ok_and(|files| files.is_empty())
-            && let Err(e) = self.discard(&id)
+            && let Err(e) = self.discard(&id, 0)
         {
             log::warn!("recovery: cannot remove failed empty record: {e}");
         }
@@ -311,7 +375,7 @@ impl Store {
             // A new generation is never written over the last valid file.
             fs::rename(&tmp, &final_path).map_err(|e| e.to_string())?;
             sync_dir(&dir).map_err(|e| e.to_string())?;
-            self.entries.insert(s.info.id.clone(), Entry { info: s.info, path: final_path.clone() });
+            self.entries.insert(s.info.id.clone(), Entry { info: s.info, path: final_path.clone(), newest: s.generation });
             for old in Self::files(&dir)?.into_iter().filter(|p| p != &final_path && Some(p) != previous.as_ref()) {
                 if let Err(e) = fs::remove_file(old) {
                     log::warn!("recovery: cannot prune old generation: {e}");
@@ -328,19 +392,37 @@ impl Store {
         if !self.entries.contains_key(id) {
             return Err("no such recovery copy".into());
         }
-        self.acquire(id)?;
+        if !self.locks.contains_key(id) {
+            let lock = self.lock(id)?;
+            // Another window may have had it since it was listed: the older copy would lose its work,
+            // and the next one written here would prune the newer.
+            if Self::newest(&self.root.join(id))? != self.listed(id) {
+                self.list_again(id)?;
+            }
+            self.locks.insert(id.to_owned(), lock);
+        }
         read_snapshot(&self.entries.get(id).ok_or("no such recovery copy")?.path)
     }
-    fn discard(&mut self, id: &str) -> Result<(), String> {
+    /// Deletes record `id` if its newest generation is still `copy` (0: none), the one that was to
+    /// go. A record this store has locked is its own, and nobody else has written it.
+    fn discard(&mut self, id: &str, copy: u64) -> Result<(), RecordError> {
         if !id_ok(id) {
-            return Err("invalid recovery id".into());
+            return Err(RecordError::Failed("invalid recovery id".into()));
         }
         let dir = self.root.join(id);
         if !dir.exists() {
             self.entries.remove(id);
             return Ok(());
         }
-        self.acquire(id)?;
+        if !self.locks.contains_key(id) {
+            // Only a record that was checked stays locked.
+            let lock = self.lock(id)?;
+            if Self::newest(&dir)? > copy {
+                self.list_again(id)?;
+                return Err(RecordError::Changed);
+            }
+            self.locks.insert(id.to_owned(), lock);
+        }
         for entry in fs::read_dir(&dir).map_err(|e| e.to_string())? {
             let entry = entry.map_err(|e| e.to_string())?;
             let name = entry.file_name();
@@ -348,7 +430,7 @@ impl Store {
                 || generation(&entry.path()).is_some()
                 || name.to_str().is_some_and(|n| n.strip_prefix("pending-").and_then(|n| n.strip_suffix(".tmp")).is_some_and(id_ok));
             if !known || !entry.file_type().map_err(|e| e.to_string())?.is_file() {
-                return Err("recovery folder contains an unexpected entry".into());
+                return Err(RecordError::Failed("recovery folder contains an unexpected entry".into()));
             }
         }
         for p in Self::files(&dir)? {
@@ -396,9 +478,19 @@ enum Job {
     Save(Box<Snapshot>, u64),
     Scan,
     Load(String, Request),
-    /// Delete a record: an open document's copy it no longer needs, a closed document's, or one
-    /// from an earlier run that the user discarded (`None`).
-    Discard(String, Option<u64>),
+    Discard(Deletion),
+}
+/// A record to delete.
+#[derive(Clone)]
+struct Deletion {
+    id: String,
+    /// The open document whose slot has the record. `None`: a closed document's, or one from an
+    /// earlier run that the user discarded.
+    document: Option<u64>,
+    /// The generation that was to go, when an earlier attempt failed; else the one the store lists.
+    copy: Option<u64>,
+    /// Somebody waits for the answer: a failure is said, however many there were before.
+    asked: bool,
 }
 enum Outcome {
     Done,
@@ -412,8 +504,8 @@ pub(crate) struct Event {
     permanent: bool,
     /// The open document a failed save or discard was for.
     document: Option<u64>,
-    /// The record a failed discard was for.
-    discard: Option<String>,
+    /// The discard that failed, and whether to try it again.
+    discard: Option<(Deletion, bool)>,
 }
 /// Who asked for a restore, and whether the copy replaces that document (an untouched blank
 /// one) or opens as another document.
@@ -510,6 +602,10 @@ struct Closed {
     id: String,
     /// The worker has the deletion.
     queued: bool,
+    /// The open document it was a copy of, if it still is one: no password until the copy is gone.
+    document: Option<u64>,
+    /// The generation to delete, from the first attempt on ([`Deletion::copy`]).
+    copy: Option<u64>,
     /// The last deletion failed: it is tried again from then on, and the copy is listed meanwhile,
     /// for the user to restore or discard.
     retry: Option<Instant>,
@@ -565,15 +661,20 @@ impl Recovery {
                         }
                         Job::Scan => store.scan().map(|_| Outcome::Done),
                         Job::Load(id, request) => store.load(&id).map(|s| Outcome::Loaded(Box::new(s), request)),
-                        Job::Discard(id, d) => {
-                            document = d;
-                            let r = store.discard(&id).map(|_| Outcome::Discarded(id.clone()));
-                            discard = Some(id);
-                            r
+                        Job::Discard(mut d) => {
+                            document = d.document;
+                            let copy = *d.copy.get_or_insert_with(|| store.listed(&d.id));
+                            store.discard(&d.id, copy).map(|()| Outcome::Discarded(d.id.clone())).map_err(|e| {
+                                // Another window's work is not deleted later either, when that window
+                                // is gone.
+                                let again = matches!(e, RecordError::Failed(_));
+                                discard = Some((d, again));
+                                e.to_string()
+                            })
                         }
                     };
                     if result.is_ok() {
-                        (document, discard) = (None, None);
+                        document = None;
                     }
                     if events.send(Event { documents: store.inventory(), outcome: result, permanent, document, discard }).is_err() {
                         break;
@@ -640,30 +741,40 @@ impl Recovery {
             }
         }
     }
-    /// Run `job` now and wait for its answer.
-    fn run_now(&mut self, job: Job) -> Result<Event, String> {
-        self.queue(job)?;
-        self.receive(true).ok_or_else(|| "recovery worker is unavailable".to_string())
-    }
-    /// Discard record `id` now (the worker must be idle) and wait for it.
-    pub fn discard_now(&mut self, id: &str, document: Option<u64>) -> Result<Event, String> {
-        self.run_now(Job::Discard(id.into(), document))
-    }
-    /// [`Self::discard_now`], waiting only until `deadline` if there is one. `None`: the worker still
-    /// has it, and its answer comes with a later [`Self::receive`].
-    pub fn discard_by(&mut self, id: &str, document: Option<u64>, deadline: Option<Instant>) -> Result<Option<Event>, String> {
-        let Some(deadline) = deadline else { return self.discard_now(id, document).map(Some) };
-        self.queue(Job::Discard(id.into(), document))?;
-        if let Some(c) = self.closed.iter_mut().find(|c| c.id == id) {
+    /// Queue the deletion of record `id`: of the copy it was first tried on, if it was.
+    fn queue_deletion(&mut self, id: &str, document: Option<u64>, asked: bool) -> Result<(), String> {
+        let at = self.closed.iter().position(|c| c.id == id);
+        let copy = at.and_then(|at| self.closed.get(at)).and_then(|c| c.copy);
+        self.queue(Job::Discard(Deletion { id: id.to_owned(), document, copy, asked }))?;
+        if let Some(c) = at.and_then(|at| self.closed.get_mut(at)) {
             c.queued = true;
         }
+        Ok(())
+    }
+    /// Discard record `id` now (the worker must be idle) and wait for it: the caller answers for it.
+    pub fn discard_now(&mut self, id: &str, document: Option<u64>) -> Result<Event, String> {
+        self.queue_deletion(id, document, true)?;
+        self.receive(true).ok_or_else(|| "recovery worker is unavailable".to_string())
+    }
+    /// Discard record `id`, waiting only until `deadline` if there is one. `None`: the worker still
+    /// has it, and its answer comes with a later [`Self::receive`].
+    pub fn discard_by(&mut self, id: &str, document: Option<u64>, deadline: Option<Instant>) -> Result<Option<Event>, String> {
+        self.queue_deletion(id, document, false)?;
+        let Some(deadline) = deadline else {
+            return self.receive(true).map(Some).ok_or_else(|| "recovery worker is unavailable".to_string());
+        };
         Ok(self.receive_by(deadline))
     }
-    /// A closed document's record: deleted at the next chance, and not listed meanwhile.
-    pub fn close(&mut self, id: String) {
+    /// The record of `document`, closed or going on without it: deleted at the next chance, and not
+    /// listed meanwhile.
+    pub fn close(&mut self, id: String, document: u64) {
         if !self.closed.iter().any(|c| c.id == id) {
-            self.closed.push(Closed { id, queued: false, retry: None });
+            self.closed.push(Closed { id, queued: false, document: Some(document), copy: None, retry: None });
         }
+    }
+    /// The records waiting to be deleted that were copies of `document`.
+    pub fn closed_of(&self, document: u64) -> Vec<String> {
+        self.closed.iter().filter(|c| c.document == Some(document)).map(|c| c.id.clone()).collect()
     }
     /// Records the open documents of this process don't hold any more and that are about to be
     /// deleted. One whose deletion failed is not here: it is listed.
@@ -674,16 +785,18 @@ impl Recovery {
     pub fn to_delete(&self) -> Vec<String> {
         self.closed.iter().filter(|c| !c.queued).map(|c| c.id.clone()).collect()
     }
-    /// The deletion of record `id` failed: it stays pending. Whether it had failed before.
-    fn deletion_failed(&mut self, id: &str, now: Instant) -> bool {
+    /// The deletion of a record that no open document has failed: it stays pending, for the same copy.
+    /// Whether it had failed before.
+    fn deletion_failed(&mut self, d: Deletion, now: Instant) -> bool {
         let retry = Some(now + INTERVAL);
-        match self.closed.iter_mut().find(|c| c.id == id) {
+        match self.closed.iter_mut().find(|c| c.id == d.id) {
             Some(c) => {
                 c.queued = false;
+                c.copy = d.copy;
                 std::mem::replace(&mut c.retry, retry).is_some()
             }
             None => {
-                self.closed.push(Closed { id: id.to_owned(), queued: false, retry });
+                self.closed.push(Closed { id: d.id, queued: false, document: None, copy: d.copy, retry });
                 false
             }
         }
@@ -699,19 +812,28 @@ impl Recovery {
             }
             Ok(Outcome::Loaded(s, request)) => Applied::Loaded(s, request),
             Err(message) => {
-                // An open document's slot keeps its own retry; any other record waits here.
-                let again = match (&e.discard, e.document) {
-                    (Some(id), None) => self.deletion_failed(id, Instant::now()),
+                let discard = e.discard.is_some();
+                // An open document's slot keeps its own retry; any other record waits here, unless the
+                // copy is another window's: that one is given up, and listed again.
+                let repeated = match e.discard {
+                    Some((d, true)) if d.document.is_none() => {
+                        let asked = d.asked;
+                        self.deletion_failed(d, Instant::now()) && !asked
+                    }
+                    Some((d, false)) => {
+                        self.closed.retain(|c| c.id != d.id);
+                        false
+                    }
                     _ => false,
                 };
-                if again {
-                    // Said the first time; the page still lists the copy.
+                if repeated {
+                    // Said the first time, and nobody asked again; the page still lists the copy.
                     log::warn!("recovery: a copy still can't be deleted: {message}");
                 } else {
                     self.error = Some(message);
                 }
                 match e.document {
-                    Some(document) => Applied::Failed { document, discard: e.discard.is_some(), permanent: e.permanent },
+                    Some(document) => Applied::Failed { document, discard, permanent: e.permanent },
                     None => Applied::Nothing,
                 }
             }
@@ -726,18 +848,14 @@ impl Recovery {
         }
         if let Some(at) = self.closed.iter().position(|c| !c.queued && c.retry.is_none_or(|t| now >= t)) {
             let id = self.closed.get(at).map(|c| c.id.clone()).ok_or("recovery record list changed")?;
-            self.queue(Job::Discard(id, None))?;
-            if let Some(c) = self.closed.get_mut(at) {
-                c.queued = true;
-            }
-            return Ok(());
+            return self.queue_deletion(&id, None, false);
         }
         for d in docs {
             if !d.wants_copy {
                 if let Some(id) = d.slot.id.clone()
                     && d.slot.retry.is_none_or(|t| now >= t)
                 {
-                    return self.queue(Job::Discard(id, Some(d.id)));
+                    return self.queue_deletion(&id, Some(d.id), false);
                 }
                 continue;
             }
@@ -815,7 +933,8 @@ impl Recovery {
         if !self.documents.iter().any(|d| d.id == id) {
             return Err("no such recovery copy".into());
         }
-        self.queue(Job::Discard(id.into(), None))
+        // The copy listed now, whatever an earlier click was for.
+        self.queue(Job::Discard(Deletion { id: id.into(), document: None, copy: None, asked: true }))
     }
     pub fn refresh(&mut self) -> Result<(), String> {
         self.queue(Job::Scan)
@@ -1142,12 +1261,12 @@ mod tests {
         let mut other = Store::new(t.0.clone()).unwrap();
         other.scan().unwrap();
         assert!(other.inventory().is_empty());
-        assert!(other.discard(&id).is_err());
-        assert!(other.discard("../outside").is_err());
+        assert_eq!(other.discard(&id, 1), Err(RecordError::InUse));
+        assert!(other.discard("../outside", 1).is_err());
         drop(owner);
         other.scan().unwrap();
         assert_eq!(other.inventory().len(), 1);
-        other.discard(&id).unwrap();
+        other.discard(&id, 1).unwrap();
         assert!(!t.0.join(id).exists(), "discard must release the record slot");
     }
 
@@ -1636,5 +1755,179 @@ mod tests {
         assert_eq!(s.doc.plain_text(StoryRef::Body), "Closed draft");
         s.finish_recovery();
         assert_eq!(records(&t.0), [id], "deleted under the document that keeps it");
+    }
+
+    /// Record `id` can be locked: the window that had it is gone, its worker too.
+    fn released(root: &Path, id: &str) {
+        let end = Instant::now() + Duration::from_secs(5);
+        while Store::new(root.to_owned()).unwrap().lock(id).is_err() {
+            assert!(Instant::now() < end, "the record is still locked");
+        }
+    }
+    /// An earlier run's copy ("Left behind") in `root`, and a window that lists it.
+    fn listed(root: &Path) -> (Session, String) {
+        let mut left = session(root);
+        left.run("text.insert", &json!({"text": "Left behind"})).unwrap();
+        save_now(&mut left);
+        drop(left);
+        let id = records(root).remove(0);
+        released(root, &id);
+        let s = session(root);
+        assert_eq!(s.recovery_documents().len(), 1);
+        (s, id)
+    }
+    /// Another window that restored copy `id`, went on working and has its copy written.
+    fn working_on(root: &Path, id: &str) -> Session {
+        let mut s = session(root);
+        s.run("file.recover", &json!({"restore": id})).unwrap();
+        settle(&mut s);
+        s.run("document.setText", &json!({"text": "Hours of work"})).unwrap();
+        save_now(&mut s);
+        assert!(s.recovery_error().is_none(), "{:?}", s.recovery_error());
+        s
+    }
+    /// The three moments a pending deletion is tried again.
+    const AGAIN: [(&str, fn(&mut Session)); 3] = [
+        ("tick", |s| {
+            for c in &mut s.recovery.as_mut().unwrap().closed {
+                c.retry = Some(Instant::now());
+            }
+            s.recovery_tick();
+            settle(s);
+        }),
+        ("exit", Session::finish_recovery),
+        ("end of the session", |s| {
+            s.save_recovery_now(soon(), || {});
+        }),
+    ];
+
+    /// A discard refused because another window has the copy open is not kept for later: once that
+    /// window crashed, the deletion took the last copy of the work done there.
+    #[test]
+    fn a_discard_refused_by_another_window_is_not_done_after_it_crashes() {
+        let mut lost = Vec::new();
+        for (when, again) in AGAIN {
+            let t = Temp::new();
+            let (mut a, id) = listed(&t.0);
+            let b = working_on(&t.0, &id);
+            a.run("file.recover", &json!({"discard": id})).unwrap();
+            settle(&mut a);
+            assert!(a.recovery_error().is_some_and(|e| e.contains("in use")), "{when}: {:?}", a.recovery_error());
+            drop(b);
+            released(&t.0, &id);
+            again(&mut a);
+            let given_up = a.recovery_wait().is_none();
+            drop(a);
+            if records(&t.0).is_empty() {
+                lost.push(when);
+                continue;
+            }
+            released(&t.0, &id);
+            assert_eq!(copied(&t.0), ["Hours of work"], "{when}");
+            assert!(given_up, "{when}: it is still to be deleted");
+        }
+        assert!(lost.is_empty(), "the other window's work was deleted: {lost:?}");
+    }
+
+    /// A deletion that failed for another reason is tried again, but only on the copy that was to go:
+    /// another window may have restored it and worked on since.
+    #[test]
+    fn a_deletion_tried_again_spares_what_another_window_wrote_since() {
+        let mut lost = Vec::new();
+        for (when, again) in AGAIN {
+            let t = Temp::new();
+            let (mut a, id) = listed(&t.0);
+            // The record can't be locked, though nobody has it.
+            let lock = t.0.join(&id).join("owner.lock");
+            fs::remove_file(&lock).unwrap();
+            fs::create_dir(&lock).unwrap();
+            a.run("file.recover", &json!({"discard": id})).unwrap();
+            settle(&mut a);
+            assert!(a.recovery_error().is_some());
+            assert!(a.recovery_wait().is_some(), "{when}: it is tried again");
+            fs::remove_dir(&lock).unwrap();
+            drop(working_on(&t.0, &id));
+            released(&t.0, &id);
+            again(&mut a);
+            let given_up = a.recovery_wait().is_none();
+            drop(a);
+            if records(&t.0).is_empty() {
+                lost.push(when);
+                continue;
+            }
+            released(&t.0, &id);
+            assert_eq!(copied(&t.0), ["Hours of work"], "{when}");
+            assert!(given_up, "{when}: it is still to be deleted");
+        }
+        assert!(lost.is_empty(), "the other window's work was deleted: {lost:?}");
+    }
+
+    /// The list is from when it was read: discarding a copy that another window has worked on since
+    /// deletes nothing and lists what is there, which a second click discards.
+    #[test]
+    fn a_stale_list_does_not_discard_a_newer_copy() {
+        let t = Temp::new();
+        let (mut a, id) = listed(&t.0);
+        drop(working_on(&t.0, &id));
+        released(&t.0, &id);
+        a.run("file.recover", &json!({"discard": id})).unwrap();
+        settle(&mut a);
+        assert_eq!(records(&t.0), std::slice::from_ref(&id), "a copy the user never saw was deleted");
+        assert!(a.recovery_error().is_some());
+        assert_eq!(a.recovery_documents().len(), 1);
+        released(&t.0, &id);
+        a.run("file.recover", &json!({"discard": id})).unwrap();
+        settle(&mut a);
+        assert!(records(&t.0).is_empty() && a.recovery_error().is_none());
+    }
+
+    /// Nor does it restore the older generation, whose next copy would prune the newer one.
+    #[test]
+    fn a_stale_list_restores_the_newest_copy() {
+        let t = Temp::new();
+        let (mut a, id) = listed(&t.0);
+        drop(working_on(&t.0, &id));
+        released(&t.0, &id);
+        a.run("file.recover", &json!({"restore": id})).unwrap();
+        settle(&mut a);
+        assert_eq!(a.doc.plain_text(StoryRef::Body), "Hours of work");
+    }
+
+    /// A click always gets an answer: only the repeats nobody asked for are silent.
+    #[test]
+    fn every_discard_the_user_asks_for_says_that_it_failed() {
+        let t = Temp::new();
+        let (mut s, id) = listed(&t.0);
+        fs::write(t.0.join(&id).join("unexpected"), b"unexpected").unwrap();
+        for click in 1..=3 {
+            s.run("file.recover", &json!({"discard": id})).unwrap();
+            settle(&mut s);
+            assert!(s.recovery_error().is_some_and(|e| e.contains("unexpected")), "click {click}: {:?}", s.recovery_error());
+        }
+        let (_, tick) = AGAIN[0];
+        tick(&mut s);
+        assert!(s.recovery_error().is_none(), "nobody asked: {:?}", s.recovery_error());
+        assert_eq!(s.recovery_documents().len(), 1, "it is still listed");
+    }
+
+    /// Don't Save drops a document's copy, and a copy that could not be deleted is plain text: a
+    /// password is not applied over it, and is once it goes.
+    #[test]
+    fn a_password_waits_for_the_copy_that_could_not_be_deleted() {
+        let t = Temp::new();
+        let mut s = session(&t.0);
+        s.run("text.insert", &json!({"text": "Plain text"})).unwrap();
+        save_now(&mut s);
+        let id = records(&t.0).remove(0);
+        let unexpected = t.0.join(&id).join("unexpected");
+        fs::write(&unexpected, b"unexpected").unwrap();
+        s.discard_recovery_copy();
+        settle(&mut s);
+        assert!(s.recovery_error().is_some());
+        let refused = s.clear_recovery_before_password().unwrap_err().to_string();
+        assert!(refused.contains("unexpected"), "{refused}");
+        fs::remove_file(&unexpected).unwrap();
+        s.clear_recovery_before_password().unwrap();
+        assert!(records(&t.0).is_empty(), "the plain text stayed under the password");
     }
 }

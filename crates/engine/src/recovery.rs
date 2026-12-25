@@ -191,10 +191,11 @@ impl Session {
     /// The user discarded the active document's unsaved changes without closing it (Don't Save
     /// when quitting): its recovery copy goes too, and another is made only after a further edit.
     pub fn discard_recovery_copy(&mut self) {
+        let document = self.document_id();
         if let Some(r) = &mut self.recovery
             && let Some(id) = self.recovery_slot.id.take()
         {
-            r.close(id);
+            r.close(id, document);
             self.recovery_slot.revision = Some(self.rev());
         }
     }
@@ -225,10 +226,17 @@ impl Session {
         Ok(())
     }
     /// Waits out the job under way (it may be this document's copy being written), then deletes
-    /// the active document's copy.
+    /// the active document's copy, and one it dropped before that is still to be deleted.
     fn purge_recovery(&mut self, r: &mut Recovery) -> Result<(), String> {
         if let Some(e) = r.receive(true) {
             self.apply_recovery(r, e);
+        }
+        for id in r.closed_of(self.document_id()) {
+            let e = r.discard_now(&id, None)?;
+            self.apply_recovery(r, e);
+            if let Some(e) = &r.error {
+                return Err(e.clone());
+            }
         }
         let Some(id) = self.recovery_slot.id.clone() else { return Ok(()) };
         let e = r.discard_now(&id, Some(self.document_id()))?;

@@ -465,7 +465,7 @@ impl Session {
     /// A closed document's recovery copy goes with it, as its unsaved changes do.
     fn forget_recovery_copy(&mut self, d: &DocState) {
         if let (Some(r), Some(id)) = (&mut self.recovery, &d.recovery_slot.id) {
-            r.close(id.clone());
+            r.close(id.clone(), d.document_id);
         }
     }
 
