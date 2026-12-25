@@ -7,10 +7,10 @@ use std::path::PathBuf;
 use serde_json::json;
 
 use super::super::client::ClientAuth;
-use super::super::{AuthLimits, ChannelName, Lookup, ServerToken, TokenDir, TokenSource};
+use super::super::{AuthLimits, ChannelName, ClientTokenFlags, ConnectError, Lookup, ServerToken, TOKEN_FILE_FLAG, TokenDir, TokenSource};
 use super::gate::{serve, serve_on};
 use super::{TempDir, test_token};
-use crate::remote::Remote;
+use crate::remote::{Remote, Target};
 
 fn env(pairs: Vec<(&'static str, OsString)>) -> impl Fn(&str) -> Option<OsString> {
     move |name: &str| pairs.iter().find(|(k, _)| *k == name).map(|(_, v)| v.clone())
@@ -23,7 +23,7 @@ fn name() -> ChannelName {
 /// A lookup for `localtest` with the variable set to `value` (or unset), never the process's own.
 fn lookup(value: Option<&str>, file: Option<PathBuf>, dir: Option<TokenDir>) -> TokenSource {
     let vars = value.map(|v| vec![("LOCALTEST_CONTROL_TOKEN", OsString::from(v))]).unwrap_or_default();
-    TokenSource::Lookup(Lookup::for_app_in(&name(), env(vars)).with_file(file).with_dir(dir))
+    TokenSource::Lookup(Lookup::for_app_in(&name(), cfg!(windows), env(vars)).with_file(file).with_dir(dir))
 }
 
 #[test]
@@ -42,6 +42,56 @@ fn the_named_file_wins_then_the_variable_then_the_file_of_the_port() {
     assert!(e.contains("LOCALTEST_CONTROL_TOKEN") && e.contains("control-42.token"), "{e}");
 }
 
+/// `--control-token-file TOKEN`: the two flags mixed up. A name that could not be a token (too
+/// short), and a file that is there, are still named.
+#[test]
+fn a_token_given_as_the_file_is_not_repeated() {
+    let token = test_token();
+    let e = lookup(None, Some(PathBuf::from(token.as_str())), None).find_token(7979).unwrap_err();
+    assert!(matches!(e, ConnectError::BadToken(_)));
+    for said in [e.to_string(), format!("{e:?}")] {
+        assert!(!said.contains(token.as_str()), "the error repeats the token");
+        assert!(said.contains("--control-token-file") && said.contains("goes in --control-token)"), "{said}");
+    }
+    // `./TOKEN`: the folder is there, but nobody named one.
+    for lead in ["./", "../", ".//./", if cfg!(windows) { r".\" } else { "./" }] {
+        let said = lookup(None, Some(PathBuf::from(format!("{lead}{}", token.as_str()))), None).find_token(7979).unwrap_err().to_string();
+        assert!(!said.contains(token.as_str()), "{lead} repeats it");
+    }
+    let short = lookup(None, Some(PathBuf::from("missing.token")), None).find_token(7979).unwrap_err().to_string();
+    assert!(short.contains("missing.token"), "{short}");
+    let tmp = TempDir::new("client-file-is-there");
+    let there = tmp.path().join("a-file-with-a-long-name.token");
+    let missing = lookup(None, Some(there.clone()), None).find_token(7979).unwrap_err().to_string();
+    assert!(missing.contains("a-file-with-a-long-name.token"), "its folder is there: {missing}");
+    std::fs::write(&there, "short").unwrap();
+    let said = lookup(None, Some(there), None).find_token(7979).unwrap_err().to_string();
+    assert!(said.contains("a-file-with-a-long-name.token"), "{said}");
+    // Not in a folder by its name (`x/..` leads where the test cannot change the current folder),
+    // but the file is there: it is no token given by mistake.
+    std::fs::create_dir(tmp.path().join("x")).unwrap();
+    let there = tmp.path().join("x").join("..").join("a-file-with-a-long-name.token");
+    let said = lookup(None, Some(there), None).find_token(7979).unwrap_err().to_string();
+    assert!(said.contains("a-file-with-a-long-name.token"), "{said}");
+}
+
+/// Nor does any `Debug` on the way from the command line to the bridge show it.
+#[test]
+fn debug_never_shows_what_was_given_as_the_file() {
+    let token = test_token();
+    let args = || vec![TOKEN_FILE_FLAG.to_string(), token.as_str().to_string()];
+    let flags = || ClientTokenFlags::take(args()).unwrap().0;
+    let source = flags().source_in(&name(), env(vec![]));
+    let remote = Remote::lazy_authenticated("127.0.0.1:1", source.clone());
+    let mut shown = vec![format!("{:?}", flags()), format!("{source:?}"), format!("{:#?}", source), format!("{remote:?}")];
+    shown.push(format!("{:?}", Target::App(remote)));
+    for (at, shown) in shown.iter().enumerate() {
+        assert!(!shown.contains(token.as_str()), "number {at} shows it");
+        assert!(shown.contains("<given>"), "number {at} does not say that a file was given");
+    }
+    assert!(format!("{:?}", ClientTokenFlags::default()).contains("file: None"));
+}
+
 #[test]
 fn a_bad_token_in_the_variable_is_an_error_not_a_fallback() {
     let tmp = TempDir::new("bad-env");
@@ -57,7 +107,7 @@ fn a_variable_that_is_not_text_is_an_error() {
     let raw = <OsString as std::os::windows::ffi::OsStringExt>::from_wide(&[0xD800, 0x41]);
     #[cfg(unix)]
     let raw = <OsString as std::os::unix::ffi::OsStringExt>::from_vec(vec![0xff, 0x41]);
-    let source = TokenSource::Lookup(Lookup::for_app_in(&name(), env(vec![("LOCALTEST_CONTROL_TOKEN", raw)])).with_dir(None));
+    let source = TokenSource::Lookup(Lookup::for_app_in(&name(), cfg!(windows), env(vec![("LOCALTEST_CONTROL_TOKEN", raw)])).with_dir(None));
     assert!(source.token_for_port(41).unwrap_err().contains("not valid text"));
 }
 
@@ -78,6 +128,7 @@ fn for_app_reads_the_variable_and_the_user_folder_it_is_given() {
     let profile = tmp.path().to_path_buf();
     let with_env = Lookup::for_app_in(
         &name(),
+        cfg!(windows),
         env(vec![("LOCALTEST_CONTROL_TOKEN", from_env.as_str().into()), ("USERPROFILE", profile.clone().into()), ("HOME", profile.clone().into())]),
     );
     assert_eq!(TokenSource::Lookup(with_env).token_for_port(5).unwrap(), from_env);
@@ -86,7 +137,7 @@ fn for_app_reads_the_variable_and_the_user_folder_it_is_given() {
         TokenDir::for_user_in(&name(), cfg!(windows), env(vec![("USERPROFILE", profile.clone().into()), ("HOME", profile.clone().into())])).unwrap();
     std::fs::create_dir_all(user_dir.path()).unwrap();
     std::fs::write(user_dir.file_for_port(5), by_port.as_str()).unwrap();
-    let without_env = Lookup::for_app_in(&name(), env(vec![("USERPROFILE", profile.clone().into()), ("HOME", profile.into())]));
+    let without_env = Lookup::for_app_in(&name(), cfg!(windows), env(vec![("USERPROFILE", profile.clone().into()), ("HOME", profile.into())]));
     assert_eq!(TokenSource::Lookup(without_env).token_for_port(5).unwrap(), by_port);
 }
 

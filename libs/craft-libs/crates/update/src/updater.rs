@@ -3,6 +3,7 @@
 //! [`Updater::show`] each frame, and acts on the [`Action`] it returns, so every app gets the same
 //! handling of failures, dropped workers, repaints and quitting.
 
+use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
@@ -75,6 +76,8 @@ pub struct Updater {
     pending_deadline: Option<i64>,
     /// The waiting update was scheduled by another window of the app: this one only shows it.
     observing: bool,
+    /// See [`Updater::set_restart_args`].
+    restart_args: Vec<OsString>,
 }
 
 /// What the card says while an installed update waits for the app to close. On Windows nothing is
@@ -129,7 +132,18 @@ impl Updater {
             lock_tried: false,
             pending_deadline: None,
             observing: false,
+            restart_args: Vec::new(),
         }
+    }
+
+    /// The arguments the app is started again with after an update (none unless set). The updater
+    /// never reads the process's own: the app decides which of them still hold, and may set them
+    /// again whenever that changes. They count from the moment the user accepts an update.
+    ///
+    /// Give absolute paths: the new process may start in another folder. Don't put a secret here
+    /// that wasn't on the original command line: any program of this user can read a command line.
+    pub fn set_restart_args(&mut self, args: Vec<OsString>) {
+        self.restart_args = args;
     }
 
     /// Reads a failed update's error from `paths` instead of the app's own folders (tests).
@@ -193,9 +207,10 @@ impl Updater {
         self.begin(ctx, true);
     }
 
-    /// Opens the startup prompt for a release the app found itself.
+    /// Opens the startup prompt for a release the app found itself. Not in test mode
+    /// ([`crate::test_mode`]).
     pub fn offer(&mut self, release: Release) {
-        if self.install.is_none() && !self.installed {
+        if self.install.is_none() && !self.installed && crate::test_mode::dir().is_none() {
             self.prompt = Some(StartupPrompt::new(self.app, release, self.version.clone()));
         }
     }
@@ -211,12 +226,39 @@ impl Updater {
         self.status = Status::Idle;
     }
 
+    /// Dismisses an update that is offered, as its LATER does: nothing is recorded, and the next
+    /// start or requested check offers it again. An update that installs or waits for the app to
+    /// close is left alone, so it can be called at any time. An app calls it:
+    ///
+    /// - before it opens an [`egui::Window`] of its own, which the offer would cover (a quit or
+    ///   close-document command that asks to save first);
+    /// - when it holds back a close in a pass where it draws no card, or that it discards: the card
+    ///   steps aside by itself only in the pass that sees the request.
+    ///
+    /// The result of a requested check is another card: [`Self::dismiss_status`] ends that one.
+    /// The answer, whether an offer was there, is only information.
+    pub fn dismiss_offer(&mut self) -> bool {
+        let offered = self.install.is_none() && self.prompt.as_ref().is_some_and(|prompt| !prompt.waiting);
+        if offered {
+            self.prompt = None;
+        }
+        offered
+    }
+
     /// Whether the startup prompt is showing.
     pub fn prompt_open(&self) -> bool {
         self.prompt.is_some()
     }
 
     fn begin(&mut self, ctx: &egui::Context, requested: bool) {
+        // Said only to who asks: the check at start keeps this to the log, as its other failures,
+        // so that no app opens a window over the test (`test_mode::dir` logs it).
+        if let Err(off) = crate::test_mode::refuse() {
+            if requested {
+                self.status = Status::Failed(sentence(&off));
+            }
+            return;
+        }
         if self.install.is_some() || self.installed {
             return;
         }
@@ -344,7 +386,13 @@ impl Updater {
         }
     }
 
-    /// Draws the startup prompt and starts what it asks for.
+    /// Draws the startup prompt and starts what it asks for. For an app that never holds unsaved
+    /// work; any other calls [`Self::show_if`].
+    ///
+    /// The offer is an [`egui::Modal`]: an [`egui::Window`] the app opens while it is up stays under
+    /// it, so the app calls [`Self::dismiss_offer`] first. Not when the user closes the app's window:
+    /// the offer steps aside by itself. An update that installs, or waits for the app to close, is a
+    /// strip in the corner, not modal.
     pub fn show(&mut self, ctx: &egui::Context) -> Action {
         self.show_if(ctx, true)
     }
@@ -500,6 +548,11 @@ impl Updater {
     }
 
     fn start_install(&mut self, ctx: &egui::Context) {
+        self.start_install_of(ctx, self_update::current);
+    }
+
+    /// [`Self::start_install`] for the copy of the app that `current` finds.
+    fn start_install_of(&mut self, ctx: &egui::Context, current: impl FnOnce(&App) -> Option<self_update::Install>) {
         // Each update gets its own stop: a cancelled one must not cancel the next.
         if self.install.is_none() {
             self.stop = Arc::default();
@@ -509,7 +562,7 @@ impl Updater {
             prompt.status_message = Some(waiting_text(self.app.name));
             return;
         }
-        let Some(installed) = self_update::current(self.app) else {
+        let Some(installed) = current(self.app) else {
             prompt.status_message = Some("Cannot auto-update this installation type. Please download manually.".into());
             prompt.is_installing = false;
             prompt.download_only = true;
@@ -519,9 +572,9 @@ impl Updater {
         prompt.status_message = None;
         let (tx, rx) = channel();
         let (app, version, ctx, release) = (self.app, self.version.clone(), ctx.clone(), prompt.release.clone());
-        let (worker_release, stop) = (release.clone(), Arc::clone(&self.stop));
+        let (worker_release, stop, restart_args) = (release.clone(), Arc::clone(&self.stop), self.restart_args.clone());
         let spawned = std::thread::Builder::new().name("self-update".into()).spawn(move || {
-            let run = || install(app, &installed, worker_release, &version, &stop);
+            let run = || install(app, &installed, worker_release, &version, &stop, &restart_args);
             let outcome =
                 std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)).unwrap_or_else(|_| Err("the update failed unexpectedly".into()));
             let _ = tx.send(outcome);
@@ -537,7 +590,15 @@ impl Updater {
     }
 }
 
-fn install(app: &'static App, installed: &self_update::Install, mut release: Release, version: &str, stop: &Stop) -> Result<(), String> {
+fn install(
+    app: &'static App,
+    installed: &self_update::Install,
+    mut release: Release,
+    version: &str,
+    stop: &Stop,
+    restart_args: &[OsString],
+) -> Result<(), String> {
+    crate::test_mode::refuse()?;
     stop.check()?;
     let http = Http::new(&format!("{}/Update", app.name)).map_err(|e| format!("could not initialize HTTP: {e}"))?;
     if release.assets.is_empty()
@@ -547,7 +608,8 @@ fn install(app: &'static App, installed: &self_update::Install, mut release: Rel
     }
     let paths = Paths::for_app(app).map_err(|e| format!("could not find paths: {e}"))?;
     let platform = Platform::current().ok_or("unsupported platform for self update")?;
-    self_update::update(app, installed, &release, platform, &http, &paths, stop, &mut |_| {}, &|| cancel_unless_scheduled(stop), Some(version))
+    let last = || cancel_unless_scheduled(stop);
+    self_update::update(app, installed, &release, platform, &http, &paths, stop, &mut |_| {}, &last, Some(version), restart_args)
 }
 
 /// The last moment the user can still call the update off: after the download, before the
@@ -616,6 +678,7 @@ mod tests {
                 &mut |_| {},
                 &|| Ok(()),
                 Some("99.0.0"),
+                &[],
             )
             .unwrap_err();
             assert!(error.contains("has no"), "{}: {error}", app.id);
@@ -867,6 +930,54 @@ mod tests {
         assert_eq!(self_update::window_open(&paths), Some(false));
     }
 
+    /// In test mode neither the check at start nor the button checks and nothing is offered. The
+    /// start is quiet, the button says why in the status the apps show, and the window's files are
+    /// in the test folder.
+    #[test]
+    fn in_test_mode_only_a_requested_check_says_updates_are_off() {
+        use crate::test_mode::tests::{CHILD, files, run_child};
+        if std::env::var_os(CHILD).is_none() {
+            let temp = tempfile::tempdir().unwrap();
+            run_child("updater::tests::in_test_mode_only_a_requested_check_says_updates_are_off", temp.path());
+            return;
+        }
+        let ctx = egui::Context::default();
+        let nothing_runs = |u: &Updater| assert!(u.check.is_none() && u.install.is_none() && !u.prompt_open());
+        let off = |u: &Updater| {
+            let Status::Failed(text) = u.status() else { panic!("{:?}", u.status()) };
+            assert!(text.starts_with("Updates are off") && text.contains(crate::test_mode::TEST_DIR_VAR), "{text}");
+            nothing_runs(u);
+        };
+        // As an app builds it, with no paths or source of a test's own: first, that these are the test folder's.
+        let root = crate::test_mode::dir().unwrap();
+        assert!(Paths::for_app(&PHOTOCRAFT).unwrap().cache.starts_with(root));
+        let mut u = Updater::new(&PHOTOCRAFT, "0.1.0");
+        u.check_at_start(&ctx);
+        u.tick(&ctx);
+        assert_eq!(frame(&mut u, &ctx, true), Action::None);
+        assert_eq!(u.status(), &Status::Idle, "the start isn't quiet");
+        nothing_runs(&u);
+        u.check_now(&ctx);
+        off(&u);
+        u.dismiss_status();
+        assert_eq!(u.status(), &Status::Idle);
+        u.check_now(&ctx);
+        off(&u);
+        u.offer(newer());
+        off(&u);
+        assert_eq!(files(root).len(), 1, "{:?}", files(root));
+        assert!(files(root)[0].ends_with("cache/window.lock"), "{:?}", files(root));
+        // The worker of an update that got this far says the same, and not that it couldn't fetch the
+        // release's files (what its first request would answer).
+        let standalone = self_update::Install::Standalone("photocraft".into());
+        let refused = install(&PHOTOCRAFT, &standalone, newer(), "0.1.0", &Stop::default(), &[]);
+        assert_eq!(refused, crate::test_mode::refuse());
+        // Not even with a source that has a release to offer.
+        let mut u = updater(Ok(Some(newer())));
+        u.check_now(&ctx);
+        off(&u);
+    }
+
     #[test]
     fn a_requested_check_reports_an_up_to_date_app() {
         let (ctx, mut u) = (egui::Context::default(), updater(Ok(None)));
@@ -1012,12 +1123,89 @@ mod tests {
         assert_eq!(frame(&mut u, &ctx, true), Action::None);
     }
 
-    /// A frame in which the user presses Esc, which closes the card like its X and CANCEL.
-    fn frame_with_escape(u: &mut Updater, ctx: &egui::Context) -> Action {
-        let escape = egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE };
-        let input = egui::RawInput { events: vec![escape], ..Default::default() };
+    /// A frame in which the user presses `key`.
+    fn frame_with_key(u: &mut Updater, ctx: &egui::Context, key: egui::Key) -> Action {
+        let key = egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE };
+        let input = egui::RawInput { events: vec![key], ..Default::default() };
         let mut action = Action::None;
         ctx.run_ui(input, |ui| action = u.show_if(ui.ctx(), true)).textures_delta.clear();
+        action
+    }
+
+    /// Cancels a running update from the keyboard: Tab to CANCEL, then Enter.
+    fn cancel_by_keyboard(u: &mut Updater, ctx: &egui::Context) {
+        frame(u, ctx, true);
+        frame_with_key(u, ctx, egui::Key::Tab);
+        frame_with_key(u, ctx, egui::Key::Enter);
+        assert!(!u.prompt_open(), "Enter on the strip's button cancelled nothing");
+    }
+
+    /// The user closes the app's window over an offer: it goes as with LATER, wherever in the frame
+    /// the app draws it, leaves nothing on disk and comes back with the next check or start.
+    #[test]
+    fn closing_the_window_dismisses_the_offer_for_now() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::under(dir.path());
+        let ctx = egui::Context::default();
+        let mut u = updater(Ok(Some(newer()))).with_paths(paths.clone());
+        u.check_at_start(&ctx);
+        settle(&mut u, &ctx);
+        frame(&mut u, &ctx, false);
+        assert!(u.prompt_open());
+        let before = crate::test_mode::tests::files(dir.path());
+        assert_eq!(frame_closing(&mut u, &ctx), Action::None);
+        assert!(!u.prompt_open(), "the offer stayed over what the app asks on close");
+        assert_eq!(crate::test_mode::tests::files(dir.path()), before, "dismissing it wrote something");
+        u.check_now(&ctx);
+        settle(&mut u, &ctx);
+        assert!(u.prompt_open(), "a requested check no longer offers it");
+        drop(u);
+        let mut next = updater(Ok(Some(newer()))).with_paths(paths);
+        next.check_at_start(&ctx);
+        settle(&mut next, &ctx);
+        assert!(next.prompt_open(), "the next start no longer offers it");
+    }
+
+    /// A close leaves an update alone once it runs: neither its card nor the strip is a question.
+    #[test]
+    fn closing_the_window_leaves_a_running_or_waiting_update_alone() {
+        let ctx = egui::Context::default();
+        let mut u = updater(Ok(None));
+        let tx = installing(&mut u);
+        frame(&mut u, &ctx, true);
+        frame_closing(&mut u, &ctx);
+        assert!(u.prompt_open());
+        assert_eq!(u.stop.check(), Ok(()), "the close cancelled the update");
+        assert!(!u.dismiss_offer(), "a running update isn't an offer");
+        assert!(tx.send(Ok(())).is_ok());
+        u.tick(&ctx);
+        assert_eq!(frame(&mut u, &ctx, true), Action::Close);
+        // The close the updater itself asked for.
+        frame_closing(&mut u, &ctx);
+        assert!(u.prompt.as_ref().is_some_and(|p| p.waiting), "the close called the waiting update off");
+        assert!(!u.dismiss_offer(), "a waiting update isn't an offer");
+        assert!(u.installed);
+    }
+
+    #[test]
+    fn an_app_can_dismiss_the_offer() {
+        let ctx = egui::Context::default();
+        let mut u = updater(Ok(Some(newer())));
+        assert!(!u.dismiss_offer(), "nothing is offered yet");
+        u.offer(newer());
+        assert!(u.dismiss_offer());
+        assert!(!u.prompt_open());
+        u.check_now(&ctx);
+        settle(&mut u, &ctx);
+        assert!(u.prompt_open(), "a requested check no longer offers it");
+    }
+
+    /// A frame in which the user asks to close the app's window.
+    fn frame_closing(u: &mut Updater, ctx: &egui::Context) -> Action {
+        let mut input = egui::RawInput::default();
+        input.viewports.entry(egui::ViewportId::ROOT).or_default().events.push(egui::ViewportEvent::Close);
+        let mut action = Action::None;
+        ctx.run_ui(input, |ui| action = u.show_if(ui.ctx(), false)).textures_delta.clear();
         action
     }
 
@@ -1037,8 +1225,10 @@ mod tests {
         let ctx = egui::Context::default();
         let mut u = updater(Ok(None));
         let tx = installing(&mut u);
-        assert_eq!(frame_with_escape(&mut u, &ctx), Action::None);
-        assert!(!u.prompt_open());
+        frame(&mut u, &ctx, true);
+        frame_with_key(&mut u, &ctx, egui::Key::Escape);
+        assert!(u.prompt_open(), "an Esc meant for the app cancelled the update");
+        cancel_by_keyboard(&mut u, &ctx);
         assert_eq!(u.stop.check(), Err(CANCELLED.to_string()), "closing the card must stop the update, not only hide it");
         // The worker reaches the point where it would schedule the restart, and stops there.
         assert!(tx.send(cancel_unless_scheduled(&u.stop)).is_ok());
@@ -1049,12 +1239,34 @@ mod tests {
         assert_eq!(frame(&mut u, &ctx, true), Action::None);
     }
 
+    /// The arguments the app set go with the update it accepts: ones that can't be passed on come
+    /// back as the update's error. The release is an older one, so that an update that lost them
+    /// stops at that and touches neither the network nor the app's folders.
+    #[test]
+    fn the_restart_arguments_go_with_the_update() {
+        let ctx = egui::Context::default();
+        let mut u = updater(Ok(None));
+        u.set_restart_args(vec![self_update::FINISH_FLAG.into()]);
+        let asset = crate::release::Asset { name: "x.zip".into(), size: 1, url: "http://127.0.0.1:1/x.zip".into(), sha256: None };
+        u.offer(Release { tag: "v0.0.1".into(), version: crate::version::parse("0.0.1"), assets: vec![asset], ..Release::default() });
+        u.start_install_of(&ctx, |_| Some(self_update::Install::Standalone("photocraft".into())));
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while u.install.is_some() && std::time::Instant::now() < deadline {
+            u.tick(&ctx);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let said = u.prompt.as_ref().and_then(|p| p.status_message.clone()).unwrap_or_default();
+        assert!(said.contains(self_update::FINISH_FLAG) && said.contains("wasn't updated"), "{said:?}");
+    }
+
     #[test]
     fn closing_the_card_before_any_update_cancels_nothing() {
         let ctx = egui::Context::default();
         let mut u = updater(Ok(None));
         u.offer(newer());
-        assert_eq!(frame_with_escape(&mut u, &ctx), Action::None);
+        frame(&mut u, &ctx, true);
+        assert_eq!(frame_with_key(&mut u, &ctx, egui::Key::Escape), Action::None);
+        assert!(!u.prompt_open());
         assert_eq!(u.stop.check(), Ok(()));
     }
 
@@ -1063,7 +1275,7 @@ mod tests {
         let ctx = egui::Context::default();
         let mut u = updater(Ok(None));
         let tx = installing(&mut u);
-        frame_with_escape(&mut u, &ctx);
+        cancel_by_keyboard(&mut u, &ctx);
         assert!(tx.send(Err(CANCELLED.into())).is_ok());
         u.tick(&ctx);
         u.offer(newer());

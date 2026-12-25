@@ -122,6 +122,27 @@ mod unix {
         assert!(std::fs::symlink_metadata(dir.file_for_port(port)).unwrap().file_type().is_symlink());
     }
 
+    /// A chosen token removes the port's stale file, but never through a link: the channel opens,
+    /// and the link is reported, its target untouched.
+    #[test]
+    fn a_stale_file_that_is_a_link_is_reported_and_left() {
+        let tmp = TempDir::new("stale-link");
+        let dir = TokenDir::at(tmp.path().join("localtest"));
+        std::fs::create_dir_all(dir.path()).unwrap();
+        let victim = tmp.path().join("victim");
+        std::fs::write(&victim, "keep me").unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::os::unix::fs::symlink(&victim, dir.file_for_port(port)).unwrap();
+
+        let server = ServerToken::establish_with(&listener, Some(test_token()), Some(&dir)).unwrap();
+
+        assert_eq!(server.stale_files().len(), 1);
+        assert!(server.stale_files()[0].to_string().contains(&dir.file_for_port(port).display().to_string()));
+        assert_eq!(std::fs::read_to_string(&victim).unwrap(), "keep me");
+        assert!(std::fs::symlink_metadata(dir.file_for_port(port)).unwrap().file_type().is_symlink());
+    }
+
     #[test]
     fn a_folder_that_is_a_link_is_refused() {
         let tmp = TempDir::new("link-dir");
@@ -180,6 +201,29 @@ mod windows {
         assert!(read.is_err(), "junction followed on read");
     }
 
+    /// A chosen token never removes through a junction: the channel opens, the junction is
+    /// reported, and the file behind it stays.
+    #[test]
+    fn a_stale_folder_that_is_a_junction_is_reported_and_left() {
+        let tmp = TempDir::new("stale-junction");
+        let elsewhere = tmp.path().join("elsewhere");
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        let linked = tmp.path().join("localtest");
+        junction(&linked, &elsewhere);
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let behind = elsewhere.join(format!("control-{port}.token"));
+        std::fs::write(&behind, test_token().as_str()).unwrap();
+
+        let server = ServerToken::establish_with(&listener, Some(test_token()), Some(&TokenDir::at(&linked)));
+        let kept = behind.exists();
+        std::fs::remove_dir(&linked).unwrap();
+
+        let server = server.unwrap();
+        assert_eq!(server.stale_files().len(), 1, "{:?}", server.stale_files());
+        assert!(kept, "removed through the junction");
+    }
+
     /// A file symlink needs Developer Mode or the privilege: where it cannot be made, the test
     /// says so and checks nothing more.
     #[test]
@@ -223,4 +267,30 @@ fn only_a_loopback_listener_gets_a_token_file() {
     for bad in ["0.0.0.0:7979", "192.0.2.1:7979", "[::]:7979", "127.0.0.1:0"] {
         assert!(loopback_port(bad.parse().unwrap()).is_err(), "{bad}");
     }
+}
+
+/// The file is written whole or not at all: no temporary file is left beside it, and it holds the
+/// token and a newline.
+#[test]
+fn the_token_file_is_written_whole_and_leaves_no_temporary_file() {
+    let tmp = TempDir::new("atomic");
+    let dir = TokenDir::at(tmp.path().join("localtest"));
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let token = test_token();
+    let path = dir.write_for(&listener, &token).unwrap();
+    let again = test_token();
+    dir.write_for(&listener, &again).unwrap();
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), format!("{}\n", again.as_str()));
+    let names: Vec<String> = std::fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    assert_eq!(names.len(), 1, "{names:?}");
+}
+
+#[test]
+fn a_token_file_that_cannot_be_opened_is_named_in_the_error() {
+    let tmp = TempDir::new("named-error");
+    let dir = TokenDir::at(tmp.path());
+    // A folder where the file should be: not a regular file, and the message says which path.
+    std::fs::create_dir_all(dir.file_for_port(12)).unwrap();
+    let e = dir.read_port(12).unwrap_err().to_string();
+    assert!(e.contains("control-12.token"), "{e}");
 }

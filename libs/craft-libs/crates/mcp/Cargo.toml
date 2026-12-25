@@ -12,5 +12,10 @@ serde_json = { workspace = true }
 # The control channel's generated token: 256 random bits from the operating system.
 getrandom = "0.4"
 
+[features]
+# `control_auth::testing`: temporary token folders and an isolated child process, for an app's own
+# tests (turn it on in the app's `[dev-dependencies]` only).
+testing = []
+
 [lints]
 workspace = true

@@ -20,6 +20,8 @@ fn outcome<T>(r: &Result<T, HandshakeError>) -> &'static str {
         Err(HandshakeError::TooLong) => "too long",
         Err(HandshakeError::TimedOut) => "timed out",
         Err(HandshakeError::Closed) => "closed",
+        Err(HandshakeError::Evicted) => "evicted",
+        Err(HandshakeError::Busy) => "busy",
         Err(HandshakeError::Io(_)) => "io",
     }
 }
@@ -37,19 +39,20 @@ pub(super) fn serve_on(listener: TcpListener, token: Token, limits: AuthLimits) 
     let accepting = gate.clone();
     std::thread::spawn(move || {
         for stream in listener.incoming() {
-            let Some(admitted) = accepting.admit(stream.unwrap()) else { continue };
+            let admitted = accepting.admit(stream.unwrap());
             let tx = tx.clone();
             std::thread::spawn(move || {
                 let result = admitted.handshake();
                 let _ = tx.send(outcome(&result));
                 let Ok(conn) = result else { return };
-                let (mut reader, mut writer) = conn.into_parts();
-                let mut line = String::new();
-                while reader.read_line(&mut line).is_ok_and(|n| n > 0) {
-                    let req: Value = serde_json::from_str(line.trim()).unwrap();
-                    writeln!(writer, "{}", json!({"id": req["id"], "ok": true, "result": req["method"]})).unwrap();
-                    line.clear();
-                }
+                conn.serve(|mut reader, mut writer| {
+                    let mut line = String::new();
+                    while reader.read_line(&mut line).is_ok_and(|n| n > 0) {
+                        let req: Value = serde_json::from_str(line.trim()).unwrap();
+                        writeln!(writer, "{}", json!({"id": req["id"], "ok": true, "result": req["method"]})).unwrap();
+                        line.clear();
+                    }
+                });
             });
         }
     });
@@ -151,14 +154,18 @@ fn until_pending(gate: &Gate, n: usize) {
     }
 }
 
+/// The pool is full: the peer that has waited longest gives way to the new one, and is told why.
 #[test]
-fn with_every_waiting_place_taken_a_new_peer_is_told_busy() {
+fn with_every_waiting_place_taken_the_oldest_peer_is_told_busy() {
     let limits = AuthLimits { max_pending: 1, ..AuthLimits::default() };
-    let (addr, gate, _outcomes) = serve(test_token(), limits);
-    let _silent = connect(addr);
+    let (addr, gate, outcomes) = serve(test_token(), limits);
+    let (mut silent, _silent_writer) = connect(addr);
     until_pending(&gate, 1);
-    let (mut reader, _writer) = connect(addr);
-    assert_eq!(reply(&mut reader), json!({"ok": false, "error": BUSY}));
+    let _newer = connect(addr);
+    assert_eq!(reply(&mut silent), json!({"ok": false, "error": BUSY}));
+    assert!(closed(&mut silent));
+    assert_eq!(outcomes.recv_timeout(PATIENCE).unwrap(), "evicted");
+    until_pending(&gate, 1);
 }
 
 #[test]

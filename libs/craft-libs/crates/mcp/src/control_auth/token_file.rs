@@ -33,6 +33,23 @@ impl TokenDir {
         Some(Self(dir))
     }
 
+    /// Every folder a client looks in for `name`'s files, in the server's order: on Windows the
+    /// one of [`TokenDir::for_user_in`]; elsewhere `$XDG_RUNTIME_DIR/<app>` and `~/.cache/<app>`,
+    /// each when its variable is set. A server picks one of the two by its own environment, and a
+    /// client started from another (a service, `sudo -u`, an editor) may see the other.
+    pub(crate) fn client_dirs_in(name: &ChannelName, windows: bool, var: impl Fn(&str) -> Option<OsString>) -> Vec<Self> {
+        let set = |v: &str| var(v).filter(|v| !v.is_empty()).map(PathBuf::from);
+        let app = name.as_str();
+        if windows {
+            return set("USERPROFILE").map(|home| Self(home.join(format!(".{app}")))).into_iter().collect();
+        }
+        [set("XDG_RUNTIME_DIR").map(|run| run.join(app)), set("HOME").map(|home| home.join(".cache").join(app))]
+            .into_iter()
+            .flatten()
+            .map(Self)
+            .collect()
+    }
+
     /// A folder of the caller's choosing (a test's temporary folder, an app's own data folder).
     pub fn at(path: impl Into<PathBuf>) -> Self {
         Self(path.into())
@@ -50,9 +67,10 @@ impl TokenDir {
     /// Write `token` to the file of the port `listener` is bound to (never the port that was
     /// asked for, which may be 0). Returns the file.
     ///
-    /// The folder is created private (0700 on Unix); a leftover file is replaced by a new one
-    /// readable by the user only (0600), never reused. A folder or leftover that is a link is
-    /// refused, and nothing is written.
+    /// The folder is created private (0700 on Unix). The token is written to a new temporary file
+    /// in the same folder, readable by the user only (0600), and renamed over the port's file, so a
+    /// client never reads a half-written file and a leftover is replaced, never reused. A folder or
+    /// leftover that is a link is refused, and nothing is written.
     pub fn write_for(&self, listener: &TcpListener, token: &Token) -> std::io::Result<PathBuf> {
         self.write_at(listener.local_addr()?, token)
     }
@@ -75,26 +93,56 @@ impl TokenDir {
             std::fs::set_permissions(&self.0, std::fs::Permissions::from_mode(0o700))?;
         }
         let path = self.file_for_port(port);
-        // Replace rather than open: a leftover may have looser permissions. A link is refused
-        // (removing it would hide a plant; following it would write elsewhere).
+        // A leftover that is a link is refused (replacing it would hide a plant).
         refuse_link(&path)?;
-        match std::fs::remove_file(&path) {
-            Ok(()) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return Err(e),
-        }
         let mut opts = std::fs::OpenOptions::new();
-        // `create_new` fails on anything that appeared at the path since, a link included.
+        // `create_new` fails on anything already at the temporary path, a link included.
         opts.write(true).create_new(true);
         #[cfg(unix)]
         {
             use std::os::unix::fs::OpenOptionsExt;
             opts.mode(0o600);
         }
-        let mut file = opts.open(&path)?;
-        file.write_all(token.as_str().as_bytes())?;
-        file.write_all(b"\n")?;
-        Ok(path)
+        // A name already taken (a leftover of a run with the same process id) is skipped.
+        let mut attempt = 0;
+        let (temp, opened) = loop {
+            let temp = self.0.join(format!("control-{port}.token.{}-{}.tmp", std::process::id(), next_temp()));
+            match opts.open(&temp) {
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && attempt < 16 => attempt += 1,
+                opened => break (temp, opened),
+            }
+        };
+        let failed = |e: std::io::Error| std::io::Error::new(e.kind(), format!("cannot write the control token file {}: {e}", path.display()));
+        // Not ours to remove when it could not be created.
+        let mut file = opened.map_err(failed)?;
+        let written = file.write_all(token.as_str().as_bytes()).and_then(|()| file.write_all(b"\n")).and_then(|()| file.sync_all());
+        drop(file);
+        // The rename replaces a leftover in one step (on Windows too: `MoveFileEx` with
+        // `MOVEFILE_REPLACE_EXISTING`).
+        match written.and_then(|()| std::fs::rename(&temp, &path)) {
+            Ok(()) => Ok(path),
+            Err(e) => {
+                // Best effort: the error being returned is the one that matters.
+                let _ = std::fs::remove_file(&temp);
+                Err(failed(e))
+            }
+        }
+    }
+
+    /// Remove the file of the port a listener bound at `at` has, left by an earlier server on that
+    /// port (one that was killed): the port is this server's now, and a client would send that
+    /// file's token and be refused. Nothing there is fine; a folder or file that is a link is
+    /// refused, and nothing is removed.
+    pub(crate) fn remove_stale_at(&self, at: SocketAddr) -> std::io::Result<()> {
+        let port = loopback_port(at)?;
+        refuse_link(&self.0)?;
+        let path = self.file_for_port(port);
+        refuse_link(&path)?;
+        match std::fs::remove_file(&path) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(std::io::Error::new(e.kind(), format!("cannot remove the stale control token file {}: {e}", path.display()))),
+        }
     }
 
     /// The token the app wrote for `port`. A folder or file that is a link, or a file that is
@@ -103,6 +151,12 @@ impl TokenDir {
         refuse_link(&self.0)?;
         read_token_file(&self.file_for_port(port))
     }
+}
+
+/// A number for each temporary file this process makes.
+fn next_temp() -> usize {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 /// Longest token file read, in bytes: a token is a line, and nothing larger is buffered.
@@ -122,12 +176,13 @@ pub(crate) fn loopback_port(at: SocketAddr) -> std::io::Result<u16> {
 /// The token in the file at `path`: a link, something that is not a regular file, a file over
 /// [`MAX_TOKEN_FILE`] bytes or one without a valid token is an error.
 pub(crate) fn read_token_file(path: &Path) -> std::io::Result<Token> {
+    let at = |e: std::io::Error| std::io::Error::new(e.kind(), format!("{}: {e}", path.display()));
     refuse_link(path)?;
-    if !std::fs::symlink_metadata(path)?.is_file() {
+    if !std::fs::symlink_metadata(path).map_err(at)?.is_file() {
         return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, format!("{} is not a regular file", path.display())));
     }
     let mut bytes = Vec::new();
-    std::fs::File::open(path)?.take(MAX_TOKEN_FILE + 1).read_to_end(&mut bytes)?;
+    std::fs::File::open(path).map_err(at)?.take(MAX_TOKEN_FILE + 1).read_to_end(&mut bytes).map_err(at)?;
     // The size first: a large file cut in the middle of a character is too large, not bad text.
     if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > MAX_TOKEN_FILE {
         return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, format!("{} is too large for a control token", path.display())));

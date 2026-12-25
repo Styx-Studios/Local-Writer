@@ -12,18 +12,35 @@
 //!   (`localsheets` → `LOCALSHEETS_CONTROL_TOKEN`). The crate keeps no list of apps.
 //! - [`ServerToken`] and [`TokenDir`]: the server's token and the per-port file it is written to,
 //!   named after the port the listener really has (so `--control 0` writes a file a client finds).
-//! - [`Gate`]: the server side of the handshake, run once per connection, with its own small pool
-//!   of places for connections that have not authenticated yet.
+//! - [`Gate`]: the server side: [`Gate::accept_loop`] runs the handshake of every connection,
+//!   with a small pool of places for connections that have not authenticated yet (the oldest
+//!   gives way to a new one) and a limit of authenticated ones, and hands each authenticated
+//!   connection to the app's request loop. [`Gate::refuse_and_close`] is the app's refusal of a line;
+//!   [`Gate::on_event`] tells the app what happened. The connection is a [`ControlStream`], which
+//!   no program the app starts inherits.
 //! - [`TokenSource`] and [`crate::remote::Remote::lazy_authenticated`]: the client side, which
 //!   finds the token and sends it to one loopback address per connection (a host name only to
-//!   its IPv4 loopback addresses).
-//! - [`take_token_flag`]: the `--control-token VALUE` argument, strictly.
+//!   its IPv4 loopback addresses); [`ConnectError`] says why it could not.
+//!   [`crate::remote::reach_app`] is the whole `mcp [--connect]` decision.
+//! - [`take_token_flag`] and [`ClientTokenFlags`]: the `--control-token VALUE` argument (server
+//!   and client) and `--control-token-file FILE` (client), strictly. [`option_name`] names an
+//!   unknown option without what came stuck to it.
+//! - `testing` (feature `testing`): temporary token folders and isolated child processes for an
+//!   app's own tests.
 
+mod accept;
 mod client;
 mod connect;
+mod error;
+mod events;
 mod flag;
 mod gate;
+mod handshake;
+mod limits;
 mod server_token;
+mod stream;
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
 mod token_file;
 
 #[cfg(test)]
@@ -34,13 +51,19 @@ use std::fmt;
 
 use serde_json::{Value, json};
 
+pub use accept::AcceptLoop;
 pub(crate) use client::ClientAuth;
 pub use client::{Lookup, TokenSource};
-pub(crate) use connect::{Dial, authenticated_connection};
+pub(crate) use connect::{Dial, authenticated_connection, connect_failure};
 pub use connect::{connect_first, loopback_candidates};
-pub use flag::{TOKEN_FLAG, take_token_flag};
-pub use gate::{Admitted, AuthLimits, Authenticated, Gate, HandshakeError, MAX_AUTH_TIMEOUT, MAX_REFUSED_GRACE};
+pub use error::ConnectError;
+pub use events::{GateEvent, HandshakeOutcome};
+pub use flag::{ClientTokenFlags, NOT_SHOWN, TOKEN_FILE_FLAG, TOKEN_FLAG, option_name, take_token_flag};
+pub use gate::Gate;
+pub use handshake::{Admitted, Authenticated, AuthenticatedPlace, HandshakeError};
+pub use limits::{AuthLimits, MAX_AUTH_TIMEOUT, MAX_REFUSED_GRACE};
 pub use server_token::ServerToken;
+pub use stream::ControlStream;
 pub use token_file::TokenDir;
 
 /// The method of the handshake line.
@@ -53,9 +76,13 @@ pub const MAX_AUTH_LINE: usize = 4096;
 /// The one refusal every failed handshake gets, whatever was wrong, so it tells a stranger
 /// nothing.
 pub const REFUSED: &str = "authentication required";
-/// What a server answers, without an id, when every place for a connection still waiting to
-/// authenticate is taken.
+/// What a server answers, without an id, to a connection still waiting to authenticate whose
+/// place a newer connection took (every place was taken; the oldest gives way).
 pub const BUSY: &str = "busy: too many connections waiting to authenticate";
+/// What a client with the right token is answered, without an id and in place of the
+/// `authenticated` reply, when every place for an authenticated connection is taken
+/// ([`AuthLimits::max_authenticated`]).
+pub const BUSY_CONNECTIONS: &str = "busy: too many control connections";
 
 /// The control channel's secret. `Debug` never shows it, and `==` compares in constant time.
 #[derive(Clone)]
@@ -159,6 +186,15 @@ impl ChannelName {
     pub fn env_var(&self) -> String {
         format!("{}_CONTROL_TOKEN", self.0.to_ascii_uppercase())
     }
+
+    /// The token in this app's variable ([`ChannelName::env_var`]) whose value is `raw`, as the
+    /// app read it (`std::env::var_os`) before removing it from its environment: `Ok(None)` when
+    /// unset or blank, `Err` (naming the variable, never its value) when it is not valid text or
+    /// not a token. The same reading [`ServerToken::establish`] and the client make of the
+    /// environment.
+    pub fn token_from_variable(&self, raw: Option<OsString>) -> Result<Option<Token>, String> {
+        parse_env_value(&self.env_var(), raw)
+    }
 }
 
 /// Compare two secrets without stopping at the first difference. Unequal lengths are unequal at
@@ -200,6 +236,17 @@ pub fn check_first_line(line: &str, token: &Token) -> Result<Value, Value> {
 /// The refusal line ([`REFUSED`]), without an id.
 fn refused() -> Value {
     json!({"ok": false, "error": REFUSED})
+}
+
+/// The environment as `env` reads it, except the app's token variable, whose value is `variable`
+/// (what the app read before removing it): the one environment every reader of the variable sees.
+pub(crate) fn with_variable(
+    name: &ChannelName,
+    variable: Option<OsString>,
+    env: impl Fn(&str) -> Option<OsString>,
+) -> impl Fn(&str) -> Option<OsString> {
+    let token_var = name.env_var();
+    move |var: &str| if var == token_var { variable.clone() } else { env(var) }
 }
 
 /// The token in an environment variable `var` whose value is `raw`: `Ok(None)` when unset or

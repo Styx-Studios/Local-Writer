@@ -20,7 +20,8 @@
 //!   channel (`mcp --connect PORT`).
 //!
 //! The app still owns its commands, its document model, its renders and its control channel. This
-//! crate never draws anything and holds no state beyond one server's connection.
+//! crate never draws anything; its state is one server's connection and, for a control channel,
+//! the gate's queue of waiting connections and its counts.
 //!
 //! Provenance: adapted from `storytold/vectorcraft` (`crates/mcp`, `docs/mcp.md`,
 //! `docs/control-protocol.md`) and `storytold/wordcraft` (`--connect`, `run --script`), both
