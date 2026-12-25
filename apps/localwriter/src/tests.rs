@@ -101,3 +101,32 @@ fn the_end_of_the_session_leaves_the_work_and_the_preferences_on_the_disk() {
     assert_eq!(copies(&folder), 2, "the same records");
     assert!(!key.exists(), "the key of a window that is gone");
 }
+
+/// A preference changed is in the file a moment later, with the app still open: it was written at the
+/// exit alone, and a computer that lost power lost it.
+#[test]
+fn a_changed_preference_is_saved_by_the_frames_that_follow() {
+    let folder = Folder::new("prefs-frames");
+    let mut app = app_in(&folder);
+    let file = folder.path().join("ui.json");
+    let ctx = egui::Context::default();
+    let mut frame = eframe::Frame::_new_kittest();
+    let mut theme_saved = |app: &mut App| {
+        ctx.run_ui(egui::RawInput::default(), |ui| app.logic(ui.ctx(), &mut frame)).drop_without_applying_deltas();
+        std::fs::read(&file).ok().and_then(|saved| localwriter_ui_egui::UiState::from_json(&saved)).map(|ui| ui.theme)
+    };
+    assert_ne!(theme_saved(&mut app), Some(Appearance::Dark));
+    app.app.ui.theme = Appearance::Dark;
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while theme_saved(&mut app) != Some(Appearance::Dark) {
+        assert!(Instant::now() < deadline, "never saved");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    // Until something else changes there is nothing more to write.
+    let written = std::fs::metadata(&file).unwrap().modified().unwrap();
+    for _ in 0..30 {
+        theme_saved(&mut app);
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(std::fs::metadata(&file).unwrap().modified().unwrap(), written, "written again");
+}
