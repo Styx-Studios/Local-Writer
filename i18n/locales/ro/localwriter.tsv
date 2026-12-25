@@ -2811,3 +2811,12 @@ preview	Title	Titlu
 	Could not reach the provider. Check the address and the network.	Furnizorul nu a putut fi contactat. Verificați adresa și rețeaua.
 	The provider answered with an error.	Furnizorul a răspuns cu o eroare.
 	Details	Detalii
+	{app} could not start	{app} nu a putut porni
+	{app} did not open: none of the graphics drivers of this computer could draw its window.	{app} nu s-a deschis: niciunul dintre driverele grafice ale acestui computer nu i-a putut desena fereastra.
+	{app} did not open: the chosen graphics could not draw its window.	{app} nu s-a deschis: grafica aleasă nu i-a putut desena fereastra.
+	What was tried:	Ce s-a încercat:
+	Updating the video driver, from the maker of the graphics card or through Windows Update, usually solves this.	De obicei ajută actualizarea driverului video, de la producătorul plăcii grafice sau prin Windows Update.
+	Updating the system usually solves this: the video driver comes with it.	De obicei ajută actualizarea sistemului: driverul video vine odată cu el.
+	To choose the graphics by hand, set the environment variable WGPU_BACKEND to one of {backends} and open {app} again.	Pentru a alege grafica manual, setați variabila de mediu WGPU_BACKEND la una dintre valorile {backends} și deschideți din nou {app}.
+	The environment variable WGPU_BACKEND chose these graphics, so nothing else was tried. Remove it and open {app} again.	Variabila de mediu WGPU_BACKEND a ales această grafică, așa că nu s-a încercat altceva. Eliminați-o și deschideți din nou {app}.
+	The details are in this file:	Detaliile sunt în acest fișier:

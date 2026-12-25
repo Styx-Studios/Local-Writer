@@ -2459,3 +2459,12 @@ preview	Title	Titel
 	Could not reach the provider. Check the address and the network.	Der kunne ikke oprettes forbindelse til udbyderen. Tjek adressen og netværket.
 	The provider answered with an error.	Udbyderen svarede med en fejl.
 	Details	Detaljer
+	{app} could not start	{app} kunne ikke starte
+	{app} did not open: none of the graphics drivers of this computer could draw its window.	{app} blev ikke åbnet: ingen af computerens grafikdrivere kunne tegne vinduet.
+	{app} did not open: the chosen graphics could not draw its window.	{app} blev ikke åbnet: den valgte grafik kunne ikke tegne vinduet.
+	What was tried:	Dette blev forsøgt:
+	Updating the video driver, from the maker of the graphics card or through Windows Update, usually solves this.	Det hjælper som regel at opdatere grafikdriveren, enten fra grafikkortets producent eller via Windows Update.
+	Updating the system usually solves this: the video driver comes with it.	Det hjælper som regel at opdatere systemet: grafikdriveren følger med.
+	To choose the graphics by hand, set the environment variable WGPU_BACKEND to one of {backends} and open {app} again.	Hvis du selv vil vælge grafikken, skal du sætte miljøvariablen WGPU_BACKEND til en af {backends} og åbne {app} igen.
+	The environment variable WGPU_BACKEND chose these graphics, so nothing else was tried. Remove it and open {app} again.	Miljøvariablen WGPU_BACKEND valgte denne grafik, så intet andet blev forsøgt. Fjern den, og åbn {app} igen.
+	The details are in this file:	Detaljerne findes i denne fil:

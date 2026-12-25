@@ -2,13 +2,14 @@
 //! This is the transport the MCP server (`localwriter-cli mcp --connect`) wraps.
 //!
 //! Every request needs the window's key (`docs/control-protocol.md`, Keys): once the port is
-//! bound, the app writes a random key to `<settings>/control-key.<instance>` (mode 0600) and
-//! removes the file when the window closes.
+//! bound, the app writes a random key to `<settings>/control-key.<instance>` (mode 0600 on Unix; on
+//! Windows, with the permissions of the folder) and removes the file when the window closes.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
@@ -21,10 +22,24 @@ const MAX_LINE: usize = 1 << 20;
 /// A connection that sends no authorised request in this time is closed.
 const FIRST_REQUEST: Duration = Duration::from_secs(30);
 
+/// Connections that may wait for their first authorised request at the same time. One more is refused
+/// with no thread of its own: anything on the computer can open them, and only the key tells which
+/// are the client's.
+const MAX_WAITING: usize = 16;
+
+/// How long the accepting thread rests after a failed accept, which can fail again at once (no
+/// handles left).
+const ACCEPT_RETRY: Duration = Duration::from_millis(100);
+
 /// The key file of a running control server; [`KeyFile::remove`] it when the window closes.
 pub struct KeyFile(PathBuf);
 
 impl KeyFile {
+    /// The key file at `path`, for a test of what removes it.
+    #[cfg(test)]
+    pub fn at(path: PathBuf) -> Self {
+        Self(path)
+    }
     pub fn path(&self) -> &Path {
         &self.0
     }
@@ -103,20 +118,62 @@ fn keys_match(given: &str, key: &str) -> bool {
     !b.is_empty() && a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
+/// The place of a connection that has not shown the key yet, given back when dropped.
+struct Waiting(Arc<AtomicUsize>);
+
+impl Waiting {
+    fn take(count: &Arc<AtomicUsize>) -> Option<Self> {
+        count.try_update(Ordering::AcqRel, Ordering::Acquire, |n| (n < MAX_WAITING).then_some(n.saturating_add(1))).ok()?;
+        Some(Self(Arc::clone(count)))
+    }
+}
+
+impl Drop for Waiting {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
 fn serve_on(listener: TcpListener, ctx: egui::Context, key: String, first: Duration) -> Receiver<ControlRequest> {
     let (tx, rx) = channel::<ControlRequest>();
     let key: Arc<str> = key.into();
+    let waiting = Arc::new(AtomicUsize::new(0));
     std::thread::spawn(move || {
-        for stream in listener.incoming().flatten() {
+        for stream in listener.incoming() {
+            let stream = match stream {
+                Ok(stream) => stream,
+                Err(e) => {
+                    log::debug!("control server: a connection was not accepted: {e}");
+                    std::thread::sleep(ACCEPT_RETRY);
+                    continue;
+                }
+            };
+            let Some(place) = Waiting::take(&waiting) else {
+                let _ = stream.set_write_timeout(Some(Duration::from_secs(1)));
+                let _ = send(&stream, &json!({"ok": false, "error": "too many connections waiting to authenticate; try again later"}));
+                continue;
+            };
             let (tx, ctx, key) = (tx.clone(), ctx.clone(), key.clone());
-            std::thread::spawn(move || serve(stream, tx, ctx, &key, first));
+            let spawned = std::thread::Builder::new().name("control".into()).spawn(move || serve(stream, tx, ctx, &key, first, place));
+            if let Err(e) = spawned {
+                log::warn!("control server: no thread for a connection: {e}");
+            }
         }
     });
     rx
 }
 
-/// The read side of a connection with an optional overall deadline: each read waits only for
-/// the time left, so blank lines, bad JSON or a slow drip of bytes cannot extend it.
+/// One reply line.
+fn send(mut stream: &TcpStream, reply: &Value) -> std::io::Result<()> {
+    stream.write_all(format!("{reply}\n").as_bytes())
+}
+
+/// A connection whose reads have an optional overall deadline: each read waits only for the time
+/// left, so blank lines, bad JSON or a slow drip of bytes cannot extend it.
+///
+/// It has the one handle to the socket, for the replies too. On Windows every program the app starts
+/// inherits the second one that `TcpStream::try_clone` makes, and the client then doesn't see the
+/// connection close for as long as that program runs.
 struct Timed {
     s: TcpStream,
     deadline: Option<Instant>,
@@ -175,19 +232,18 @@ fn discard_rest_of_line(r: &mut BufReader<Timed>) {
     }
 }
 
-fn serve(stream: TcpStream, tx: Sender<ControlRequest>, ctx: egui::Context, key: &str, first: Duration) {
-    let Ok(read) = stream.try_clone() else { return };
-    let mut out = stream;
+fn serve(stream: TcpStream, tx: Sender<ControlRequest>, ctx: egui::Context, key: &str, first: Duration, place: Waiting) {
     // One overall deadline from accept to the first authorised request; after it, none.
-    let mut reader = BufReader::new(Timed { s: read, deadline: Some(Instant::now() + first) });
-    let mut authorised = false;
+    let mut reader = BufReader::new(Timed { s: stream, deadline: Some(Instant::now() + first) });
+    // Kept until the first authorised request.
+    let mut place = Some(place);
     // The key an `auth` request gave this connection.
     let mut conn_key: Option<String> = None;
     while let Some(line) = read_line(&mut reader) {
         let line = match line {
             Ok(l) => l,
             Err(e) => {
-                let _ = writeln!(out, "{}", json!({"ok": false, "error": e}));
+                let _ = send(&reader.get_ref().s, &json!({"ok": false, "error": e}));
                 if e == "line too long" {
                     discard_rest_of_line(&mut reader);
                 }
@@ -203,7 +259,7 @@ fn serve(stream: TcpStream, tx: Sender<ControlRequest>, ctx: egui::Context, key:
             // port) starts with a request line that never parses, so it can't carry a command in
             // its body, even before the key is checked.
             Err(e) => {
-                let _ = writeln!(out, "{}", json!({"ok": false, "error": format!("bad JSON: {e}; closing the connection")}));
+                let _ = send(&reader.get_ref().s, &json!({"ok": false, "error": format!("bad JSON: {e}; closing the connection")}));
                 break;
             }
         };
@@ -214,25 +270,24 @@ fn serve(stream: TcpStream, tx: Sender<ControlRequest>, ctx: egui::Context, key:
         // is an ordinary parameter (`ui.key {"key": "Enter"}`).
         let given =
             msg.get("key").and_then(Value::as_str).or_else(|| if method == "auth" { params.get("key").and_then(Value::as_str) } else { None });
-        let mut reply = |mut v: Value| -> bool {
+        let reply = |reader: &BufReader<Timed>, mut v: Value| -> bool {
             if let Some(o) = v.as_object_mut() {
                 o.insert("id".into(), id.clone());
             }
-            writeln!(out, "{v}").is_ok()
+            send(&reader.get_ref().s, &v).is_ok()
         };
         // Checked on every request.
         let k = given.or(conn_key.as_deref()).unwrap_or("");
         if !keys_match(k, key) {
-            let _ = reply(json!({"ok": false, "error": "unauthorized"}));
+            let _ = reply(&reader, json!({"ok": false, "error": "unauthorized"}));
             break;
         }
-        if !authorised {
-            authorised = true;
+        if place.take().is_some() {
             reader.get_mut().set_deadline(None);
         }
         if method == "auth" {
             conn_key = Some(k.to_string());
-            if !reply(json!({"ok": true, "result": {}})) {
+            if !reply(&reader, json!({"ok": true, "result": {}})) {
                 break;
             }
             continue;
@@ -243,7 +298,7 @@ fn serve(stream: TcpStream, tx: Sender<ControlRequest>, ctx: egui::Context, key:
         }
         ctx.request_repaint();
         let r = rrx.recv_timeout(Duration::from_secs(60)).unwrap_or_else(|_| json!({"ok": false, "error": "timeout"}));
-        if !reply(r) {
+        if !reply(&reader, r) {
             break;
         }
     }
@@ -252,8 +307,7 @@ fn serve(stream: TcpStream, tx: Sender<ControlRequest>, ctx: egui::Context, key:
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::{BufRead, BufReader, Write};
-    use std::net::TcpStream;
+    use crate::test_temp::Folder;
 
     const KEY: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
@@ -274,17 +328,17 @@ mod tests {
         req
     }
 
-    /// One connection, several lines.
-    struct Conn(BufReader<TcpStream>, TcpStream);
+    /// One connection, several lines, and one handle to it: a second would be the leak the server avoids.
+    struct Conn(BufReader<TcpStream>);
 
     impl Conn {
         fn open(port: u16) -> Self {
             let s = TcpStream::connect(("127.0.0.1", port)).unwrap();
             s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
-            Self(BufReader::new(s.try_clone().unwrap()), s)
+            Self(BufReader::new(s))
         }
         fn send(&mut self, line: &str) {
-            writeln!(self.1, "{line}").unwrap();
+            writeln!(self.0.get_mut(), "{line}").unwrap();
         }
         fn recv(&mut self) -> Value {
             let mut r = String::new();
@@ -445,7 +499,7 @@ mod tests {
         let body = format!("\n{{\"key\":\"{KEY}\",\"method\":\"file.saveAs\",\"params\":{{\"path\":\"/tmp/x.docx\"}}}}\n");
         let req = format!("POST / HTTP/1.1\r\nHost: 127.0.0.1:7981\r\nContent-Type: text/plain\r\nContent-Length: {}\r\n\r\n{body}", body.len());
         let mut c = Conn::open(port);
-        c.1.write_all(req.as_bytes()).unwrap();
+        c.0.get_mut().write_all(req.as_bytes()).unwrap();
         let _ = c.recv();
         assert!(c.closed());
         assert!(rx.recv_timeout(Duration::from_millis(300)).is_err());
@@ -468,15 +522,81 @@ mod tests {
         assert_ne!(a, b);
     }
 
-    fn temp_dir(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("localwriter-control-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        dir
+    /// A program that a test starts and that lives until its standard input closes: this test, run by
+    /// itself again.
+    #[test]
+    fn a_program_that_waits() {
+        if std::env::var_os(WAITS).is_some() {
+            println!("waiting");
+            let _ = std::io::stdin().read_line(&mut String::new());
+        }
+    }
+
+    const WAITS: &str = "LOCALWRITER_TEST_PROGRAM_WAITS";
+
+    struct Program(std::process::Child);
+
+    impl Program {
+        fn start() -> Self {
+            let mut program = Self(
+                std::process::Command::new(std::env::current_exe().unwrap())
+                    .args(["--exact", "control_server::tests::a_program_that_waits", "--nocapture"])
+                    .env(WAITS, "1")
+                    .stdin(std::process::Stdio::piped())
+                    .stdout(std::process::Stdio::piped())
+                    .spawn()
+                    .unwrap(),
+            );
+            let mut said = BufReader::new(program.0.stdout.take().unwrap()).lines();
+            assert!(said.any(|line| line.is_ok_and(|line| line.contains("waiting"))), "the program did not start");
+            program
+        }
+    }
+
+    impl Drop for Program {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    /// A program the app starts (the default apps page, a web page) lives on: the client still sees the
+    /// connection close.
+    #[test]
+    fn a_program_started_meanwhile_does_not_keep_the_connection_open() {
+        let (port, _rx) = boot();
+        let mut c = Conn::open(port);
+        assert_eq!(c.call(&format!(r#"{{"id":1,"method":"auth","key":"{KEY}"}}"#))["ok"], true);
+        let mut program = Program::start();
+        assert_eq!(c.call(r#"{"id":2,"key":"nope","method":"document.inspect"}"#)["error"], "unauthorized");
+        assert!(c.closed(), "the program holds the connection");
+        assert!(program.0.try_wait().unwrap().is_none(), "the program ended before the connection was looked at");
+    }
+
+    #[test]
+    fn connections_that_never_show_the_key_are_few() {
+        let (port, _rx) = boot();
+        // One with the key gives its place back.
+        let mut client = Conn::open(port);
+        assert_eq!(client.call(&format!(r#"{{"id":1,"method":"auth","key":"{KEY}"}}"#))["ok"], true);
+        let mut quiet: Vec<Conn> = (0..MAX_WAITING).map(|_| Conn::open(port)).collect();
+        let mut refused = Conn::open(port);
+        assert!(refused.recv()["error"].as_str().unwrap_or_default().starts_with("too many connections"));
+        assert!(refused.closed());
+        assert_eq!(client.call(&format!(r#"{{"id":2,"method":"auth","key":"{KEY}"}}"#))["ok"], true, "the client is served all the same");
+        // One of them leaves: there is room again, once its thread has seen it.
+        quiet.pop();
+        let served = (0..100).any(|_| {
+            std::thread::sleep(Duration::from_millis(20));
+            Conn::open(port).call(&format!(r#"{{"id":1,"method":"auth","key":"{KEY}"}}"#))["ok"] == true
+        });
+        assert!(served, "the place was not given back");
     }
 
     #[test]
     fn the_key_file_is_written_after_the_bind_and_removed_on_exit() {
-        let dir = temp_dir("life");
+        let folder = Folder::new("control-life");
+        let dir = folder.path().join("settings");
         // The port is taken: no key file.
         let taken = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let port = taken.local_addr().unwrap().port();
@@ -509,14 +629,12 @@ mod tests {
         assert_eq!(c.recv()["ok"], true);
         key_file.remove();
         assert!(!key_file.path().exists());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn a_stale_key_file_is_replaced() {
-        let dir = temp_dir("stale");
-        std::fs::create_dir_all(&dir).unwrap();
-        let p = dir.join("control-key.test");
+        let folder = Folder::new("control-stale");
+        let p = folder.path().join("control-key.test");
         std::fs::write(&p, "old").unwrap();
         #[cfg(unix)]
         {
@@ -530,6 +648,5 @@ mod tests {
             use std::os::unix::fs::PermissionsExt;
             assert_eq!(std::fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o600);
         }
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

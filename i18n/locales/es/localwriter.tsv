@@ -2364,3 +2364,12 @@ preview	Title	Título
 	The provider took too long to answer.	El proveedor tardó demasiado en responder.
 	Could not reach the provider. Check the address and the network.	No se pudo contactar con el proveedor. Revisa la dirección y la red.
 	The provider answered with an error.	El proveedor respondió con un error.
+	{app} could not start	{app} no se abrió
+	{app} did not open: none of the graphics drivers of this computer could draw its window.	{app} no se abrió: ningún controlador gráfico de este equipo pudo dibujar la ventana.
+	{app} did not open: the chosen graphics could not draw its window.	{app} no se abrió: los gráficos elegidos no pudieron dibujar la ventana.
+	What was tried:	Lo que se intentó:
+	Updating the video driver, from the maker of the graphics card or through Windows Update, usually solves this.	Actualizar el controlador de vídeo, desde el fabricante de la tarjeta gráfica o con Windows Update, suele resolverlo.
+	Updating the system usually solves this: the video driver comes with it.	Actualizar el sistema suele resolverlo: el controlador de vídeo viene incluido.
+	To choose the graphics by hand, set the environment variable WGPU_BACKEND to one of {backends} and open {app} again.	Para elegir los gráficos a mano, asigna a la variable de entorno WGPU_BACKEND uno de estos valores: {backends}. Después abre {app} de nuevo.
+	The environment variable WGPU_BACKEND chose these graphics, so nothing else was tried. Remove it and open {app} again.	La variable de entorno WGPU_BACKEND eligió estos gráficos, así que no se intentó nada más. Quítala y abre {app} de nuevo.
+	The details are in this file:	Los detalles están en este archivo:

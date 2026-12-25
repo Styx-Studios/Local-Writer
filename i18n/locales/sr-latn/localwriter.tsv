@@ -2015,3 +2015,12 @@
 	The provider took too long to answer.	Dobavljač nije odgovorio na vreme.
 	Could not reach the provider. Check the address and the network.	Povezivanje sa dobavljačem nije uspelo. Proverite adresu i mrežu.
 	The provider answered with an error.	Dobavljač je odgovorio greškom.
+	{app} could not start	{app} nije mogao da se pokrene
+	{app} did not open: none of the graphics drivers of this computer could draw its window.	{app} se nije otvorio: nijedan grafički upravljački program na ovom računaru nije mogao da iscrta prozor.
+	{app} did not open: the chosen graphics could not draw its window.	{app} se nije otvorio: izabrana grafika nije mogla da iscrta prozor.
+	What was tried:	Pokušano je:
+	Updating the video driver, from the maker of the graphics card or through Windows Update, usually solves this.	To se obično rešava ažuriranjem upravljačkog programa za grafiku, sa sajta proizvođača grafičke kartice ili preko usluge Windows Update.
+	Updating the system usually solves this: the video driver comes with it.	To se obično rešava ažuriranjem sistema: upravljački program za grafiku dolazi uz njega.
+	To choose the graphics by hand, set the environment variable WGPU_BACKEND to one of {backends} and open {app} again.	Da biste sami izabrali grafiku, postavite promenljivu okruženja WGPU_BACKEND na jednu od vrednosti {backends} i ponovo otvorite {app}.
+	The environment variable WGPU_BACKEND chose these graphics, so nothing else was tried. Remove it and open {app} again.	Ovu grafiku je izabrala promenljiva okruženja WGPU_BACKEND, pa ništa drugo nije pokušano. Uklonite je i ponovo otvorite {app}.
+	The details are in this file:	Detalji su u ovoj datoteci:

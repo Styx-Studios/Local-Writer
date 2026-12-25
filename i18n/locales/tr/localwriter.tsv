@@ -2357,3 +2357,12 @@ preview	Title	Örnek
 	The provider took too long to answer.	Sağlayıcının yanıt vermesi çok uzun sürdü.
 	Could not reach the provider. Check the address and the network.	Sağlayıcıya ulaşılamadı. Adresi ve ağı denetleyin.
 	The provider answered with an error.	Sağlayıcı bir hatayla yanıt verdi.
+	{app} could not start	{app} başlatılamadı
+	{app} did not open: none of the graphics drivers of this computer could draw its window.	{app} açılmadı: bu bilgisayardaki grafik sürücülerinin hiçbiri penceresini çizemedi.
+	{app} did not open: the chosen graphics could not draw its window.	{app} açılmadı: seçilen grafik penceresini çizemedi.
+	What was tried:	Denenenler:
+	Updating the video driver, from the maker of the graphics card or through Windows Update, usually solves this.	Ekran kartı üreticisinden veya Windows Update üzerinden ekran kartı sürücüsünü güncellemek genellikle sorunu çözer.
+	Updating the system usually solves this: the video driver comes with it.	Sistemi güncellemek genellikle sorunu çözer: ekran kartı sürücüsü onunla birlikte gelir.
+	To choose the graphics by hand, set the environment variable WGPU_BACKEND to one of {backends} and open {app} again.	Grafiği elle seçmek için WGPU_BACKEND ortam değişkenini şunlardan birine ayarlayın: {backends}; ardından {app} uygulamasını yeniden açın.
+	The environment variable WGPU_BACKEND chose these graphics, so nothing else was tried. Remove it and open {app} again.	Bu grafiği WGPU_BACKEND ortam değişkeni seçti, bu yüzden başka bir şey denenmedi. Değişkeni kaldırın ve {app} uygulamasını yeniden açın.
+	The details are in this file:	Ayrıntılar bu dosyada:

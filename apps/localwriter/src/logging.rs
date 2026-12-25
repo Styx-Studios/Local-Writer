@@ -3,7 +3,7 @@
 //! Without a logger every `log::warn!`/`log::error!` in the workspace (an unreadable part of a
 //! .docx, a picture or font a PDF export had to leave out, a PNG that would not encode) vanished. A
 //! launch from a desktop menu has no terminal, so the file is what a bug report can attach:
-//! `<settings dir>/logs/localwriter.log`, next to the preferences (`prefs_path` in `main.rs`). Each
+//! `<settings dir>/logs/localwriter.log`, next to the preferences (`prefs.rs`). Each
 //! start moves the previous log to `localwriter.1.log` (and that one to `.2`), so the log of a run
 //! that crashed survives the next launch. Runs without preferences (`LOCALWRITER_NO_PREFS`) log to
 //! standard error only.

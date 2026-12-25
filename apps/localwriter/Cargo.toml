@@ -23,6 +23,10 @@ localwriter-control-key = { workspace = true }
 localwriter-ai = { workspace = true }
 # The updater: the self-update helper (Windows) and the folders it keeps, which `legacy` moves.
 craft-update = { workspace = true }
+# How the window opens on Windows: the backends, the second start and the message when nothing opens.
+craft-platform = { path = "../../libs/craft-libs/crates/platform/", features = ["eframe"] }
+# The name of an unknown option, without what is stuck to it (`args`).
+craft-mcp = { workspace = true }
 eframe = { workspace = true, features = ["default_fonts", "wgpu", "accesskit", "clipboard", "wayland", "x11", "links"] }
 egui = { workspace = true }
 serde_json = { workspace = true }

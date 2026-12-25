@@ -2641,3 +2641,12 @@ preview	Title	Naslov
 	The provider took too long to answer.	Ponudnik je predolgo odgovarjal.
 	Could not reach the provider. Check the address and the network.	Ponudnika ni mogoče doseči. Preverite naslov in omrežje.
 	The provider answered with an error.	Ponudnik je odgovoril z napako.
+	{app} could not start	{app} se ni mogel zagnati
+	{app} did not open: none of the graphics drivers of this computer could draw its window.	{app} se ni odprl: noben grafični gonilnik tega računalnika ni mogel izrisati njegovega okna.
+	{app} did not open: the chosen graphics could not draw its window.	{app} se ni odprl: izbrana grafika ni mogla izrisati njegovega okna.
+	What was tried:	Kaj je bilo poskušeno:
+	Updating the video driver, from the maker of the graphics card or through Windows Update, usually solves this.	Običajno pomaga posodobitev grafičnega gonilnika, od izdelovalca grafične kartice ali prek Windows Update.
+	Updating the system usually solves this: the video driver comes with it.	Običajno pomaga posodobitev sistema: grafični gonilnik je njegov del.
+	To choose the graphics by hand, set the environment variable WGPU_BACKEND to one of {backends} and open {app} again.	Če želite grafiko izbrati ročno, nastavite spremenljivko okolja WGPU_BACKEND na eno od vrednosti {backends} in znova odprite {app}.
+	The environment variable WGPU_BACKEND chose these graphics, so nothing else was tried. Remove it and open {app} again.	To grafiko je izbrala spremenljivka okolja WGPU_BACKEND, zato nič drugega ni bilo poskušeno. Odstranite jo in znova odprite {app}.
+	The details are in this file:	Podrobnosti so v tej datoteki:

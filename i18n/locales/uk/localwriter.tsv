@@ -2080,3 +2080,12 @@
 	The provider took too long to answer.	Постачальник надто довго не відповідав.
 	Could not reach the provider. Check the address and the network.	Не вдалося зв'язатися з постачальником. Перевірте адресу й мережу.
 	The provider answered with an error.	Постачальник відповів помилкою.
+	{app} could not start	Не вдалося запустити {app}
+	{app} did not open: none of the graphics drivers of this computer could draw its window.	{app} не відкрився: жоден із графічних драйверів цього комп’ютера не зміг намалювати його вікно.
+	{app} did not open: the chosen graphics could not draw its window.	{app} не відкрився: вибрана графіка не змогла намалювати його вікно.
+	What was tried:	Що було випробувано:
+	Updating the video driver, from the maker of the graphics card or through Windows Update, usually solves this.	Зазвичай допомагає оновлення відеодрайвера від виробника відеокарти або через Windows Update.
+	Updating the system usually solves this: the video driver comes with it.	Зазвичай допомагає оновлення системи: відеодрайвер входить до її складу.
+	To choose the graphics by hand, set the environment variable WGPU_BACKEND to one of {backends} and open {app} again.	Щоб вибрати графіку вручну, задайте змінній середовища WGPU_BACKEND одне зі значень {backends} і знову відкрийте {app}.
+	The environment variable WGPU_BACKEND chose these graphics, so nothing else was tried. Remove it and open {app} again.	Цю графіку вибрала змінна середовища WGPU_BACKEND, тому нічого іншого не пробували. Видаліть її та знову відкрийте {app}.
+	The details are in this file:	Подробиці в цьому файлі:

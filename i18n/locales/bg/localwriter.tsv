@@ -2385,3 +2385,12 @@
 	The provider took too long to answer.	Доставчикът не отговори навреме.
 	Could not reach the provider. Check the address and the network.	Не може да се осъществи връзка с доставчика. Проверете адреса и мрежата.
 	The provider answered with an error.	Доставчикът отговори с грешка.
+	{app} could not start	{app} не можа да се стартира
+	{app} did not open: none of the graphics drivers of this computer could draw its window.	{app} не се отвори: нито един от графичните драйвери на този компютър не успя да изчертае прозореца му.
+	{app} did not open: the chosen graphics could not draw its window.	{app} не се отвори: избраната графика не успя да изчертае прозореца му.
+	What was tried:	Какво беше опитано:
+	Updating the video driver, from the maker of the graphics card or through Windows Update, usually solves this.	Обикновено помага обновяването на видеодрайвера – от производителя на видеокартата или чрез Windows Update.
+	Updating the system usually solves this: the video driver comes with it.	Обикновено помага обновяването на системата: видеодрайверът идва с нея.
+	To choose the graphics by hand, set the environment variable WGPU_BACKEND to one of {backends} and open {app} again.	За да изберете графиката ръчно, задайте на променливата на средата WGPU_BACKEND една от стойностите {backends} и отворете {app} отново.
+	The environment variable WGPU_BACKEND chose these graphics, so nothing else was tried. Remove it and open {app} again.	Тази графика беше избрана от променливата на средата WGPU_BACKEND, затова не беше опитано нищо друго. Премахнете я и отворете {app} отново.
+	The details are in this file:	Подробностите са в този файл:

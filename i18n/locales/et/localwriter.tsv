@@ -2000,3 +2000,12 @@
 	Could not reach the provider. Check the address and the network.	Teenusepakkujaga ei saanud ühendust. Kontrolli aadressi ja võrku.
 	The provider answered with an error.	Teenusepakkuja vastas veaga.
 	Details	Üksikasjad
+	{app} could not start	{app} ei käivitunud
+	{app} did not open: none of the graphics drivers of this computer could draw its window.	{app} ei avanenud: ükski selle arvuti graafikadraiver ei suutnud akent joonistada.
+	{app} did not open: the chosen graphics could not draw its window.	{app} ei avanenud: valitud graafika ei suutnud akent joonistada.
+	What was tried:	Prooviti järgmist:
+	Updating the video driver, from the maker of the graphics card or through Windows Update, usually solves this.	Tavaliselt aitab videodraiveri uuendamine graafikakaardi tootja lehelt või Windows Update’i kaudu.
+	Updating the system usually solves this: the video driver comes with it.	Tavaliselt aitab süsteemi uuendamine: videodraiver tuleb sellega kaasa.
+	To choose the graphics by hand, set the environment variable WGPU_BACKEND to one of {backends} and open {app} again.	Graafika käsitsi valimiseks määrake keskkonnamuutuja WGPU_BACKEND väärtuseks üks järgmistest: {backends}. Seejärel avage {app} uuesti.
+	The environment variable WGPU_BACKEND chose these graphics, so nothing else was tried. Remove it and open {app} again.	Selle graafika valis keskkonnamuutuja WGPU_BACKEND, seega midagi muud ei proovitud. Eemaldage see ja avage {app} uuesti.
+	The details are in this file:	Üksikasjad on selles failis:

@@ -1980,3 +1980,12 @@
 	Could not reach the provider. Check the address and the network.	Повезивање са добављачем није успело. Проверите адресу и мрежу.
 	The provider answered with an error.	Добављач је одговорио грешком.
 	Details	Детаљи
+	{app} could not start	{app} није могао да се покрене
+	{app} did not open: none of the graphics drivers of this computer could draw its window.	{app} се није отворио: ниједан графички управљачки програм на овом рачунару није могао да исцрта прозор.
+	{app} did not open: the chosen graphics could not draw its window.	{app} се није отворио: изабрана графика није могла да исцрта прозор.
+	What was tried:	Покушано је:
+	Updating the video driver, from the maker of the graphics card or through Windows Update, usually solves this.	То се обично решава ажурирањем управљачког програма за графику, са сајта произвођача графичке картице или преко услуге Windows Update.
+	Updating the system usually solves this: the video driver comes with it.	То се обично решава ажурирањем система: управљачки програм за графику долази уз њега.
+	To choose the graphics by hand, set the environment variable WGPU_BACKEND to one of {backends} and open {app} again.	Да бисте сами изабрали графику, поставите променљиву окружења WGPU_BACKEND на једну од вредности {backends} и поново отворите {app}.
+	The environment variable WGPU_BACKEND chose these graphics, so nothing else was tried. Remove it and open {app} again.	Ову графику је изабрала променљива окружења WGPU_BACKEND, па ништа друго није покушано. Уклоните је и поново отворите {app}.
+	The details are in this file:	Детаљи су у овој датотеци:

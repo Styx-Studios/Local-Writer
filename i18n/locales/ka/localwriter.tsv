@@ -2814,3 +2814,12 @@ preview	Title	სათაური
 	Could not reach the provider. Check the address and the network.	პროვაიდერთან დაკავშირება ვერ მოხერხდა. შეამოწმეთ მისამართი და ქსელი.
 	The provider answered with an error.	პროვაიდერმა შეცდომით უპასუხა.
 	Details	დეტალები
+	{app} could not start	{app} ვერ გაეშვა
+	{app} did not open: none of the graphics drivers of this computer could draw its window.	{app} არ გაიხსნა: ამ კომპიუტერის ვერც ერთმა გრაფიკულმა დრაივერმა ვერ დახატა ფანჯარა.
+	{app} did not open: the chosen graphics could not draw its window.	{app} არ გაიხსნა: არჩეულმა გრაფიკამ ვერ დახატა ფანჯარა.
+	What was tried:	რა იყო ნაცადი:
+	Updating the video driver, from the maker of the graphics card or through Windows Update, usually solves this.	ამას ჩვეულებრივ აგვარებს ვიდეოდრაივერის განახლება ვიდეობარათის მწარმოებლის საიტიდან ან Windows Update-ით.
+	Updating the system usually solves this: the video driver comes with it.	ამას ჩვეულებრივ აგვარებს სისტემის განახლება: ვიდეოდრაივერი მას მოჰყვება.
+	To choose the graphics by hand, set the environment variable WGPU_BACKEND to one of {backends} and open {app} again.	გრაფიკის ხელით ასარჩევად გარემოს ცვლადს WGPU_BACKEND მიანიჭეთ ერთ-ერთი მნიშვნელობა: {backends} და ხელახლა გახსენით {app}.
+	The environment variable WGPU_BACKEND chose these graphics, so nothing else was tried. Remove it and open {app} again.	ეს გრაფიკა გარემოს ცვლადმა WGPU_BACKEND აირჩია, ამიტომ სხვა არაფერი უცდიათ. წაშალეთ ის და ხელახლა გახსენით {app}.
+	The details are in this file:	დეტალები ამ ფაილშია:
