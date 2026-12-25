@@ -528,6 +528,14 @@ pub enum Backend {
     Instant,
 }
 
+impl Backend {
+    /// The system's speech program, or silence with `LOCALWRITER_SPEECH=off`.
+    pub fn from_env() -> Backend {
+        let off = std::env::var("LOCALWRITER_SPEECH").or_else(|_| std::env::var("LOCALOFFICE_SPEECH")).is_ok_and(|v| v == "off");
+        if off { Backend::Hold } else { Backend::System }
+    }
+}
+
 struct Shared {
     queue: Vec<Utterance>,
     index: usize,
@@ -555,13 +563,12 @@ pub struct ReadAloud {
 
 impl Default for ReadAloud {
     fn default() -> Self {
-        let off = cfg!(test) || std::env::var("LOCALWRITER_SPEECH").or_else(|_| std::env::var("LOCALOFFICE_SPEECH")).is_ok_and(|v| v == "off");
         ReadAloud {
             shared: Arc::new((
                 Mutex::new(Shared { queue: Vec::new(), index: 0, state: State::Stopped, rate: 1.0, generation: 0, error: None, running: false }),
                 Condvar::new(),
             )),
-            backend: if off { Backend::Hold } else { Backend::System },
+            backend: if cfg!(test) { Backend::Hold } else { Backend::from_env() },
             skip_citations: true,
             open: false,
             document: None,

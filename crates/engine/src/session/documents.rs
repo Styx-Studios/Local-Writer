@@ -490,6 +490,12 @@ impl Session {
         }))
     }
 
+    /// Changed documents with a password: they get no recovery copy, which would be plain text.
+    pub(crate) fn protected_changes(&self) -> usize {
+        let active = usize::from(self.dirty && self.password.is_some());
+        active.saturating_add(self.others.iter().filter(|d| d.dirty && d.password.is_some()).count())
+    }
+
     /// Every open document's recovery slot, with whether it should have a current copy and
     /// its revision.
     pub(crate) fn recovery_slots(&self) -> impl Iterator<Item = (bool, u64, &crate::recovery::Slot)> {

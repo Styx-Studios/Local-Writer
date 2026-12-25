@@ -11,6 +11,15 @@ pub struct RecoveryInfo {
     pub saved_at: String,
 }
 
+/// What the end of the session left without a copy ([`Session::save_recovery_now`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SessionEndCopies {
+    /// Changed documents with no copy on disk of what they are now: refused, or not written in time.
+    pub missing: usize,
+    /// Changed documents with a password, which never get a copy: it would be plain text.
+    pub protected: usize,
+}
+
 mod desktop;
 use desktop::{Applied, Request};
 pub(crate) use desktop::{DocRecovery, Recovery, Slot};
@@ -126,19 +135,58 @@ impl Session {
             if let Some(e) = r.receive(true) {
                 self.apply_recovery(&mut r, e);
             }
-            let mut discards: Vec<(String, Option<u64>)> = r.take_closed().into_iter().map(|id| (id, None)).collect();
-            discards.extend(self.recovery_docs().filter(|d| !d.wants_copy).filter_map(|d| d.slot.id.clone().map(|id| (id, Some(d.id)))));
-            for (id, document) in discards {
-                match r.discard_now(&id, document) {
-                    Ok(e) => self.apply_recovery(&mut r, e),
-                    Err(e) => r.error = Some(e),
-                }
-            }
+            self.delete_unneeded(&mut r, None);
             if let Some(e) = &r.error {
                 log::warn!("recovery: {e}");
             }
             self.recovery = Some(r);
         }
+    }
+    /// The session of the system ends, and the process with it: every changed document gets a copy
+    /// of what it is now, whatever is left of its interval, and what is waited for ends at
+    /// `deadline`. `meanwhile` runs once, while the first copy is being written.
+    ///
+    /// One attempt for each document, those whose last copy was refused included. The session may go
+    /// on after all, so nothing is given up that a frame would not: with the copies written, the ones
+    /// no open document needs are deleted, as [`Session::recovery_tick`] does. A copy still being
+    /// written at `deadline` goes on for as long as the process lives.
+    pub fn save_recovery_now(&mut self, deadline: std::time::Instant, meanwhile: impl FnOnce()) -> SessionEndCopies {
+        let mut meanwhile = Some(meanwhile);
+        let mut copies = SessionEndCopies::default();
+        if let Some(mut r) = self.recovery.take() {
+            let mut tried = Vec::new();
+            loop {
+                if !r.busy {
+                    match r.save_next(self.recovery_docs(), &tried) {
+                        Ok(Some(document)) => tried.push(document),
+                        Ok(None) => break,
+                        Err(e) => {
+                            log::warn!("recovery: {e}");
+                            break;
+                        }
+                    }
+                }
+                if let Some(meanwhile) = meanwhile.take() {
+                    meanwhile();
+                }
+                let Some(e) = r.receive_by(deadline) else { break };
+                self.apply_recovery(&mut r, e);
+            }
+            if !r.busy {
+                self.delete_unneeded(&mut r, Some(deadline));
+            }
+            // What the worker still has is not on disk yet.
+            let saving = r.saving;
+            copies.missing = self.recovery_docs().filter(|d| d.wants_copy && (!d.slot.holds(d.rev) || saving == Some(d.id))).count();
+            self.recovery = Some(r);
+        } else {
+            copies.missing = self.recovery_docs().filter(|d| d.wants_copy).count();
+        }
+        if let Some(meanwhile) = meanwhile {
+            meanwhile();
+        }
+        copies.protected = self.protected_changes();
+        copies
     }
     /// The user discarded the active document's unsaved changes without closing it (Don't Save
     /// when quitting): its recovery copy goes too, and another is made only after a further edit.
@@ -148,6 +196,22 @@ impl Session {
         {
             r.close(id);
             self.recovery_slot.revision = Some(self.rev());
+        }
+    }
+    /// Deletes the copies no open document needs, one attempt each, until `deadline` if there is one.
+    /// The worker must be idle.
+    fn delete_unneeded(&mut self, r: &mut Recovery, deadline: Option<std::time::Instant>) {
+        let mut discards: Vec<(String, Option<u64>)> = r.to_delete().into_iter().map(|id| (id, None)).collect();
+        discards.extend(self.recovery_docs().filter(|d| !d.wants_copy).filter_map(|d| d.slot.id.clone().map(|id| (id, Some(d.id)))));
+        for (id, document) in discards {
+            if r.busy {
+                return;
+            }
+            match r.discard_by(&id, document, deadline) {
+                Ok(Some(e)) => self.apply_recovery(r, e),
+                Ok(None) => {}
+                Err(e) => r.error = Some(e),
+            }
         }
     }
     /// Only an explicit protect/save action waits for the worker and removes plaintext copies.
