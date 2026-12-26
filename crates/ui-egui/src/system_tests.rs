@@ -80,7 +80,7 @@ const REACHES: [(&str, &[&str]); 43] = [
     ("run_to_exit_code", &[MAIN, RUN]),
     // The voice.
     ("Backend::System", &[SPEECH, "crates/engine/src/tests.rs"]),
-    ("Backend::from_env", &[SPEECH, SYSTEM]),
+    ("Backend::from_env", &[SYSTEM]),
     // The desktop app is started by this one alone, with arguments that end before any window.
     ("env!(\"CARGO_BIN_EXE_localwriter\")", &[RUN]),
 ];
@@ -346,5 +346,19 @@ fn an_app_made_by_a_test_has_no_access_to_the_system() {
     let app = crate::WordApp::new(localwriter_engine::Session::new(localwriter_doc::Document::new()), crate::Services::default());
     assert_eq!(app.ai.store(), crate::ai_ui::Store::Detached);
     assert!(!app.updates_rt.startup_check);
-    assert_ne!(app.session.read_aloud.backend, localwriter_engine::speech::Backend::System);
+    assert_eq!(app.session.read_aloud.backend, localwriter_engine::speech::Backend::Hold);
+}
+
+/// So does a session by itself, in any program that links the engine: its tests are not the only ones
+/// that make one, and `cfg(test)` is only said to them.
+#[test]
+fn a_session_begins_without_a_voice() {
+    let session = localwriter_engine::Session::new(localwriter_doc::Document::new());
+    assert_eq!(session.read_aloud.backend, localwriter_engine::speech::Backend::Hold);
+    // Not for `LOCALWRITER_SPEECH=off` in this computer's environment: the source says it.
+    let text = source(SPEECH);
+    let code = squeezed(text.strip_suffix(tests_of(SPEECH, &text)).unwrap());
+    let (_, default) = code.split_once("impl Default for ReadAloud{").unwrap();
+    let (default, _) = default.split_once("fn lock(").unwrap();
+    assert!(default.contains("backend:Backend::Hold,"), "{default}");
 }

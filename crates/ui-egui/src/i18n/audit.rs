@@ -97,9 +97,6 @@ fn ribbon_controls(ctx: &egui::Context) -> Vec<egui::Pos2> {
 fn fresh_app(ctx: &egui::Context) -> WordApp {
     ctx.all_styles_mut(|s| s.interaction.tooltip_delay = 0.0);
     let mut app = WordApp::new(localwriter_engine::Session::new(localwriter_engine::sample::sample_document()), Default::default());
-    // Read Aloud holds each sentence instead of starting the system's speech engine: no sound on
-    // machines that have one, and no worker thread failing at its own pace on machines that don't.
-    app.session.read_aloud.backend = localwriter_engine::speech::Backend::Hold;
     // Fonts install over the first frames.
     for _ in 0..2 {
         frame(ctx, &mut app);

@@ -766,8 +766,7 @@ impl WordApp {
     ///
     /// It has no access to the person's updates, AI connections and voice until the desktop app
     /// gives it ([`WordApp::use_system`]).
-    pub fn new(mut session: Session, services: Services) -> Self {
-        session.read_aloud.backend = localwriter_engine::speech::Backend::Hold;
+    pub fn new(session: Session, services: Services) -> Self {
         // Numeral › System follows the system locale, found here rather than in layout.
         if let Some(tag) = sys_locale::get_locale() {
             localwriter_engine::set_system_locale(&tag);

@@ -522,7 +522,8 @@ impl State {
 pub enum Backend {
     /// The system's speech program.
     System,
-    /// Silent; a sentence lasts until something interrupts it (tests, `LOCALWRITER_SPEECH=off`).
+    /// Silent; a sentence lasts until something interrupts it: how every session begins, and stays
+    /// with `LOCALWRITER_SPEECH=off`.
     Hold,
     /// Silent; every sentence finishes at once (tests).
     Instant,
@@ -568,7 +569,8 @@ impl Default for ReadAloud {
                 Mutex::new(Shared { queue: Vec::new(), index: 0, state: State::Stopped, rate: 1.0, generation: 0, error: None, running: false }),
                 Condvar::new(),
             )),
-            backend: if cfg!(test) { Backend::Hold } else { Backend::from_env() },
+            // The voice is turned on by the start of the desktop app alone.
+            backend: Backend::Hold,
             skip_citations: true,
             open: false,
             document: None,
