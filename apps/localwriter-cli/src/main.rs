@@ -630,6 +630,8 @@ fn run<S: AsRef<OsStr>>(args: &[S]) -> Result<(), Failure> {
                 }
                 None => {
                     let mut headless = localwriter_mcp::Headless::default();
+                    // Read Aloud speaks while the server lives; every other session of this program is silent.
+                    headless.session.read_aloud.backend = localwriter_engine::speech::Backend::from_env();
                     if let Some(roots) = roots {
                         // Every thread of this process, not only the server's: nothing reaches past the roots.
                         localwriter_engine::file_access::confine_process(roots.clone());

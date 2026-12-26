@@ -569,7 +569,7 @@ impl Default for ReadAloud {
                 Mutex::new(Shared { queue: Vec::new(), index: 0, state: State::Stopped, rate: 1.0, generation: 0, error: None, running: false }),
                 Condvar::new(),
             )),
-            // The voice is turned on by the start of the desktop app alone.
+            // The voice is turned on by the start of the desktop app, and by the command line's MCP server.
             backend: Backend::Hold,
             skip_citations: true,
             open: false,

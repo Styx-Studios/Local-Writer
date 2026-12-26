@@ -40,8 +40,8 @@ Two engine commands work with Zotero's fields without Zotero running:
   bibliography by default. This covers Zotero, Mendeley, EndNote and Word's own citation
   fields. The player window has previous/next sentence, pause, stop and speed (0.5–3×).
   Its commands are `readAloud.playPause`, `.next`, `.previous`, `.stop`, `.speed {"value"}`,
-  `.skipCitations {"value"}` and `.status`. Only the desktop app speaks
-  (`LOCALWRITER_SPEECH=off` keeps it silent); a headless session (CLI, MCP) goes through the commands without a voice.
+  `.skipCitations {"value"}` and `.status`. The desktop app and the headless MCP server
+  (`localwriter-cli mcp`) speak, unless `LOCALWRITER_SPEECH=off`; the CLI's `run` goes through the commands without a voice.
 
 Switching between an in-text style and a note style in Document Preferences moves the citations:
 into new footnotes (or endnotes) at the same place, and back into the text where the note marks

@@ -80,7 +80,7 @@ const REACHES: [(&str, &[&str]); 43] = [
     ("run_to_exit_code", &[MAIN, RUN]),
     // The voice.
     ("Backend::System", &[SPEECH, "crates/engine/src/tests.rs"]),
-    ("Backend::from_env", &[SYSTEM]),
+    ("Backend::from_env", &[SYSTEM, "apps/localwriter-cli/src/main.rs"]),
     // The desktop app is started by this one alone, with arguments that end before any window.
     ("env!(\"CARGO_BIN_EXE_localwriter\")", &[RUN]),
 ];
