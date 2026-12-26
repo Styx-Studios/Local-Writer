@@ -284,6 +284,7 @@ fn the_scan_sees_other_names_and_every_test_file() {
         ("crates/ui-egui/src/view_tests.rs", "app.use_system\n    ();"),
         ("crates/ui-egui/tests/it/any.rs", "app.use_system();"),
         ("crates/ui-egui/tests/it/any.rs", "session.read_aloud.backend = Backend::System;"),
+        ("crates/engine/src/speech.rs", "backend: if cfg!(test) { Backend::Hold } else { Backend::from_env() },"),
         ("apps/localwriter/tests/it/any.rs", "Command::new(env!(\"CARGO_BIN_EXE_localwriter\"))"),
         ("apps/localwriter/src/main.rs", "#[cfg(test)]\nmod tests {\n    let dir = localwriter_control_key::settings_dir();"),
         ("apps/localwriter/src/legacy.rs", "#[cfg(test)]\nmod tests {\n    crate::legacy::migrate_all();"),
