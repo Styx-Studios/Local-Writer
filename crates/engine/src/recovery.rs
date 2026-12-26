@@ -21,8 +21,11 @@ pub struct SessionEndCopies {
 }
 
 mod desktop;
+mod unsent;
 use desktop::{Applied, Request};
 pub(crate) use desktop::{DocRecovery, Recovery, Slot};
+pub(crate) use unsent::Unsent;
+pub use unsent::UnsentComments;
 
 impl Session {
     /// The desktop host supplies the profile folder and a thread-safe wakeup.
@@ -135,7 +138,7 @@ impl Session {
             if let Some(e) = r.receive(true) {
                 self.apply_recovery(&mut r, e);
             }
-            self.delete_unneeded(&mut r, None);
+            self.delete_unneeded(&mut r, None, &[]);
             if let Some(e) = &r.error {
                 log::warn!("recovery: {e}");
             }
@@ -146,18 +149,25 @@ impl Session {
     /// of what it is now, whatever is left of its interval, and what is waited for ends at
     /// `deadline`. `meanwhile` runs once, while the first copy is being written.
     ///
+    /// `unsent` goes to the copies and not to the documents: the session may be cancelled, and nobody
+    /// has sent those comments. A document with nothing else to copy gets one for them, deleted by
+    /// [`Session::recovery_tick`] if the session is still there after a while.
+    ///
     /// One attempt for each document, those whose last copy was refused included. The session may go
     /// on after all, so nothing is given up that a frame would not: with the copies written, the ones
     /// no open document needs are deleted, as [`Session::recovery_tick`] does. A copy still being
     /// written at `deadline` goes on for as long as the process lives.
-    pub fn save_recovery_now(&mut self, deadline: std::time::Instant, meanwhile: impl FnOnce()) -> SessionEndCopies {
+    pub fn save_recovery_now(&mut self, unsent: &[UnsentComments], deadline: std::time::Instant, meanwhile: impl FnOnce()) -> SessionEndCopies {
         let mut meanwhile = Some(meanwhile);
         let mut copies = SessionEndCopies::default();
+        let (author, initials) = (self.author.clone(), self.user_initials());
+        let unsent: Vec<Unsent<'_>> = unsent.iter().map(|comments| Unsent { comments, author: &author, initials: &initials }).collect();
+        let kept: Vec<u64> = self.recovery_docs_with(&unsent).filter(|d| d.unsent.is_some() && !d.protected).map(|d| d.id).collect();
         if let Some(mut r) = self.recovery.take() {
             let mut tried = Vec::new();
             loop {
                 if !r.busy {
-                    match r.save_next(self.recovery_docs(), &tried) {
+                    match r.save_next(self.recovery_docs_with(&unsent), &tried) {
                         Ok(Some(document)) => tried.push(document),
                         Ok(None) => break,
                         Err(e) => {
@@ -173,20 +183,32 @@ impl Session {
                 self.apply_recovery(&mut r, e);
             }
             if !r.busy {
-                self.delete_unneeded(&mut r, Some(deadline));
+                self.delete_unneeded(&mut r, Some(deadline), &kept);
             }
             // What the worker still has is not on disk yet.
             let saving = r.saving;
-            copies.missing = self.recovery_docs().filter(|d| d.wants_copy && (!d.slot.holds(d.rev) || saving == Some(d.id))).count();
+            let copied = |d: &DocRecovery<'_>| d.slot.holds(d.rev) && saving != Some(d.id) && (d.unsent.is_none() || tried.contains(&d.id));
+            copies.missing = self.recovery_docs_with(&unsent).filter(|d| d.wants_copy() && !copied(d)).count();
+            for d in self.recovery_docs().filter(|d| kept.contains(&d.id)) {
+                d.slot.beyond_the_document();
+            }
             self.recovery = Some(r);
         } else {
-            copies.missing = self.recovery_docs().filter(|d| d.wants_copy).count();
+            copies.missing = self.recovery_docs_with(&unsent).filter(DocRecovery::wants_copy).count();
         }
         if let Some(meanwhile) = meanwhile {
             meanwhile();
         }
-        copies.protected = self.protected_changes();
+        copies.protected = self.recovery_docs_with(&unsent).filter(|d| d.work && d.protected).count();
         copies
+    }
+    /// [`Session::recovery_docs`] with the comments being typed in each, which are work to copy too.
+    fn recovery_docs_with<'a>(&'a mut self, unsent: &'a [Unsent<'a>]) -> impl Iterator<Item = DocRecovery<'a>> {
+        self.recovery_docs().map(|mut d| {
+            d.unsent = unsent.iter().copied().find(|u| u.comments.document == d.id && u.comments.matter_to(d.doc));
+            d.work |= d.unsent.is_some();
+            d
+        })
     }
     /// The user discarded the active document's unsaved changes without closing it (Don't Save
     /// when quitting): its recovery copy goes too, and another is made only after a further edit.
@@ -199,11 +221,13 @@ impl Session {
             self.recovery_slot.revision = Some(self.rev());
         }
     }
-    /// Deletes the copies no open document needs, one attempt each, until `deadline` if there is one.
-    /// The worker must be idle.
-    fn delete_unneeded(&mut self, r: &mut Recovery, deadline: Option<std::time::Instant>) {
+    /// Deletes the copies no open document needs, one attempt each, until `deadline` if there is one,
+    /// but for those of the documents in `kept`. The worker must be idle.
+    fn delete_unneeded(&mut self, r: &mut Recovery, deadline: Option<std::time::Instant>, kept: &[u64]) {
         let mut discards: Vec<(String, Option<u64>)> = r.to_delete().into_iter().map(|id| (id, None)).collect();
-        discards.extend(self.recovery_docs().filter(|d| !d.wants_copy).filter_map(|d| d.slot.id.clone().map(|id| (id, Some(d.id)))));
+        discards.extend(
+            self.recovery_docs().filter(|d| !d.wants_copy() && !kept.contains(&d.id)).filter_map(|d| d.slot.id.clone().map(|id| (id, Some(d.id)))),
+        );
         for (id, document) in discards {
             if r.busy {
                 return;

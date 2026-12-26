@@ -438,4 +438,30 @@ mod tests {
         }
         assert_eq!(saved_theme(&path), Appearance::Dark);
     }
+
+    /// A disk that refuses the file is not asked at every look, and gets the change in the end.
+    #[test]
+    fn a_failed_save_is_tried_again_after_a_while() {
+        let dir = Folder::new("prefs-refused");
+        let path = file_in(dir.path());
+        std::fs::write(&path, serde_json::to_vec(&with_theme("light")).unwrap()).unwrap();
+        let (ctx, mut app) = (egui::Context::default(), app());
+        let mut prefs = Prefs::load(&mut app, dir.path());
+        app.ui.theme = Appearance::Dark;
+        // A folder in the place of the temporary file.
+        let in_the_way = dir.path().join(format!(".ui.json.{}.tmp", std::process::id()));
+        std::fs::create_dir(&in_the_way).unwrap();
+        let start = Instant::now();
+        let mut ticks = |app: &WordApp, seconds: std::ops::Range<u64>| {
+            for second in seconds {
+                prefs.tick(app, &ctx, start + Duration::from_secs(second));
+            }
+        };
+        ticks(&app, 0..3);
+        std::fs::remove_dir(&in_the_way).unwrap();
+        ticks(&app, 3..30);
+        assert_eq!(saved_theme(&path), Appearance::Light, "tried again too soon");
+        ticks(&app, 30..36);
+        assert_eq!(saved_theme(&path), Appearance::Dark);
+    }
 }

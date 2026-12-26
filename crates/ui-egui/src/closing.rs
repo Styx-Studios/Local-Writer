@@ -179,15 +179,13 @@ impl WordApp {
     }
 
     /// The session of the system ends and nobody will answer a question: every changed document goes to
-    /// its recovery copy, comments typed and not yet sent included. `meanwhile` runs while the first
-    /// copy is being written. Runs inside the system's message: no dialog, and nothing is waited for
+    /// its recovery copy, with the comments typed and not yet sent, which stay in their fields: another
+    /// program may still cancel the end. `meanwhile` runs while the first copy is being written. Runs inside the system's message: no dialog, and nothing is waited for
     /// after `deadline`. Returns what has no copy.
     pub fn save_for_session_end(&mut self, deadline: Instant, meanwhile: impl FnOnce()) -> SessionEndCopies {
-        panes::write_drafts(&mut self.session, &mut self.comment_drafts);
-        for parked in self.parked.values_mut() {
-            panes::write_drafts(&mut self.session, &mut parked.comment_drafts);
-        }
-        self.session.save_recovery_now(deadline, meanwhile)
+        let drafts = std::iter::once(&self.comment_drafts).chain(self.parked.values().map(|p| &p.comment_drafts));
+        let unsent: Vec<_> = drafts.filter_map(panes::CommentDrafts::unsent).collect();
+        self.session.save_recovery_now(&unsent, deadline, meanwhile)
     }
 }
 

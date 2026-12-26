@@ -18,8 +18,9 @@ they are not lost. Continue without restoring leaves copies available. Discard a
 confirmation and deletes the selected copy, including its retained generation.
 
 Documents with a password do not get plaintext recovery copies. Applying a password waits for
-any pending snapshot, removes the current document's recovery generations, and fails if cleanup
-fails. Encrypted recovery is not implemented. Documents opened with a password keep recovery
+any pending snapshot, removes the current document's recovery generations, a copy it dropped before (Don't Save) whose
+deletion failed included, and fails if cleanup fails. Copies of other documents, and listed ones from earlier runs,
+don't hold it. Encrypted recovery is not implemented. Documents opened with a password keep recovery
 disabled for that session. Removing the password allows future recovery again.
 
 ## Several open documents
@@ -37,7 +38,15 @@ unsaved documents leaves a copy of each, and the next start lists them all.
 | Crash | Kept |
 
 A deletion that fails (another program has the file open) is tried again every ten seconds and at the exit; the
-copy is listed meanwhile.
+copy is listed meanwhile. The repeats are silent, and a Discard always says when it fails. What another window
+wrote is never deleted this way: a copy in use there is refused and not kept for later, and a deletion, repeated or
+not, only takes the generation that was listed when it was asked for. When the record has a newer one, from a
+window that restored it and then crashed, nothing is deleted and the list shows that one. Restore opens the newest
+generation too, whatever the list showed.
+
+At the end of the system's session the comments and replies being typed go to the copy, and not to the document:
+the session may be cancelled, and nobody sent them. A document with nothing else to copy gets a copy for them,
+deleted ten seconds later if the app is still running.
 
 ## Storage and timing
 

@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use localwriter_doc::para::InlineObject;
-use localwriter_doc::{Comment, Paragraph, PartKind, Pos, StoryRef, para_block};
+use localwriter_doc::{Comment, Document, Paragraph, PartKind, Pos, StoryRef, para_block};
 use serde_json::{Value, json};
 
 use super::{fmt_revisions, now_iso, pos_json, sel_result};
@@ -143,7 +143,7 @@ fn new_comment(s: &mut Session, v: &Value) -> CmdResult {
         (a, b)
     };
     let part = s.doc.try_add_part(PartKind::Comment, vec![para_block(Paragraph::with_text(&text, Default::default()))])?;
-    let id = comment_id(s)?;
+    let id = comment_id(&s.doc)?;
     let initials = s.user_initials();
     let now = now_iso();
     s.doc.comments.insert(
@@ -182,15 +182,21 @@ fn reply(s: &mut Session, v: &Value) -> CmdResult {
         return Err(CmdError::Params("no such comment".into()));
     }
     let text = p::req_str(v, "text")?;
-    let part = s.doc.try_add_part(PartKind::Comment, vec![para_block(Paragraph::with_text(text, Default::default()))])?;
-    let id = comment_id(s)?;
-    let initials = s.user_initials();
+    let (author, initials) = (s.author.clone(), s.user_initials());
+    let id = write_reply(&mut s.doc, parent, text, &author, &initials)?;
+    Ok(json!({"id": id}))
+}
+
+/// Adds a reply to comment `parent` of `doc`. Returns its id.
+pub(crate) fn write_reply(doc: &mut Document, parent: u32, text: &str, author: &str, initials: &str) -> Result<u32, CmdError> {
+    let part = doc.try_add_part(PartKind::Comment, vec![para_block(Paragraph::with_text(text, Default::default()))])?;
+    let id = comment_id(doc)?;
     let now = now_iso();
-    s.doc.comments.insert(
+    doc.comments.insert(
         id,
         Comment {
-            author: s.author.clone(),
-            initials,
+            author: author.to_owned(),
+            initials: initials.to_owned(),
             date: now.clone(),
             date_utc: Some(now),
             parent: Some(parent),
@@ -199,19 +205,23 @@ fn reply(s: &mut Session, v: &Value) -> CmdResult {
             ..Default::default()
         },
     );
-    Ok(json!({"id": id}))
+    Ok(id)
 }
 
 /// An id no comment has: one past the largest, or the lowest free one once a file used `u32::MAX`.
-fn comment_id(s: &Session) -> Result<u32, CmdError> {
-    let ids = &s.doc.comments;
+fn comment_id(doc: &Document) -> Result<u32, CmdError> {
+    let ids = &doc.comments;
     localwriter_doc::free_id(ids.keys().next_back().copied(), ids.keys().copied(), 0).ok_or_else(|| CmdError::Failed("no free comment id".into()))
 }
 
 /// Comments can't be written or edited in a document protected as read only or for filling in
 /// forms (the comment fields are read-only there, #1348).
 fn comments_change(s: &Session) -> Option<&'static str> {
-    match s.doc.settings.protection.as_deref() {
+    comments_locked(&s.doc)
+}
+
+pub(crate) fn comments_locked(doc: &Document) -> Option<&'static str> {
+    match doc.settings.protection.as_deref() {
         Some("readOnly" | "forms") => Some("the document is protected"),
         _ => None,
     }
@@ -222,10 +232,16 @@ fn edit_comment(s: &mut Session, v: &Value) -> CmdResult {
     validate_comment_id(v)?;
     let id = p::u64(v, "id").and_then(|x| u32::try_from(x).ok()).ok_or_else(|| CmdError::Params("`id` required".into()))?;
     let text = p::req_str(v, "text")?;
-    let part = s.doc.comments.get(&id).map(|c| c.part).ok_or_else(|| CmdError::Params("no such comment".into()))?;
-    let blocks = text.split('\n').take(10_000).map(|l| para_block(Paragraph::with_text(l.trim_end_matches('\r'), Default::default()))).collect();
-    s.doc.set_story(StoryRef::Part(part), blocks)?;
+    write_comment(&mut s.doc, id, text)?;
     Ok(json!({"id": id}))
+}
+
+/// Replaces the text of comment `id` of `doc`.
+pub(crate) fn write_comment(doc: &mut Document, id: u32, text: &str) -> Result<(), CmdError> {
+    let part = doc.comments.get(&id).map(|c| c.part).ok_or_else(|| CmdError::Params("no such comment".into()))?;
+    let blocks = text.split('\n').take(10_000).map(|l| para_block(Paragraph::with_text(l.trim_end_matches('\r'), Default::default()))).collect();
+    doc.set_story(StoryRef::Part(part), blocks)?;
+    Ok(())
 }
 
 /// The innermost comment whose range holds the caret.

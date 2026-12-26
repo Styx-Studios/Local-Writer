@@ -83,7 +83,7 @@ changing anything:** the rules below are the summary, not the whole.
   ends and at exit, always under the file's lock and through a temporary file: another window's changes are kept.
 - **No test reaches the system of whoever runs it**: an app is made without the network, the AI connections and the
   voice, and only `main` calls `WordApp::use_system` (`crates/ui-egui/src/system.rs`). `system_tests.rs` reads the sources
-  and lists the files that may name each way to the system.
+  and lists the files that may name each way to the system. A `Session` made by itself has no voice either.
 
 ## Closing the app (`crates/ui-egui/src/closing.rs`)
 - **An update** closes through the normal path, whose question covers documents alone, so it waits while
@@ -96,7 +96,11 @@ changing anything:** the rules below are the summary, not the whole.
 - **The question about saving** goes through `ask_to_save`, which puts the update's offer away: it is drawn over all.
 - **The end of the Windows session** asks nothing: `on_session_end` writes a recovery copy of every changed document, whatever
   is left of its interval, and the preferences, waiting 1.5 seconds at most in each of the two phases. A copy the disk refused is tried once in each phase; one still being
-  written goes on while the process lives, and the previous one stays whole meanwhile.
+  written goes on while the process lives, and the previous one stays whole meanwhile. The comments being typed go to the copy
+  alone (`UnsentComments`): the end may be cancelled, and nobody sent them.
+- **Recovery copies are shared with the other windows** (`recovery/desktop.rs`): a deletion refused because another process has the
+  record (`RecordError::InUse`) is never kept for later, and one tried again takes only the generation it was first for, checked
+  under the record's lock (`docs/recovery.md`).
 - **What a close still loses.** An update: a question typed and not sent to the AI, the conversation, and an answer not
   inserted; work stopped for more than 10 minutes. The end of the session: that, **a document with a password**
   (a copy would be plain text on the disk; the log has how many), any dialog, a print job on its way, and what is being composed in

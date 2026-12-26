@@ -474,26 +474,24 @@ impl Session {
     pub(crate) fn recovery_docs(&mut self) -> impl Iterator<Item = crate::recovery::DocRecovery<'_>> {
         let active = crate::recovery::DocRecovery {
             id: self.document_id,
-            wants_copy: self.dirty && self.password.is_none(),
+            work: self.dirty,
             rev: self.rev,
             doc: &self.doc,
             path: self.path.as_deref(),
+            protected: self.password.is_some(),
+            unsent: None,
             slot: &mut self.recovery_slot,
         };
         std::iter::once(active).chain(self.others.iter_mut().map(|d| crate::recovery::DocRecovery {
             id: d.document_id,
-            wants_copy: d.dirty && d.password.is_none(),
+            work: d.dirty,
             rev: d.rev,
             doc: &d.doc,
             path: d.path.as_deref(),
+            protected: d.password.is_some(),
+            unsent: None,
             slot: &mut d.recovery_slot,
         }))
-    }
-
-    /// Changed documents with a password: they get no recovery copy, which would be plain text.
-    pub(crate) fn protected_changes(&self) -> usize {
-        let active = usize::from(self.dirty && self.password.is_some());
-        active.saturating_add(self.others.iter().filter(|d| d.dirty && d.password.is_some()).count())
     }
 
     /// Every open document's recovery slot, with whether it should have a current copy and

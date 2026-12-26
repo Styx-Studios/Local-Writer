@@ -370,36 +370,64 @@ fn nothing_else_opens_the_question_about_saving() {
 
 // ── The end of the session of the system ────────────────────────────────────────────────────────────────
 
-/// Comments typed and not yet sent, in the window drawn and in another, are in the copies.
+/// Comments typed and not yet sent, in the window drawn and in another, are in the copies, and only
+/// there: the end may be cancelled, and nobody sent them.
 #[test]
-fn the_end_of_the_session_takes_the_comments_being_typed() {
+fn the_end_of_the_session_copies_the_comments_being_typed_and_sends_none() {
     let folder = Folder::new();
+    let root = folder.0.join("recovery");
     let mut app = app();
-    app.session.enable_recovery(folder.0.join("recovery"), std::sync::Arc::new(|| {})).unwrap();
-    let drafts = |app: &mut WordApp, text: &str| {
+    app.session.enable_recovery(root.clone(), std::sync::Arc::new(|| {})).unwrap();
+    let drafts = |app: &mut WordApp, text: &str, reply: &str| {
         run(app, "select.all", json!({}));
         run(app, "review.newComment", json!({"text": "First"}));
         let id = *app.session.doc.comments.keys().next().unwrap();
         crate::panes::draft_for_test(app, id, text);
+        crate::panes::reply_for_test(app, id, reply);
+        id
     };
-    drafts(&mut app, "Typed in one");
+    let first = app.session.document_id();
+    drafts(&mut app, "Typed in one", "Answered in one");
     another_window(&mut app);
     change(&mut app);
-    drafts(&mut app, "Typed in the other");
-    let mut meanwhile = false;
-    let left = app.save_for_session_end(Instant::now() + Duration::from_secs(20), || meanwhile = true);
-    assert!(meanwhile && left == SessionEndCopies::default(), "{left:?}");
-    let mut texts = Vec::new();
-    for d in app.session.documents() {
-        let comments = |s: &mut localwriter_engine::Session| {
-            let parts: Vec<_> = s.doc.comments.values().map(|c| c.part).collect();
-            parts.into_iter().map(|part| s.doc.plain_text(localwriter_doc::StoryRef::Part(part))).collect::<Vec<_>>()
-        };
-        texts.extend(app.session.with_document(d.id, comments).unwrap());
+    let id = drafts(&mut app, "Typed in the other", "Answered in the other");
+    let comments = |app: &mut WordApp| {
+        let mut texts = Vec::new();
+        for d in app.session.documents() {
+            let of = |s: &mut localwriter_engine::Session| {
+                let parts: Vec<_> = s.doc.comments.values().map(|c| c.part).collect();
+                parts.into_iter().map(|part| s.doc.plain_text(localwriter_doc::StoryRef::Part(part))).collect::<Vec<_>>()
+            };
+            texts.extend(app.session.with_document(d.id, of).unwrap());
+        }
+        texts.sort();
+        texts
+    };
+    let revision = app.session.rev();
+    // Both phases: the first says nothing of how it ends.
+    for phase in ["Query", "Ending"] {
+        let mut meanwhile = false;
+        let left = app.save_for_session_end(Instant::now() + Duration::from_secs(20), || meanwhile = true);
+        assert!(meanwhile && left == SessionEndCopies::default(), "{phase}: {left:?}");
+        let copies: Vec<_> = std::fs::read_dir(&root).unwrap().flatten().filter(|e| e.path().is_dir()).collect();
+        assert_eq!(copies.len(), 2, "{phase}");
+        for text in ["Typed in one", "Answered in one", "Typed in the other", "Answered in the other"] {
+            let holds = |copy: &&std::fs::DirEntry| {
+                let mut files: Vec<_> = std::fs::read_dir(copy.path()).unwrap().flatten().map(|e| e.path()).collect();
+                files.retain(|p| p.extension().is_some_and(|e| e == "json"));
+                files.sort();
+                std::fs::read_to_string(files.last().unwrap()).unwrap().contains(text)
+            };
+            assert_eq!(copies.iter().filter(holds).count(), 1, "{phase}: {text}");
+        }
     }
-    texts.sort();
-    assert_eq!(texts, ["Typed in one", "Typed in the other"]);
-    let copies = std::fs::read_dir(folder.0.join("recovery")).unwrap().flatten().filter(|e| e.path().is_dir()).count();
-    assert_eq!(copies, 2);
     assert!(app.dialog.is_none() && !app.quit_requested);
+    // Cancelled: nothing was sent, and the fields have what was typed.
+    assert_eq!(comments(&mut app), ["First", "First"]);
+    assert_eq!(app.session.rev(), revision);
+    assert_eq!(crate::panes::comment_draft(&app, id).as_deref(), Some("Typed in the other"));
+    app.show_document(first).unwrap();
+    assert_eq!(crate::panes::comment_draft(&app, id).as_deref(), Some("Typed in one"));
+    crate::panes::flush_comment_drafts(&mut app).unwrap();
+    assert_eq!(comments(&mut app), ["Answered in one", "First", "Typed in one"]);
 }

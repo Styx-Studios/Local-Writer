@@ -12,6 +12,7 @@ use localwriter_doc::numbering::{Counters, LevelSuffix};
 use localwriter_doc::section::NumFormat;
 use localwriter_doc::{Document, Path, Pos, StoryRef};
 use localwriter_engine::StylesPaneDock;
+use localwriter_engine::recovery::UnsentComments;
 use serde_json::{Value, json};
 
 use crate::WordApp;
@@ -837,6 +838,12 @@ impl CommentDrafts {
         self
     }
 
+    /// What is typed, for the recovery copy made at the end of the system's session: it stays here,
+    /// as the session may go on.
+    pub(crate) fn unsent(&self) -> Option<UnsentComments> {
+        (!self.is_empty()).then(|| UnsentComments { document: self.document, edits: self.edits.clone(), replies: self.replies.clone() })
+    }
+
     /// Nothing typed and not yet written.
     pub(crate) fn is_empty(&self) -> bool {
         self.edits.is_empty() && self.replies.is_empty()
@@ -854,6 +861,12 @@ pub(crate) fn comment_draft(app: &WordApp, id: u32) -> Option<String> {
 #[cfg(test)]
 pub(crate) fn draft_for_test(app: &mut WordApp, id: u32, text: &str) {
     drafts(app).edits.insert(id, text.into());
+}
+
+/// Types `text` in the reply field under comment `id` of the open document.
+#[cfg(test)]
+pub(crate) fn reply_for_test(app: &mut WordApp, id: u32, text: &str) {
+    drafts(app).replies.insert(id, text.into());
 }
 
 /// Whether the open document has a comment or reply draft not yet written to it (typed, or
@@ -971,29 +984,6 @@ pub(crate) fn commit_reply(app: &mut WordApp, id: u32) -> Result<(), String> {
     }
     drafts(app).replies.remove(&id);
     Ok(())
-}
-
-/// Write `drafts` straight to the document they belong to, shown or not: at the end of the system's
-/// session, where only the document gets a recovery copy. What the document refuses stays a draft.
-pub(crate) fn write_drafts(session: &mut localwriter_engine::Session, drafts: &mut CommentDrafts) {
-    if drafts.is_empty() {
-        return;
-    }
-    let CommentDrafts { document, edits, replies } = drafts;
-    let written = session.with_document(*document, |s| {
-        edits.retain(|id, text| {
-            let shown = s.doc.comments.get(id).map(|c| s.doc.plain_text(StoryRef::Part(c.part)));
-            shown.is_some_and(|shown| shown != *text) && s.run("review.editComment", &json!({"id": id, "text": text})).is_err()
-        });
-        replies.retain(|id, text| {
-            let Some(comment) = s.doc.comments.get(id) else { return false };
-            let root = comment.parent.filter(|p| s.doc.comments.contains_key(p)).unwrap_or(*id);
-            !text.trim().is_empty() && s.run("review.reply", &json!({"id": root, "text": text.trim_end()})).is_err()
-        });
-    });
-    if let Err(e) = written {
-        log::warn!("comments typed in document {document} are not in it: {e}");
-    }
 }
 
 /// Write every pending comment and reply draft to the document, so a save has them and a close,

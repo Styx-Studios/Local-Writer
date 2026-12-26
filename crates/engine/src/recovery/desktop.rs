@@ -1,4 +1,4 @@
-use super::RecoveryInfo;
+use super::{RecoveryInfo, Unsent};
 use localwriter_doc::Document;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -522,7 +522,8 @@ pub(crate) struct Slot {
     pub id: Option<String>,
     pub revision: Option<u64>,
     pub due: Instant,
-    /// A failed discard of this document's copy is tried again from then on.
+    /// The copy, once the document needs none, is deleted from then on: a failed discard is tried
+    /// again, and the copy of comments being typed outlives the end of the session.
     pub retry: Option<Instant>,
     /// The copy of `revision` was refused for what it is ([`SaveError`]): there is none on disk.
     pub refused: bool,
@@ -545,6 +546,12 @@ impl Slot {
         self.due = Instant::now() + INTERVAL;
         self.retry = None;
         self.refused = false;
+    }
+    /// The last copy has comments that the document hasn't: it isn't one of any revision, and stays
+    /// for a while though the document needs none.
+    pub fn beyond_the_document(&mut self) {
+        self.revision = None;
+        self.retry = Some(Instant::now() + INTERVAL);
     }
 }
 /// A worker report, for the session to apply to its documents.
@@ -590,12 +597,22 @@ impl Slot {
 /// What [`Recovery::tick`] reads from an open document, and the document's [`Slot`].
 pub(crate) struct DocRecovery<'a> {
     pub id: u64,
-    /// Dirty and without a password: the document should have a current copy.
-    pub wants_copy: bool,
+    /// Dirty, or with comments being typed in `unsent`.
+    pub work: bool,
     pub rev: u64,
     pub doc: &'a Document,
     pub path: Option<&'a Path>,
+    /// It has a password: a copy would be plain text.
+    pub protected: bool,
+    /// Comments being typed, for the copy alone: only the end of the session has them.
+    pub unsent: Option<Unsent<'a>>,
     pub slot: &'a mut Slot,
+}
+impl DocRecovery<'_> {
+    /// The document should have a current copy.
+    pub fn wants_copy(&self) -> bool {
+        self.work && !self.protected
+    }
 }
 /// A record waiting to be deleted.
 struct Closed {
@@ -851,7 +868,7 @@ impl Recovery {
             return self.queue_deletion(&id, None, false);
         }
         for d in docs {
-            if !d.wants_copy {
+            if !d.wants_copy() {
                 if let Some(id) = d.slot.id.clone()
                     && d.slot.retry.is_none_or(|t| now >= t)
                 {
@@ -875,7 +892,11 @@ impl Recovery {
         };
         let name = d.path.and_then(|p| p.file_name()).map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "Untitled draft".into());
         let info = RecoveryInfo { id: id.clone(), name, saved_at: crate::cmd::now_iso() };
-        self.queue(Job::Save(Box::new(Snapshot { version: 1, info, generation: 0, document: d.doc.clone() }), d.id))?;
+        let mut document = d.doc.clone();
+        if let Some(unsent) = &d.unsent {
+            unsent.write(d.doc, &mut document);
+        }
+        self.queue(Job::Save(Box::new(Snapshot { version: 1, info, generation: 0, document }), d.id))?;
         self.saving = Some(d.id);
         d.slot.id = Some(id);
         d.slot.revision = Some(d.rev);
@@ -887,7 +908,7 @@ impl Recovery {
     /// left of its interval, but for those in `tried`. The document whose copy was queued.
     pub fn save_next<'a>(&mut self, docs: impl Iterator<Item = DocRecovery<'a>>, tried: &[u64]) -> Result<Option<u64>, String> {
         for d in docs {
-            if !d.wants_copy || tried.contains(&d.id) || d.slot.holds(d.rev) {
+            if !d.wants_copy() || tried.contains(&d.id) || (d.unsent.is_none() && d.slot.holds(d.rev)) {
                 continue;
             }
             let document = d.id;
@@ -945,7 +966,7 @@ impl Recovery {
 mod tests {
     use super::*;
     use crate::Session;
-    use crate::recovery::SessionEndCopies;
+    use crate::recovery::{SessionEndCopies, UnsentComments};
     use localwriter_doc::StoryRef;
     use serde_json::json;
 
@@ -1595,17 +1616,17 @@ mod tests {
         s.run("text.insert", &json!({"text": "Second draft"})).unwrap();
         s.run("file.new", &json!({})).unwrap();
         let mut runs = 0;
-        assert_eq!(s.save_recovery_now(soon(), || runs += 1), SessionEndCopies::default());
+        assert_eq!(s.save_recovery_now(&[], soon(), || runs += 1), SessionEndCopies::default());
         let written = |root: &Path| -> Vec<PathBuf> {
             let mut files: Vec<_> = records(root).iter().flat_map(|id| Store::files(&root.join(id)).unwrap()).collect();
             files.sort();
             files
         };
         let first = written(&t.0);
-        assert_eq!(s.save_recovery_now(soon(), || runs += 1), SessionEndCopies::default());
+        assert_eq!(s.save_recovery_now(&[], soon(), || runs += 1), SessionEndCopies::default());
         assert_eq!(written(&t.0), first, "written again");
         s.run("text.insert", &json!({"text": "Third draft"})).unwrap();
-        assert_eq!(s.save_recovery_now(soon(), || runs += 1), SessionEndCopies::default());
+        assert_eq!(s.save_recovery_now(&[], soon(), || runs += 1), SessionEndCopies::default());
         assert_eq!(runs, 3, "what the caller has to do is done in each phase");
         drop(s);
         assert_eq!(copied(&t.0), ["First draft, edited", "Second draft", "Third draft"]);
@@ -1624,10 +1645,10 @@ mod tests {
         fs::write(t.0.join(&id), b"in the way").unwrap();
         s.run("file.new", &json!({})).unwrap();
         s.run("text.insert", &json!({"text": "Written"})).unwrap();
-        assert_eq!(s.save_recovery_now(soon(), || {}), SessionEndCopies { missing: 1, protected: 0 });
+        assert_eq!(s.save_recovery_now(&[], soon(), || {}), SessionEndCopies { missing: 1, protected: 0 });
         assert_eq!(records(&t.0).len(), 1);
         fs::remove_file(t.0.join(&id)).unwrap();
-        assert_eq!(s.save_recovery_now(soon(), || {}), SessionEndCopies::default());
+        assert_eq!(s.save_recovery_now(&[], soon(), || {}), SessionEndCopies::default());
         drop(s);
         assert_eq!(copied(&t.0), ["Refused", "Written"]);
     }
@@ -1641,10 +1662,10 @@ mod tests {
         s.doc.last_section.page_w = f32::NAN;
         save_now(&mut s);
         for _ in 0..2 {
-            assert_eq!(s.save_recovery_now(soon(), || {}).missing, 1);
+            assert_eq!(s.save_recovery_now(&[], soon(), || {}).missing, 1);
         }
         s.doc.last_section.page_w = 612.0;
-        assert_eq!(s.save_recovery_now(soon(), || {}).missing, 0, "refused for what it was, and tried again");
+        assert_eq!(s.save_recovery_now(&[], soon(), || {}).missing, 0, "refused for what it was, and tried again");
     }
 
     /// The system waits for a few seconds only: past the deadline the call returns, and says what may
@@ -1655,13 +1676,46 @@ mod tests {
         let mut s = session(&t.0);
         s.run("text.insert", &json!({"text": "Late"})).unwrap();
         let mut ran = false;
-        assert_eq!(s.save_recovery_now(Instant::now(), || ran = true).missing, 1);
+        assert_eq!(s.save_recovery_now(&[], Instant::now(), || ran = true).missing, 1);
         assert!(ran);
         // The session went on: the copy that was under way is taken in like any other.
         settle(&mut s);
         assert!(s.recovery_error().is_none());
-        assert_eq!(s.save_recovery_now(soon(), || {}), SessionEndCopies::default());
+        assert_eq!(s.save_recovery_now(&[], soon(), || {}), SessionEndCopies::default());
         assert_eq!(records(&t.0).len(), 1);
+    }
+
+    /// Nor for a deletion: a worker that is late has it, and its answer is taken in like any other.
+    #[test]
+    fn a_deletion_at_the_end_of_the_session_does_not_wait_past_the_deadline() {
+        let t = Temp::new();
+        let gate = Arc::new(std::sync::Mutex::new(()));
+        let mut s = Session::new(Document::new());
+        let at_the_gate = gate.clone();
+        s.enable_recovery(t.0.clone(), Arc::new(move || drop(at_the_gate.lock()))).unwrap();
+        settle(&mut s);
+        s.run("text.insert", &json!({"text": "Saved in time"})).unwrap();
+        save_now(&mut s);
+        // The worker answers, and takes nothing else while the gate is shut: three seconds at most.
+        let (shut, is_shut) = mpsc::channel();
+        let (open, opened) = mpsc::channel::<()>();
+        let keeper = std::thread::spawn(move || {
+            let _shut = gate.lock();
+            shut.send(()).unwrap();
+            let _ = opened.recv_timeout(Duration::from_secs(3));
+        });
+        is_shut.recv().unwrap();
+        s.run("file.recover", &json!({"refresh": true})).unwrap();
+        settle(&mut s);
+        s.dirty = false;
+        let start = Instant::now();
+        assert_eq!(s.save_recovery_now(&[], start + Duration::from_millis(50), || {}), SessionEndCopies::default());
+        assert!(start.elapsed() < Duration::from_secs(2), "waited {:?}", start.elapsed());
+        assert!(s.recovery_busy());
+        drop(open);
+        keeper.join().unwrap();
+        settle(&mut s);
+        assert!(records(&t.0).is_empty());
     }
 
     /// A copy would be the document in plain text: a protected one is only counted.
@@ -1671,10 +1725,10 @@ mod tests {
         let mut s = session(&t.0);
         s.run("file.encrypt", &json!({"password": "synthetic-password"})).unwrap();
         s.run("text.insert", &json!({"text": "Confidential synthetic draft"})).unwrap();
-        assert_eq!(s.save_recovery_now(soon(), || {}), SessionEndCopies { missing: 0, protected: 1 });
+        assert_eq!(s.save_recovery_now(&[], soon(), || {}), SessionEndCopies { missing: 0, protected: 1 });
         assert!(fs::read_dir(&t.0).unwrap().next().is_none());
         s.run("file.new", &json!({})).unwrap();
-        assert_eq!(s.save_recovery_now(soon(), || {}).protected, 1, "one behind another counts too");
+        assert_eq!(s.save_recovery_now(&[], soon(), || {}).protected, 1, "one behind another counts too");
     }
 
     /// Without a folder for the copies nothing is written, and the caller is told.
@@ -1683,7 +1737,7 @@ mod tests {
         let mut s = Session::new(Document::new());
         s.run("text.insert", &json!({"text": "Draft"})).unwrap();
         let mut ran = false;
-        assert_eq!(s.save_recovery_now(soon(), || ran = true), SessionEndCopies { missing: 1, protected: 0 });
+        assert_eq!(s.save_recovery_now(&[], soon(), || ran = true), SessionEndCopies { missing: 1, protected: 0 });
         assert!(ran);
     }
 
@@ -1702,7 +1756,7 @@ mod tests {
         save_now(&mut s);
         assert_eq!(records(&t.0).len(), 2);
         s.dirty = false;
-        assert_eq!(s.save_recovery_now(soon(), || {}), SessionEndCopies::default());
+        assert_eq!(s.save_recovery_now(&[], soon(), || {}), SessionEndCopies::default());
         assert_eq!(records(&t.0), kept);
     }
 
@@ -1797,7 +1851,7 @@ mod tests {
         }),
         ("exit", Session::finish_recovery),
         ("end of the session", |s| {
-            s.save_recovery_now(soon(), || {});
+            s.save_recovery_now(&[], soon(), || {});
         }),
     ];
 
@@ -1830,11 +1884,11 @@ mod tests {
     }
 
     /// A deletion that failed for another reason is tried again, but only on the copy that was to go:
-    /// another window may have restored it and worked on since.
+    /// another window may have restored it and worked on since, and the list may have been read again.
     #[test]
     fn a_deletion_tried_again_spares_what_another_window_wrote_since() {
         let mut lost = Vec::new();
-        for (when, again) in AGAIN {
+        for (refreshed, (when, again)) in [false, true].into_iter().flat_map(|r| AGAIN.map(|way| (r, way))) {
             let t = Temp::new();
             let (mut a, id) = listed(&t.0);
             // The record can't be locked, though nobody has it.
@@ -1848,11 +1902,15 @@ mod tests {
             fs::remove_dir(&lock).unwrap();
             drop(working_on(&t.0, &id));
             released(&t.0, &id);
+            if refreshed {
+                a.run("file.recover", &json!({"refresh": true})).unwrap();
+                settle(&mut a);
+            }
             again(&mut a);
             let given_up = a.recovery_wait().is_none();
             drop(a);
             if records(&t.0).is_empty() {
-                lost.push(when);
+                lost.push((when, refreshed));
                 continue;
             }
             released(&t.0, &id);
@@ -1929,5 +1987,76 @@ mod tests {
         fs::remove_file(&unexpected).unwrap();
         s.clear_recovery_before_password().unwrap();
         assert!(records(&t.0).is_empty(), "the plain text stayed under the password");
+    }
+
+    /// A document saved as it is, with one comment, and what is being typed about it.
+    fn commented(s: &mut Session) -> UnsentComments {
+        s.run("document.setText", &json!({"text": "Reviewed"})).unwrap();
+        s.run("select.all", &json!({})).unwrap();
+        let id = s.run("review.newComment", &json!({"text": "Sent"})).unwrap()["id"].as_u64().unwrap() as u32;
+        s.dirty = false;
+        UnsentComments { document: s.document_id(), edits: [(id, "Being typed".into())].into(), replies: [(id, "An answer\n".into())].into() }
+    }
+    fn comments(doc: &Document) -> Vec<(Option<u32>, String)> {
+        doc.comments.values().map(|c| (c.parent, doc.plain_text(StoryRef::Part(c.part)))).collect()
+    }
+
+    /// The comments being typed go to the copy and not to the document. One with nothing else to copy
+    /// has its copy for a while, in case the process ends, and no longer.
+    #[test]
+    fn comments_being_typed_are_only_in_the_copy() {
+        let t = Temp::new();
+        let mut s = session(&t.0);
+        let mut unsent = commented(&mut s);
+        let id = *unsent.edits.keys().next().unwrap();
+        let (doc, rev) = (s.doc.clone(), s.rev());
+        assert_eq!(s.save_recovery_now(std::slice::from_ref(&unsent), soon(), || {}), SessionEndCopies::default());
+        // The second phase has what was typed since.
+        unsent.replies.insert(id, "A longer answer".into());
+        assert_eq!(s.save_recovery_now(std::slice::from_ref(&unsent), soon(), || {}), SessionEndCopies::default());
+        assert!(s.doc == doc && s.rev() == rev && !s.dirty, "the document was changed");
+        let record = records(&t.0).remove(0);
+        let newest = Store::read(&t.0.join(&record), &record).unwrap().0.unwrap();
+        let copy = read_snapshot(&newest.path).unwrap().document;
+        assert_eq!(comments(&copy), [(None, "Being typed".into()), (Some(id), "A longer answer".into())]);
+        // The next frames of a session that goes on.
+        s.recovery_tick();
+        settle(&mut s);
+        assert_eq!(records(&t.0), [record], "deleted while the process may still be ended");
+        for d in s.recovery_docs() {
+            d.slot.retry = Some(Instant::now());
+        }
+        s.recovery_tick();
+        settle(&mut s);
+        assert!(records(&t.0).is_empty(), "the document needs none");
+    }
+
+    /// What is typed and changes nothing makes no copy, nor does what a protected document refuses; one
+    /// with a password is counted, and not written in plain text.
+    #[test]
+    fn comments_being_typed_make_no_copy_that_the_document_would_not_have() {
+        let t = Temp::new();
+        let mut s = session(&t.0);
+        let unsent = commented(&mut s);
+        let id = *unsent.edits.keys().next().unwrap();
+        let nothing = UnsentComments {
+            edits: [(id, "Sent".into()), (99, "Gone".into())].into(),
+            replies: [(id, " \n".into())].into(),
+            document: unsent.document,
+        };
+        assert_eq!(s.save_recovery_now(std::slice::from_ref(&nothing), soon(), || {}), SessionEndCopies::default());
+        s.doc.settings.protection = Some("readOnly".into());
+        assert_eq!(s.save_recovery_now(std::slice::from_ref(&unsent), soon(), || {}), SessionEndCopies::default());
+        s.doc.settings.protection = None;
+        s.password = Some(crate::io::Password::new("synthetic"));
+        assert_eq!(s.save_recovery_now(std::slice::from_ref(&unsent), soon(), || {}), SessionEndCopies { missing: 0, protected: 1 });
+        assert!(records(&t.0).is_empty());
+        // With no time left, the older copy of a changed document doesn't count for them.
+        s.password = None;
+        s.dirty = true;
+        save_now(&mut s);
+        assert_eq!(s.save_recovery_now(&[], soon(), || {}).missing, 0);
+        s.recovery.as_mut().unwrap().alive = false;
+        assert_eq!(s.save_recovery_now(std::slice::from_ref(&unsent), soon(), || {}).missing, 1);
     }
 }
