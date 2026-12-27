@@ -165,7 +165,7 @@ pub fn ignore_word(w: &str) {
 /// the new search path, and text is checked again.
 pub fn set_dictionaries_folder(dir: Option<std::path::PathBuf>) {
     hunspell::set_dictionary_dir(dir);
-    loading::path_changed();
+    search_again();
     pl::reload_dictionary();
     pt::reload_dictionary();
     it::reload_dictionary();
@@ -183,9 +183,43 @@ pub(crate) fn dictionaries_changed() {
     DICTIONARY_GENERATION.fetch_add(1, Ordering::Relaxed);
 }
 
+type Files = Vec<(ProofLang, Option<std::path::PathBuf>)>;
+
+/// The dictionary files found in the folders searched; `None` while the search is under way.
+#[derive(Default)]
+struct Found(Option<Files>);
+
+static FOUND: RwLock<Option<std::sync::Arc<Found>>> = RwLock::new(None);
+
+/// Where dictionaries are looked for changed: what was found before isn't kept.
+pub(crate) fn search_again() {
+    loading::path_changed();
+    *FOUND.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+}
+
+/// The files found, searched for once: the search goes through many folders and every drive, and
+/// a network drive that doesn't answer holds it. So it is made like the reading of a dictionary,
+/// away from the window ([`without_waiting`]).
+fn found() -> std::sync::Arc<Found> {
+    loading::dictionary(
+        "installed",
+        || FOUND.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone(),
+        || Found(Some(search())),
+        |f| {
+            *FOUND.write().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(f.clone());
+            f
+        },
+    )
+}
+
 /// Each language that reads an installed Hunspell dictionary, with the `.dic` file found for it
-/// now (`None`: not installed, so the language has no spelling marks).
-pub fn installed_dictionaries() -> Vec<(ProofLang, Option<std::path::PathBuf>)> {
+/// (`None`: not installed, so the language has no spelling marks). Asked through
+/// [`without_waiting`], empty until the search ends.
+pub fn installed_dictionaries() -> Files {
+    found().0.clone().unwrap_or_default()
+}
+
+fn search() -> Files {
     vec![
         (ProofLang::Pl, pl::installed_path()),
         (ProofLang::Pt, pt::installed_path()),
@@ -484,7 +518,8 @@ pub enum Checking {
 }
 
 /// How text tagged `lang` is checked. Cheap enough to ask for a list of languages while drawing
-/// it: a dictionary nobody has used yet is looked for, once, and not read.
+/// it: a dictionary nobody has used yet is looked for, once, and not read. While a program with a
+/// window is still looking for it ([`load_in_background`]), nothing is said to be missing.
 pub fn checking(lang: Option<&str>) -> Checking {
     let l = ProofLang::from_tag(lang);
     let Some(name) = dictionary_needed(l, false) else {
@@ -496,31 +531,26 @@ pub fn checking(lang: Option<&str>) -> Checking {
             Some((file, reason)) => Checking::Unreadable(file, reason),
             None => Checking::NoDictionary(name),
         },
-        None if found_file(l).is_some() => Checking::Checked,
-        None => Checking::NoDictionary(name),
+        None => match without_waiting(|| found_file(l)) {
+            Some(None) => Checking::NoDictionary(name),
+            _ => Checking::Checked,
+        },
     }
 }
 
-/// The `.dic` file text tagged `lang` is checked with; `None` for languages without one.
+/// The `.dic` file text tagged `lang` is checked with; `None` for languages without one, and
+/// while it is being looked for, as in [`checking`].
 pub fn dictionary_file(lang: Option<&str>) -> Option<std::path::PathBuf> {
     let l = ProofLang::from_tag(lang);
     dictionary_needed(l, false)?;
-    found_file(l)
+    without_waiting(|| found_file(l)).flatten()
 }
 
-/// The dictionary file found for `lang`, looked for once: finding it goes through many folders.
-fn found_file(lang: ProofLang) -> Option<std::path::PathBuf> {
-    type Files = Vec<(ProofLang, Option<std::path::PathBuf>)>;
-    static FOUND: RwLock<Option<(u64, Files)>> = RwLock::new(None);
-    let now = dictionary_generation();
-    let of = |f: &Files| f.iter().find(|(l, _)| *l == lang).and_then(|(_, p)| p.clone());
-    if let Some((_, files)) = FOUND.read().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref().filter(|(g, _)| *g == now) {
-        return of(files);
-    }
-    let files = installed_dictionaries();
-    let file = of(&files);
-    *FOUND.write().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((now, files));
-    file
+/// The dictionary file found for `lang`, if any; `None` while the search is under way.
+fn found_file(lang: ProofLang) -> Option<Option<std::path::PathBuf>> {
+    let found = found();
+    let files = found.0.as_ref()?;
+    Some(files.iter().find(|(l, _)| *l == lang).and_then(|(_, p)| p.clone()))
 }
 
 /// Whether the dictionary of `lang` read so far has words; `None` when none was read.

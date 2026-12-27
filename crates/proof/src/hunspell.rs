@@ -206,7 +206,9 @@ static SYSTEM: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::ne
 /// it when they start; before that only the dictionaries folder and the
 /// `LOCALWRITER_DICTIONARIES` one are searched.
 pub fn use_system_dictionaries() {
-    SYSTEM.store(true, std::sync::atomic::Ordering::Relaxed);
+    if !SYSTEM.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        crate::search_again();
+    }
 }
 
 /// An extra directory searched first (a setting), set by the front end.

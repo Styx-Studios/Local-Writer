@@ -1414,7 +1414,8 @@ impl WordApp {
             };
         }
         let retry = (id == "file.open").then(|| params.clone());
-        let r = self.execute(id, params);
+        // The settings report the dictionaries found: the window doesn't wait for the search.
+        let r = if id == "file.options" { localwriter_engine::proof::without_waiting(|| self.execute(id, params)) } else { self.execute(id, params) };
         if let (Err(e), Some(params)) = (&r, retry)
             && localwriter_engine::io::needs_password(e)
         {

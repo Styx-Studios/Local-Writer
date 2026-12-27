@@ -6,8 +6,8 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use localwriter_proof::{
-    Checking, ProofLang, add_word, check_spelling_in, checking, dictionary_generation, dictionary_load_error, ignore_word, is_correct_in,
-    load_in_background, remove_word, set_dictionaries_folder, without_waiting,
+    Checking, ProofLang, add_word, check_spelling_in, checking, dictionary_file, dictionary_generation, dictionary_load_error, ignore_word,
+    installed_dictionaries, is_correct_in, load_in_background, remove_word, set_dictionaries_folder, without_waiting,
 };
 
 struct Folder(PathBuf);
@@ -95,11 +95,26 @@ fn dictionaries_load_change_and_fail_in_the_open() {
     let drawn = without_waiting(|| check_spelling_in("rua casa", ProofLang::Pt));
     assert_eq!(drawn.iter().map(|i| (i.start, i.end)).collect::<Vec<_>>(), [(4, 8)]);
 
+    // Nor does it wait for the search: that goes through many folders and drives, and a network
+    // drive that doesn't answer holds it. What is there is said when it is known.
+    let third = Folder::new("third").with("it_IT", "strada");
+    third.search();
+    assert_eq!(checking(Some("ru-RU")), Checking::Checked, "not known yet, so nothing is said to be missing");
+    rx.recv_timeout(Duration::from_secs(30)).expect("the window is told");
+    assert_eq!(checking(Some("ru-RU")), Checking::NoDictionary("ru_RU"));
+    assert_eq!(checking(Some("it-IT")), Checking::Checked);
+    // It is made once for each folder chosen, not for each word added.
+    std::fs::remove_file(third.0.join("it_IT.dic")).unwrap();
+    add_word("Zqoutra");
+    assert!(dictionary_file(Some("it-IT")).is_some(), "searched again");
+    assert!(remove_word("Zqoutra"));
+
     // A command waits for it: its answer is the whole one.
     first.search();
     assert!(!is_correct_in("rua", ProofLang::Pt));
 
     // No folder at all again.
     set_dictionaries_folder(None);
+    assert!(installed_dictionaries().iter().all(|(_, file)| file.is_none()));
     assert_eq!(checking(Some("pt-BR")), Checking::NoDictionary("pt_BR"));
 }

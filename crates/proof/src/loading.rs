@@ -4,7 +4,8 @@
 //! A program with a window turns on [`load_in_background`], and what draws the text asks through
 //! [`without_waiting`]: the dictionary is then read on a thread of its own, the text shows
 //! without marks meanwhile, and the program is told when it can draw it again. Everything else (a
-//! command, the CLI) waits for the dictionary, so its answer is always the whole one.
+//! command, the CLI) waits for the dictionary, so its answer is always the whole one. The search
+//! for the files installed goes the same way, under a name of its own.
 
 use std::cell::Cell;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};

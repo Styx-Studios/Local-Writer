@@ -354,21 +354,24 @@ fn dictionaries(app: &mut WordApp, ui: &mut Ui) {
     });
     ui.data_mut(|d| d.insert_temp(id, folder));
     note(ui, "Hunspell .aff and .dic files here (pl_PL, pt_BR, it_IT, hr_HR, tr_TR) are used before the system's.");
-    // The dictionary each language found, looked up again after the folder changes.
+    // The dictionary each language found; nothing while the folders are being searched.
     let found_id = egui::Id::unique("options_dictionaries_found");
     let generation = localwriter_engine::proof::dictionary_generation();
     let cached = ui.data(|d| d.get_temp::<(u64, Vec<(String, Option<String>, Option<String>)>)>(found_id)).filter(|(g, _)| *g == generation);
     let found = match cached {
         Some((_, f)) => f,
         None => {
-            let f: Vec<(String, Option<String>, Option<String>)> = localwriter_engine::proof::installed_dictionaries()
-                .into_iter()
-                .map(|(lang, dic)| {
-                    let error = localwriter_engine::proof::dictionary_load_error(lang);
-                    (language_name(lang).to_string(), dic.map(|d| d.to_string_lossy().into_owned()), error)
-                })
-                .collect();
-            ui.data_mut(|d| d.insert_temp(found_id, (generation, f.clone())));
+            let f: Vec<(String, Option<String>, Option<String>)> =
+                localwriter_engine::proof::without_waiting(localwriter_engine::proof::installed_dictionaries)
+                    .into_iter()
+                    .map(|(lang, dic)| {
+                        let error = localwriter_engine::proof::dictionary_load_error(lang);
+                        (language_name(lang).to_string(), dic.map(|d| d.to_string_lossy().into_owned()), error)
+                    })
+                    .collect();
+            if !f.is_empty() {
+                ui.data_mut(|d| d.insert_temp(found_id, (generation, f.clone())));
+            }
             f
         }
     };
