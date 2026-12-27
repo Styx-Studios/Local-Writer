@@ -1202,10 +1202,8 @@ impl Session {
         };
         let l = Arc::new(localwriter_layout::layout(&self.doc, &mut self.cache, &opts));
         let [newest, _] = std::mem::take(&mut self.layout);
-        self.layout = [
-            Some((self.rev, width, height, mode, spacing, l.clone(), proofing, outline, deleted, self.view.numeral, typing, shown)),
-            newest,
-        ];
+        self.layout =
+            [Some((self.rev, width, height, mode, spacing, l.clone(), proofing, outline, deleted, self.view.numeral, typing, shown)), newest];
         l
     }
 
