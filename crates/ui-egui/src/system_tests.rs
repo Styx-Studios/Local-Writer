@@ -89,9 +89,10 @@ const REACHES: [(&str, &[&str]); 43] = [
 const CLI_TESTS: &str = "apps/localwriter-cli/tests/common/mod.rs";
 
 /// The programs that any file, test or not, may start.
-const STARTS: [&str; 9] = [
+const STARTS: [&str; 10] = [
     // Themselves again, for one test.
     "crates/ui-egui/src/closing_tests.rs",
+    "crates/ui-egui/src/proof_language_tests.rs",
     CONTROL,
     MCP,
     "apps/localwriter/src/default_apps.rs",

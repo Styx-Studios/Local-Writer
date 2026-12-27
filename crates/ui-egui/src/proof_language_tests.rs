@@ -72,6 +72,39 @@ fn named(tag: &str) -> String {
     crate::proof_language::marked_name(tag)
 }
 
+/// The words themselves, which the tests below take from the same function the screen does. The
+/// dictionaries belong to the whole program, so it is run again with an empty folder of them.
+#[test]
+fn a_language_without_a_dictionary_says_so() {
+    const NAME: &str = "proof_language_tests::a_language_without_a_dictionary_says_so";
+    const FOLDER: &str = "LOCALWRITER_DICTIONARIES";
+    const AGAIN: &str = "LOCALWRITER_TEST_NO_DICTIONARIES";
+    if std::env::var_os(AGAIN).is_none() {
+        let empty = std::env::temp_dir().join(format!("localwriter-no-dictionaries-{}", std::process::id()));
+        std::fs::create_dir_all(&empty).unwrap();
+        let mut again = std::process::Command::new(std::env::current_exe().unwrap());
+        again.args(["--exact", NAME, "--nocapture"]).env(FOLDER, &empty).env(AGAIN, "1");
+        let out = again.output().unwrap();
+        std::fs::remove_dir(&empty).unwrap();
+        let said = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success() && said.contains("1 passed"), "{said}\n{}", String::from_utf8_lossy(&out.stderr));
+        return;
+    }
+    let mut h = small("One line");
+    button(&mut h, "English (United States)");
+    for shown in ["Polish (no dictionary)", "Portuguese (Brazil) (no dictionary)", "Spanish (Spain) (no dictionary)", "English (Canada)"] {
+        assert!(h.query_by_label(shown).is_some(), "{shown}");
+    }
+    press(&mut h, "Spanish (Spain) (no dictionary)");
+    assert_eq!(said(&h), "The whole document: Spanish (Spain) (no dictionary)");
+    button(&mut h, "Spanish (Spain) (no dictionary)");
+    let folder = std::env::var(FOLDER).unwrap();
+    let note = format!(
+        "No spelling dictionary for Spanish (Spain) is installed, so it isn't checked. Local Writer looks for the Hunspell dictionary es_ES in the folder {folder} and in the usual system locations."
+    );
+    assert_eq!(crate::proof_language::checking_note("es-ES"), note);
+}
+
 #[test]
 fn the_status_bar_changes_the_document_and_says_so() {
     let mut h = small("One line\nAnother line");
