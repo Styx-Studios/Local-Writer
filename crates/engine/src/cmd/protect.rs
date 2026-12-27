@@ -232,6 +232,10 @@ fn always_allowed(id: &str, params: &Value) -> bool {
     if id == "review.restrict" || id == "edit.undo" || id == "edit.redo" {
         return true;
     }
+    // Forgetting the language of new documents changes a preference, not this document.
+    if id == "review.language" {
+        return params.as_object().is_some_and(|p| p.len() == 1 && p.get("default").and_then(Value::as_str) == Some("auto"));
+    }
     if !id.starts_with("file.") {
         return false;
     }

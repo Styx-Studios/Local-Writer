@@ -1312,10 +1312,12 @@ impl Session {
     }
 
     /// Save `tag` as the language of new documents; `None` forgets it, so they follow the
-    /// interface language again. The open document isn't changed.
+    /// interface language again. Of the open documents only one that nobody has touched changes,
+    /// as with [`Session::set_editing_language`]; a command does that once it has ended.
     pub fn set_default_language(&mut self, tag: Option<String>) {
         self.prefs.default_language = tag;
         self.editing_lang = self.new_document_language();
+        self.blank_document_follows();
     }
 
     /// Set the language new documents are written in ([`Session::editing_lang`]; `None` or a
@@ -1330,9 +1332,19 @@ impl Session {
             return;
         }
         self.editing_lang = tag;
+        self.blank_document_follows();
+    }
+
+    /// Put a document nobody has touched yet in the language of new documents.
+    fn blank_document_follows(&mut self) {
+        let lang = self.editing_lang.clone().unwrap_or_else(|| "en-US".into());
         let untouched = self.path.is_none() && !self.dirty && self.history.is_empty() && self.redo.is_empty();
-        if untouched && self.doc.plain_text(StoryRef::Body).trim().is_empty() && self.doc.paragraph_count() <= 1 {
-            self.doc.styles.default_chr.lang = Some(self.editing_lang.clone().unwrap_or_else(|| "en-US".into()));
+        if untouched
+            && self.doc.styles.default_chr.lang.as_ref() != Some(&lang)
+            && self.doc.plain_text(StoryRef::Body).trim().is_empty()
+            && self.doc.paragraph_count() <= 1
+        {
+            self.doc.styles.default_chr.lang = Some(lang);
             self.rev = self.rev.wrapping_add(1);
             // Not an edit: the document is as untouched as it was.
             if self.made_rev == self.rev.wrapping_sub(1) {
@@ -2205,6 +2217,11 @@ impl Session {
                         }
                         if pushed {
                             self.join_anchor = false;
+                        }
+                        // With its undo step gone, a blank document is untouched again and
+                        // follows a default that was just forgotten.
+                        if self.prefs.default_language != default_language_before {
+                            self.blank_document_follows();
                         }
                     }
                 }

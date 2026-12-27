@@ -294,6 +294,43 @@ fn the_carets_language_goes_to_the_whole_document() {
     assert!(s.doc.same_content(&before), "one step");
 }
 
+/// A blank document nobody touched is in the language of new documents, whichever that becomes.
+#[test]
+fn a_blank_document_follows_when_the_default_is_forgotten() {
+    let lang = |s: &Session| s.doc.styles.default_chr.lang.clone().unwrap_or_default();
+    let mut s = Session::new(Document::new());
+    s.prefs.default_language = Some("es-ES".into());
+    s.set_editing_language(Some("pt-BR"));
+    assert_eq!(lang(&s), "es-ES");
+    run(&mut s, "review.language", json!({"default": "auto"}));
+    assert_eq!(lang(&s), "pt-BR");
+    assert!(!s.dirty && !s.can_undo(), "still untouched");
+
+    // With a word in it, it is the user's.
+    let mut s = Session::new(Document::new());
+    s.prefs.default_language = Some("es-ES".into());
+    s.set_editing_language(Some("pt-BR"));
+    run(&mut s, "text.insert", json!({"text": "hola"}));
+    run(&mut s, "review.language", json!({"default": "auto"}));
+    assert_eq!(lang(&s), "es-ES");
+}
+
+/// The choice for new documents is a preference: Restrict Editing doesn't hold it.
+#[test]
+fn a_protected_document_doesnt_hold_the_default() {
+    let mut s = two_lines();
+    s.prefs.default_language = Some("es-ES".into());
+    s.set_editing_language(Some("pt-BR"));
+    run(&mut s, "review.restrict", json!({"mode": "readOnly"}));
+    let before = s.doc.clone();
+    assert!(s.run("review.language", &json!({"lang": "fr-FR", "default": true, "scope": "document"})).is_err());
+    assert!(s.run("review.language", &json!({"default": "auto", "noProof": true, "scope": "document"})).is_err());
+    assert_eq!(s.prefs.default_language.as_deref(), Some("es-ES"));
+    run(&mut s, "review.language", json!({"default": "auto"}));
+    assert_eq!(s.prefs.default_language, None);
+    assert!(s.doc.same_content(&before));
+}
+
 /// A language chosen for the next letter doesn't make the document's change stop short.
 #[test]
 fn what_is_typed_next_follows() {
@@ -350,6 +387,7 @@ fn the_default_for_new_documents_can_be_forgotten() {
     assert_eq!(s.prefs.default_language.as_deref(), Some("es-ES"));
     s.set_editing_language(Some("fr-FR"));
     assert_eq!(new_document(&mut s), "es-ES", "the interface's language doesn't change a choice");
+    run(&mut s, "text.insert", json!({"text": "hola"}));
     let before = s.doc.clone();
     run(&mut s, "review.language", json!({"default": "auto"}));
     assert_eq!(s.prefs.default_language, None);
