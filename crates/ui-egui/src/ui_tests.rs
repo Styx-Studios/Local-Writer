@@ -123,7 +123,7 @@ fn inside_problems<S>(harness: &Harness<'_, S>, width: f32) -> Vec<String> {
         }
         // A list that opens on its chosen row has rows scrolled out above it, and only buttons
         // are excused: a dialog too tall for the window loses its title first.
-        let in_a_list = |&(bar_at, bar): &(usize, egui::accesskit::Rect)| bar_at > i && rect.x1 <= bar.x1 + TOL && rect.y0 < bar.y0;
+        let in_a_list = |&(bar_at, bar): &(usize, egui::accesskit::Rect)| rect.y0 < bar.y0 && scrolled_by(node, &nodes[bar_at]);
         if rect.y0 < -TOL && role == egui::accesskit::Role::Button && bars.iter().any(in_a_list) {
             continue;
         }
@@ -144,6 +144,47 @@ fn inside_problems<S>(harness: &Harness<'_, S>, width: f32) -> Vec<String> {
         }
     }
     outside
+}
+
+/// Whether `node` is inside what the scroll bar `bar` scrolls: the container drawn just before it.
+fn scrolled_by(node: &egui_kittest::Node<'_>, bar: &egui_kittest::Node<'_>) -> bool {
+    let bar = bar.accesskit_node();
+    let Some(around) = bar.parent() else { return false };
+    let body = around
+        .children()
+        .take_while(|c| c.id() != bar.id())
+        .filter(|c| c.role() == egui::accesskit::Role::GenericContainer && c.children().next().is_some())
+        .last();
+    let Some(body) = body else { return false };
+    let mut up = node.accesskit_node().parent();
+    while let Some(n) = up {
+        if n.id() == body.id() {
+            return true;
+        }
+        up = n.parent();
+    }
+    false
+}
+
+/// Rows a list scrolled out above the window are where they belong; a button lost up there isn't,
+/// though it is drawn before the list and no wider.
+#[test]
+fn only_the_rows_of_a_list_are_excused_above_the_window() {
+    let mut h = Harness::builder().with_size(egui::vec2(NARROW, NARROW_HEIGHT)).build_ui(|ui| {
+        egui::CentralPanel::default().show(ui, |ui| {
+            let above = egui::Rect::from_min_size(egui::pos2(20.0, -40.0), egui::vec2(60.0, 20.0));
+            let _ = ui.new_child(egui::UiBuilder::new().max_rect(above)).button("Lost");
+            egui::ScrollArea::vertical().max_height(150.0).vertical_scroll_offset(400.0).show(ui, |ui| {
+                for i in 0..60 {
+                    let _ = ui.button(format!("Row {i}"));
+                }
+            });
+        });
+    });
+    h.run_steps(3);
+    let problems = inside_problems(&h, NARROW);
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(problems[0].contains("\"Lost\" above"), "{problems:?}");
 }
 
 /// The nodes [`inside_problems`] measures, in drawing order, without the page panel: the CentralPanel
