@@ -409,6 +409,9 @@ fn create(cc: &eframe::CreationContext<'_>, start: Start, #[cfg(target_os = "mac
     }
     // Linux: the desktop's light/dark choice, which winit does not report.
     craft_desktop_theme::follow(&cc.egui_ctx);
+    // A big dictionary is read while the window already answers; its marks show when it is ready.
+    let ctx = cc.egui_ctx.clone();
+    localwriter_proof::load_in_background(move || ctx.request_repaint());
     if let Some(dir) = &settings {
         let ctx = cc.egui_ctx.clone();
         if let Err(e) = app.session.enable_recovery(dir.join("recovery"), std::sync::Arc::new(move || ctx.request_repaint())) {
@@ -491,6 +494,7 @@ fn main() -> ExitCode {
     if let Err(e) = localwriter_proof::hunspell::ensure_bundled() {
         log::warn!("bundled dictionaries: {e}");
     }
+    localwriter_proof::hunspell::use_system_dictionaries();
     // Runs without preferences (agents' test runs) have no settings folder but for the control key.
     let settings = localwriter_control_key::settings_dir().filter(|_| prefs::enabled());
     // The log files live in the settings folder, next to the preferences. Records logged until now
