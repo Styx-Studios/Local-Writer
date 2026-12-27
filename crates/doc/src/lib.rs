@@ -1591,6 +1591,39 @@ impl Document {
         }
     }
 
+    /// Visit every paragraph of every story (the body first; paragraphs inside tables too).
+    pub fn for_each_paragraph(&self, f: &mut dyn FnMut(&Paragraph)) {
+        for blocks in std::iter::once(&self.body).chain(self.parts.values().map(|p| &p.blocks)) {
+            for b in blocks {
+                edit::each_para(b, 0, &mut |p| f(p));
+            }
+        }
+    }
+
+    /// Replace the paragraphs of every story `f` has another version of, copying only the blocks
+    /// that hold one. Their runs are merged again and they are laid out anew.
+    pub fn rewrite_paragraphs(&mut self, f: &mut dyn FnMut(&Paragraph) -> Option<Paragraph>) {
+        let mut stories: Vec<&mut Blocks> = vec![&mut self.body];
+        stories.extend(self.parts.values_mut().map(|p| &mut p.blocks));
+        for blocks in stories {
+            for b in blocks.iter_mut() {
+                let mut new: Vec<Option<Paragraph>> = Vec::new();
+                edit::each_para(b, 0, &mut |p| new.push(f(p)));
+                if new.iter().all(Option::is_none) {
+                    continue;
+                }
+                let mut new = new.into_iter();
+                edit::each_para_mut(Arc::make_mut(b), 0, &mut |p| {
+                    if let Some(Some(n)) = new.next() {
+                        *p = n;
+                        p.normalize();
+                        p.touch();
+                    }
+                });
+            }
+        }
+    }
+
     /// Repair every paragraph's runs (see [`Paragraph::normalize`]); for models from untrusted
     /// JSON, whose run lengths may overflow, fall short or split a character.
     pub fn normalize_runs(&mut self) {

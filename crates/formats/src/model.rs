@@ -117,6 +117,11 @@ pub struct Fmt {
     pub font: Option<Arc<str>>,
     /// Background (highlight / shading).
     pub background: Option<Rgb>,
+    /// The language the text is checked in, a BCP 47 tag, when it isn't the document's (only
+    /// [`from_doc_with_languages`] sets it). Shared, as `link`.
+    pub lang: Option<Arc<str>>,
+    /// Whether spelling and grammar are left unchecked, when it isn't as in the document; as `lang`.
+    pub no_proof: Option<bool>,
     /// Tracked insertion of this text (formats that keep revisions: RTF).
     pub ins: Option<RevMark>,
     /// Tracked deletion of this text. Only [`from_doc_tracked`] keeps deleted text in a flow.
@@ -516,6 +521,8 @@ pub fn char_props(f: &Fmt) -> CharProps {
         size: f.size.filter(|s| s.is_finite() && *s >= 1.0 && *s <= 1638.0),
         font: if f.code { Some(MONO_FONT.to_string()) } else { f.font.as_deref().filter(|s| !s.is_empty()).map(str::to_string) },
         shading: f.background,
+        lang: f.lang.as_deref().map(str::to_string),
+        no_proof: f.no_proof,
         ..Default::default()
     }
 }
@@ -990,6 +997,8 @@ fn fmt_of(doc: &Document, cp: &CharProps, in_code: bool) -> Fmt {
         size: e.size,
         font: if code || in_code { None } else { e.shown_font().map(Arc::from) },
         background: e.highlight.and_then(|h| h.rgb()).or(e.shading),
+        lang: None,
+        no_proof: None,
         ins: None,
         del: None,
         fmt_change: None,
@@ -1051,12 +1060,31 @@ fn media_ext(key: &str, data: &[u8]) -> String {
 /// A document paragraph as flow paragraphs: a page break character inside the text ends the
 /// paragraph, and the text after it starts a new one that carries `page_break`.
 pub fn flow_paras(doc: &Document, p: &Paragraph) -> Vec<Para> {
-    flow_paras_in(doc, p, false)
+    flow_paras_in(doc, p, Keep::default())
 }
 
-/// [`flow_paras`]; `tracked` keeps tracked changes: deleted text stays, and text carries its
-/// insertion and deletion marks.
-fn flow_paras_in(doc: &Document, p: &Paragraph, tracked: bool) -> Vec<Para> {
+/// What a flow keeps beyond the look of the text, for the formats that can write it.
+#[derive(Clone, Copy, Default)]
+struct Keep {
+    /// Tracked changes: deleted text stays, and text carries its insertion and deletion marks.
+    revisions: bool,
+    /// The language text is checked in, where it isn't the document's ([`Fmt::lang`]).
+    languages: bool,
+}
+
+/// The language text in paragraph style `style` with `cp` is checked in and whether it is, each
+/// `None` where it is the document's own.
+fn proofing_of(doc: &Document, style: Option<&str>, cp: &CharProps) -> (Option<Arc<str>>, Option<bool>) {
+    let own = doc.styles.resolve_char(None, &CharProps::default());
+    let r = doc.styles.resolve_char(style, cp);
+    let lang = r.lang.filter(|l| own.lang.as_ref() != Some(l)).map(Arc::from);
+    // A language of its own reads as checked text (ODF says both in one property).
+    let told = r.no_proof != own.no_proof || (r.no_proof && lang.is_some());
+    (lang, told.then_some(r.no_proof))
+}
+
+/// [`flow_paras`], with what `keep` says.
+fn flow_paras_in(doc: &Document, p: &Paragraph, keep: Keep) -> Vec<Para> {
     let (kind, list) = para_kind(doc, p);
     let mut done: Vec<Para> = Vec::new();
     let borders = if kind == Kind::Rule { None } else { p.props.borders.filter(|b| b.any_visible()) };
@@ -1080,11 +1108,14 @@ fn flow_paras_in(doc: &Document, p: &Paragraph, tracked: bool) -> Vec<Para> {
         let Some(text) = p.text.get(range.clone()) else { continue };
         // Deleted objects and page breaks stay out even when tracking: the flow has no marks for them.
         let hidden = props.hidden.unwrap_or(false) || props.del.is_some();
-        let hidden_text = props.hidden.unwrap_or(false) || (props.del.is_some() && !tracked);
+        let hidden_text = props.hidden.unwrap_or(false) || (props.del.is_some() && !keep.revisions);
         let mut f = fmt_of(doc, props, in_code);
-        if tracked {
+        if keep.revisions {
             (f.ins, f.del) = rev_marks(doc, props);
             f.fmt_change = props.fmt_change.as_deref().map(|c| Box::new(FmtChange { mark: rev_mark(doc, c.rev), old: fmt_of(doc, &c.old, in_code) }));
+        }
+        if keep.languages {
+            (f.lang, f.no_proof) = proofing_of(doc, p.props.style.as_deref(), props);
         }
         let mut buf = String::new();
         for c in text.chars() {
@@ -1184,7 +1215,7 @@ fn flow_paras_in(doc: &Document, p: &Paragraph, tracked: bool) -> Vec<Para> {
             out.push_text(&buf, &f);
         }
     }
-    if tracked {
+    if keep.revisions {
         let (ins, del) = rev_marks(doc, &p.mark);
         (out.mark_ins, out.mark_del) = (ins.map(Box::new), del.map(Box::new));
         // The formatting change belongs to the paragraph the mark ends.
@@ -1201,16 +1232,16 @@ fn flow_paras_in(doc: &Document, p: &Paragraph, tracked: bool) -> Vec<Para> {
     done
 }
 
-fn flow_blocks(doc: &Document, bl: &Blocks, depth: usize, tracked: bool) -> Vec<FBlock> {
+fn flow_blocks(doc: &Document, bl: &Blocks, depth: usize, keep: Keep) -> Vec<FBlock> {
     let mut out = Vec::new();
     for b in bl {
         match &**b {
-            Block::Para(p) => out.extend(flow_paras_in(doc, p, tracked).into_iter().map(FBlock::Para)),
-            Block::Table(t) if depth < MAX_DEPTH => out.push(FBlock::Table(flow_table(doc, t, depth, tracked))),
+            Block::Para(p) => out.extend(flow_paras_in(doc, p, keep).into_iter().map(FBlock::Para)),
+            Block::Table(t) if depth < MAX_DEPTH => out.push(FBlock::Table(flow_table(doc, t, depth, keep))),
             Block::Table(t) => {
                 for r in &t.rows {
                     for c in &r.cells {
-                        out.extend(flow_blocks(doc, &c.blocks, depth, tracked));
+                        out.extend(flow_blocks(doc, &c.blocks, depth, keep));
                     }
                 }
             }
@@ -1219,7 +1250,7 @@ fn flow_blocks(doc: &Document, bl: &Blocks, depth: usize, tracked: bool) -> Vec<
     out
 }
 
-fn flow_table(doc: &Document, t: &Table, depth: usize, tracked: bool) -> FTable {
+fn flow_table(doc: &Document, t: &Table, depth: usize, keep: Keep) -> FTable {
     let mut rows = Vec::new();
     for (ri, r) in t.rows.iter().enumerate() {
         let header = r.props.header || (ri == 0 && t.props.look.header_row && t.rows.len() > 1);
@@ -1237,7 +1268,7 @@ fn flow_table(doc: &Document, t: &Table, depth: usize, tracked: bool) -> FTable 
                 }
             }
             cells.push(Cell {
-                blocks: flow_blocks(doc, &c.blocks, depth + 1, tracked),
+                blocks: flow_blocks(doc, &c.blocks, depth + 1, keep),
                 colspan: c.span() as u32,
                 rowspan,
                 covered: c.props.vmerge == VMerge::Continue,
@@ -1258,19 +1289,24 @@ fn flow_table(doc: &Document, t: &Table, depth: usize, tracked: bool) -> FTable 
 
 /// The document body as a flow.
 pub fn from_doc(doc: &Document) -> Flow {
-    flow_of(doc, false)
+    flow_of(doc, Keep::default())
 }
 
 /// [`from_doc`] keeping tracked changes: deleted text stays, and text carries its insertion and
 /// deletion marks ([`Fmt::ins`], [`Fmt::del`]), for formats that can write revisions (RTF).
 pub fn from_doc_tracked(doc: &Document) -> Flow {
-    flow_of(doc, true)
+    flow_of(doc, Keep { revisions: true, languages: false })
 }
 
-fn flow_of(doc: &Document, tracked: bool) -> Flow {
+/// [`from_doc_tracked`] with the language of the text too (ODT).
+pub fn from_doc_with_languages(doc: &Document) -> Flow {
+    flow_of(doc, Keep { revisions: true, languages: true })
+}
+
+fn flow_of(doc: &Document, keep: Keep) -> Flow {
     let c = &doc.core;
     Flow {
-        blocks: flow_blocks(doc, &doc.body, 0, tracked),
+        blocks: flow_blocks(doc, &doc.body, 0, keep),
         meta: Meta {
             title: c.title.clone(),
             author: c.creator.clone(),

@@ -123,8 +123,28 @@ struct Writer {
     part: usize,
 }
 
+/// `fo:language` and its kin for a BCP 47 tag (ODF 1.3 §20.195, §20.187, §20.202), or for text
+/// that isn't checked: ODF has no property for that, and "no linguistic content" (`zxx`) is what
+/// LibreOffice writes for its language "None". Text that isn't checked loses its language.
+fn language_props(lang: Option<&str>, no_proof: bool) -> String {
+    if no_proof {
+        return " fo:language=\"zxx\" fo:country=\"none\"".into();
+    }
+    let Some(tag) = lang else { return String::new() };
+    let mut parts = tag.split('-');
+    let language = parts.next().unwrap_or_default();
+    let script = parts.clone().next().filter(|p| p.len() == 4 && p.chars().all(char::is_alphabetic));
+    let country = parts.find(|p| p.len() == 2 || (p.len() == 3 && p.chars().all(|c| c.is_ascii_digit()))).unwrap_or("none");
+    let mut out = format!(" fo:language=\"{}\" fo:country=\"{}\"", x(language), x(country));
+    // Language and country can't say everything a tag does.
+    if let Some(s) = script {
+        out.push_str(&format!(" fo:script=\"{}\" style:rfc-language-tag=\"{}\"", x(s), x(tag)));
+    }
+    out
+}
+
 fn text_props(f: &Fmt) -> String {
-    let mut p = String::new();
+    let mut p = language_props(f.lang.as_deref(), f.no_proof == Some(true));
     if f.bold {
         p.push_str(" fo:font-weight=\"bold\" style:font-weight-asian=\"bold\" style:font-weight-complex=\"bold\"");
     }
@@ -832,10 +852,10 @@ fn columns_xml(c: &Columns) -> String {
 
 /// One master page per entry of `pages` (name, setup), each with its own page layout `pm1`, `pm2`…
 /// (§16.5, §16.9); the first is the default one, "Standard".
-fn styles_xml(pages: &[(String, localwriter_doc::SectionProps)], body_font: &str) -> String {
+fn styles_xml(pages: &[(String, localwriter_doc::SectionProps)], body_font: &str, language: &str) -> String {
     let mut s = format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-styles {NS}><office:styles>");
     s.push_str(&format!(
-        "<style:default-style style:family=\"paragraph\"><style:paragraph-properties fo:margin-bottom=\"8pt\"/><style:text-properties fo:font-family=\"'{}'\" fo:font-size=\"12pt\"/></style:default-style>",
+        "<style:default-style style:family=\"paragraph\"><style:paragraph-properties fo:margin-bottom=\"8pt\"/><style:text-properties fo:font-family=\"'{}'\" fo:font-size=\"12pt\"{language}/></style:default-style>",
         x(body_font)
     ));
     s.push_str("<style:style style:name=\"Standard\" style:family=\"paragraph\" style:class=\"text\"/>");
@@ -922,7 +942,7 @@ fn flow_sections(blocks: &[FBlock], last: &SectionProps) -> Vec<(SectionProps, s
 
 /// Write an `.odt` package.
 pub fn export(doc: &Document) -> Result<Vec<u8>, String> {
-    let flow = model::from_doc_tracked(doc);
+    let flow = model::from_doc_with_languages(doc);
     let mut w = Writer::default();
     let mut body = String::new();
     let sections = flow_sections(&flow.blocks, &doc.last_section);
@@ -978,7 +998,8 @@ pub fn export(doc: &Document) -> Result<Vec<u8>, String> {
         w.automatic_styles()
     );
     let body_font = doc.styles.default_chr.font.clone().unwrap_or_else(|| localwriter_doc::styles::BODY_FONT.to_string());
-    let styles = styles_xml(&pages, &body_font);
+    let own = doc.styles.resolve_char(None, &localwriter_doc::CharProps::default());
+    let styles = styles_xml(&pages, &body_font, &language_props(own.lang.as_deref(), own.no_proof));
     let meta = meta_xml(&flow.meta);
     let mut manifest = String::from(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<manifest:manifest xmlns:manifest=\"urn:oasis:names:tc:opendocument:xmlns:manifest:1.0\" manifest:version=\"1.3\">\n<manifest:file-entry manifest:full-path=\"/\" manifest:version=\"1.3\" manifest:media-type=\"application/vnd.oasis.opendocument.text\"/>\n<manifest:file-entry manifest:full-path=\"content.xml\" manifest:media-type=\"text/xml\"/>\n<manifest:file-entry manifest:full-path=\"styles.xml\" manifest:media-type=\"text/xml\"/>\n<manifest:file-entry manifest:full-path=\"meta.xml\" manifest:media-type=\"text/xml\"/>\n",
@@ -1028,6 +1049,37 @@ struct FmtDelta {
     size: Option<f32>,
     font: Option<Arc<str>>,
     code: Option<bool>,
+    language: Option<Language>,
+}
+
+/// What `fo:language` and its kin say ([`language_props`]).
+#[derive(Clone, Debug, PartialEq)]
+enum Language {
+    Tag(Arc<str>),
+    /// No linguistic content: the text isn't checked.
+    None,
+}
+
+impl Language {
+    fn read(a: &Attrs) -> Option<Language> {
+        let given = |k: &str| get(a, k).map(str::trim).filter(|v| !v.is_empty());
+        let language = given("fo:language")?;
+        if language.eq_ignore_ascii_case("zxx") || language.eq_ignore_ascii_case("none") {
+            return Some(Language::None);
+        }
+        let tag = match given("style:rfc-language-tag") {
+            Some(t) => t.to_string(),
+            None => [Some(language), given("fo:script"), given("fo:country")]
+                .into_iter()
+                .flatten()
+                .filter(|p| !p.eq_ignore_ascii_case("none"))
+                .collect::<Vec<_>>()
+                .join("-"),
+        };
+        // It ends up in other files: nothing but what a tag is made of.
+        let sound = tag.len() <= 35 && tag.split('-').all(|p| (1..=8).contains(&p.len()) && p.chars().all(|c| c.is_ascii_alphanumeric()));
+        sound.then(|| Language::Tag(tag.into()))
+    }
 }
 
 impl FmtDelta {
@@ -1047,6 +1099,11 @@ impl FmtDelta {
         }
         if let Some(fam) = &self.font {
             f.font = Some(fam.clone());
+        }
+        match &self.language {
+            Some(Language::Tag(t)) => (f.lang, f.no_proof) = (Some(t.clone()), Some(false)),
+            Some(Language::None) => (f.lang, f.no_proof) = (None, Some(true)),
+            None => {}
         }
     }
 }
@@ -1245,6 +1302,8 @@ struct Styles {
     lists: HashMap<String, Vec<bool>>,
     /// Font of `style:default-style` for paragraphs (the document default, ODF 1.3 §16.4).
     default_font: Option<String>,
+    /// The language there, the document's.
+    default_language: Option<Language>,
 }
 
 impl Styles {
@@ -1271,6 +1330,7 @@ impl Styles {
                 }
                 "default-style" if q.starts_with("style:") => in_default = get(&a, "style:family") == Some("paragraph"),
                 "text-properties" if in_default && cur.is_none() => {
+                    self.default_language = Language::read(&a).or(self.default_language.take());
                     if let Some(fam) = get(&a, "fo:font-family").or_else(|| get(&a, "style:font-name")) {
                         let fam = fam.split(',').next().unwrap_or("").trim().trim_matches(['\'', '"']);
                         if !fam.is_empty() && !model::is_mono(fam) {
@@ -1281,6 +1341,7 @@ impl Styles {
                 "text-properties" => {
                     if let Some((_, s)) = &mut cur {
                         let d = &mut s.fmt;
+                        d.language = Language::read(&a);
                         let is_bold = |w: &str| {
                             let w = w.trim();
                             w.eq_ignore_ascii_case("bold") || w.parse::<u32>().is_ok_and(|n| n >= 600)
@@ -1439,6 +1500,11 @@ impl Styles {
     /// The document's default font: the Standard paragraph style's, else the default style's.
     fn doc_font(&self) -> Option<String> {
         self.map.get("Standard").filter(|s| !s.auto).and_then(|s| s.fmt.font.as_deref().map(str::to_string)).or_else(|| self.default_font.clone())
+    }
+
+    /// The document's language, found like [`Styles::doc_font`].
+    fn doc_language(&self) -> Option<Language> {
+        self.map.get("Standard").filter(|s| !s.auto).and_then(|s| s.fmt.language.clone()).or_else(|| self.default_language.clone())
     }
 
     fn chain<'a>(&'a self, name: &'a str) -> Vec<(&'a str, &'a StyleInfo)> {
@@ -2574,8 +2640,15 @@ fn parse_full(bytes: &[u8]) -> Result<(Flow, SectionProps), String> {
     parse_tracked(bytes).map(|(f, last, ..)| (f, last))
 }
 
-/// [`parse_full`], plus whether change tracking is on (`None`: the document has no tracked changes).
-fn parse_tracked(bytes: &[u8]) -> Result<(Flow, SectionProps, Option<bool>, Option<String>, page_parts::Parts), String> {
+/// What the whole document is written in: its default font and language.
+struct Defaults {
+    font: Option<String>,
+    language: Option<Language>,
+}
+
+/// [`parse_full`], plus whether change tracking is on (`None`: the document has no tracked
+/// changes) and the document's defaults.
+fn parse_tracked(bytes: &[u8]) -> Result<(Flow, SectionProps, Option<bool>, Defaults, page_parts::Parts), String> {
     let mut z = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|e| format!("ODT: not a valid package ({e})"))?;
     if let Some(mt) = read_entry(&mut z, "mimetype") {
         let mt = String::from_utf8_lossy(&mt);
@@ -2615,19 +2688,56 @@ fn parse_tracked(bytes: &[u8]) -> Result<(Flow, SectionProps, Option<bool>, Opti
         blocks.push(FBlock::Para(Para::default()));
     }
     let track = body.track;
-    Ok((Flow { blocks, meta }, last, track, styles.doc_font(), parts))
+    let defaults = Defaults { font: styles.doc_font(), language: styles.doc_language() };
+    Ok((Flow { blocks, meta }, last, track, defaults, parts))
+}
+
+/// Take the language off text that has the document's: LibreOffice names it on most styles, and
+/// text that inherits it follows when the document's changes.
+fn inherit_language(doc: &mut Document) {
+    let own = doc.styles.default_chr.clone();
+    let checked = own.no_proof != Some(true);
+    let bare = |c: &localwriter_doc::CharProps| {
+        let same = c.lang.is_some() && c.lang == own.lang;
+        let told = checked && c.no_proof == Some(false);
+        (same || told).then(|| {
+            let mut c = c.clone();
+            if same {
+                c.lang = None;
+            }
+            if told {
+                c.no_proof = None;
+            }
+            c
+        })
+    };
+    doc.rewrite_paragraphs(&mut |p| {
+        let mut out = None;
+        for (i, r) in p.runs.iter().enumerate() {
+            if let Some(c) = bare(&r.props) {
+                out.get_or_insert_with(|| p.clone()).runs[i].props = c;
+            }
+        }
+        out
+    });
 }
 
 /// Parse an `.odt` package into a document.
 pub fn import(bytes: &[u8]) -> Result<Document, String> {
     model::begin_import();
-    let (flow, last, track, font, parts) = parse_tracked(bytes)?;
+    let (flow, last, track, defaults, parts) = parse_tracked(bytes)?;
     let mut doc = model::to_doc(&flow);
-    if font.is_some() {
-        doc.styles.default_chr.font = font;
+    if defaults.font.is_some() {
+        doc.styles.default_chr.font = defaults.font;
+    }
+    match &defaults.language {
+        Some(Language::Tag(t)) => doc.styles.default_chr.lang = Some(t.to_string()),
+        Some(Language::None) => doc.styles.default_chr.no_proof = Some(true),
+        None => {}
     }
     doc.last_section = last;
     page_parts::add(&mut doc, parts);
+    inherit_language(&mut doc);
     if let Some(t) = track {
         doc.settings.track_changes = t;
     }
@@ -3888,5 +3998,63 @@ mod tests {
         let m2 = read_meta(xml_dc_date_fallback);
         assert_eq!(m2.created, "2024-03-05T13:45:00Z");
         assert_eq!(m2.author, "Solo Creator");
+    }
+
+    /// Each piece of text of the body with its language, `!` when it isn't checked.
+    fn languages(doc: &Document) -> Vec<String> {
+        let mut out = Vec::new();
+        doc.for_each_paragraph(&mut |p| {
+            for (r, c) in p.run_ranges() {
+                let rc = doc.styles.resolve_char(p.props.style.as_deref(), c);
+                out.push(format!("{} {}{}", &p.text[r], rc.lang.as_deref().unwrap_or("-"), if rc.no_proof { "!" } else { "" }));
+            }
+        });
+        out
+    }
+
+    #[test]
+    fn languages_survive_a_round_trip() {
+        let mut doc = Document::from_text("olabonjourcodesrpski");
+        doc.styles.default_chr.lang = Some("pt-BR".into());
+        let at = |o| localwriter_doc::Pos::body(0, o);
+        doc.format_range(&at(3), &at(10), &|c| c.lang = Some("fr-FR".into())).unwrap();
+        doc.format_range(&at(10), &at(14), &|c| c.no_proof = Some(true)).unwrap();
+        doc.format_range(&at(14), &at(20), &|c| c.lang = Some("sr-Latn-RS".into())).unwrap();
+        let want = ["ola pt-BR", "bonjour fr-FR", "code pt-BR!", "srpski sr-Latn-RS"];
+        assert_eq!(languages(&doc), want);
+        let bytes = export(&doc).unwrap();
+        let back = import(&bytes).unwrap();
+        assert_eq!(languages(&back), want);
+        assert_eq!(back.styles.default_chr.lang.as_deref(), Some("pt-BR"));
+
+        // A document that isn't checked, with a piece that is.
+        doc.styles.default_chr.no_proof = Some(true);
+        doc.format_range(&at(3), &at(10), &|c| c.no_proof = Some(false)).unwrap();
+        let back = import(&export(&doc).unwrap()).unwrap();
+        assert_eq!(back.styles.default_chr.no_proof, Some(true));
+        let l = languages(&back);
+        assert!(l.contains(&"bonjour fr-FR".to_string()) && l.iter().filter(|x| x.ends_with('!')).count() + 1 == l.len(), "{l:?}");
+    }
+
+    /// As LibreOffice writes them: the language on the default style and again on automatic ones,
+    /// "None" as `zxx`, and nothing that isn't a tag gets through.
+    #[test]
+    fn languages_are_read_as_libreoffice_writes_them() {
+        let styles = format!(
+            r#"<office:document-styles {NS_T}><office:styles><style:default-style style:family="paragraph"><style:text-properties fo:language="pt" fo:country="BR"/></style:default-style></office:styles></office:document-styles>"#
+        );
+        let content = format!(
+            r#"<office:document-content {NS_T}><office:automatic-styles>
+                <style:style style:name="T1" style:family="text"><style:text-properties fo:language="pt" fo:country="BR" fo:font-weight="bold"/></style:style>
+                <style:style style:name="T2" style:family="text"><style:text-properties fo:language="zxx" fo:country="none"/></style:style>
+                <style:style style:name="T3" style:family="text"><style:text-properties fo:language="es" fo:country="419" fo:script="Latn"/></style:style>
+                <style:style style:name="T4" style:family="text"><style:text-properties fo:language="&lt;x&gt;" fo:country="BR"/></style:style>
+                <style:style style:name="T5" style:family="text"><style:text-properties fo:language="eo" fo:country="none"/></style:style>
+            </office:automatic-styles><office:body><office:text><text:p>a<text:span text:style-name="T1">b</text:span><text:span text:style-name="T2">c</text:span><text:span text:style-name="T3">d</text:span><text:span text:style-name="T4">e</text:span><text:span text:style-name="T5">f</text:span></text:p></office:text></office:body></office:document-content>"#
+        );
+        let doc = import(&package(&content, Some(&styles))).unwrap();
+        assert_eq!(languages(&doc), ["a pt-BR", "b pt-BR", "c pt-BR!", "d es-Latn-419", "e pt-BR", "f eo"]);
+        let p = doc.para_at(&localwriter_doc::Pos::body(0, 0)).unwrap();
+        assert_eq!((p.runs[1].props.lang.as_deref(), p.runs[1].props.no_proof), (None, None), "the document's own is inherited");
     }
 }
