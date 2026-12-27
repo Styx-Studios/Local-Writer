@@ -170,10 +170,12 @@ fn extract_pair(dir: &Path, name: &str, aff: &[u8], dic: &[u8]) -> Result<bool, 
 /// their system put there stays. One that fails doesn't keep the others from being written.
 fn extract_bundled_into(dir: &Path) -> Result<(), String> {
     let mut errors = Vec::new();
-    let mut note = |r: Result<bool, String>| r.unwrap_or_else(|e| {
-        errors.push(e);
-        true
-    });
+    let mut note = |r: Result<bool, String>| {
+        r.unwrap_or_else(|e| {
+            errors.push(e);
+            true
+        })
+    };
     // With a lone `pt_BR` file of the user's in the way, ours goes under the last name Portuguese
     // is looked for.
     if !note(extract_pair(dir, "pt_BR", PT_BR_AFF, PT_BR_DIC)) {
