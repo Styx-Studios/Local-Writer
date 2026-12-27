@@ -258,6 +258,24 @@ fn the_menu_fits_the_smallest_window() {
     }
 }
 
+/// In the narrowest window Settings › Language wraps at the edge instead of running past it.
+#[test]
+fn settings_fit_the_narrowest_window() {
+    let mut h = window("One line", vec2(760.0, 480.0));
+    run(&mut h, "file.options", json!({"pane": "language"}));
+    for label in [
+        "Automatic follows your system's language. Menus and commands change; your documents don't.",
+        "New documents: English (United States) (follows the interface language)",
+        "Set Proofing Language…",
+        "Follow the Interface Language",
+    ] {
+        let r = h.get_by_label(label).rect();
+        assert!(r.max.x <= 752.0, "{label}: {r:?}");
+    }
+    let combo = h.get(By::new().role(Role::ComboBox).label("Interface language:")).rect();
+    assert!(combo.max.x <= 752.0, "{combo:?}");
+}
+
 /// The names of the languages are translated, in Portuguese for one: none is left in English.
 #[test]
 fn every_language_name_is_translated() {

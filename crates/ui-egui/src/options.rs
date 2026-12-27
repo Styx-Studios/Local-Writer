@@ -739,7 +739,9 @@ fn language_picker(app: &mut WordApp, ui: &mut Ui) {
     let current = if app.ui.language == AUTO { auto_label.clone() } else { Lang::from_pref(&app.ui.language).name().to_string() };
     ui.horizontal(|ui| {
         let label = ui.label(tl!("Interface language:"));
-        let combo = egui::ComboBox::from_id_salt("interface_language").selected_text(current).width(220.0).show_ui(ui, |ui| {
+        // In a narrow window the box gives way, or it would push the whole pane past the edge.
+        let width = ui.available_width().clamp(100.0, 220.0);
+        let combo = egui::ComboBox::from_id_salt("interface_language").selected_text(current).width(width).show_ui(ui, |ui| {
             if ui.selectable_label(app.ui.language == AUTO, auto_label.as_str()).clicked() {
                 let _ = app.run("ui.language", json!({"value": AUTO}));
             }
