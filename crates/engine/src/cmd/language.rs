@@ -18,7 +18,7 @@ use std::collections::{HashMap, HashSet};
 
 use localwriter_doc::props::CharProps;
 use localwriter_doc::styles::StyleKind;
-use localwriter_doc::{Document, Paragraph, StyleSheet};
+use localwriter_doc::{Document, Paragraph, Pos, StyleSheet};
 use localwriter_proof::lang::normalize_tag;
 use serde_json::{Value, json};
 
@@ -136,7 +136,7 @@ pub fn reach(s: &Session) -> Reach {
     let here = at_caret(s).0;
     let scope = if has_selection(s) {
         Scope::Selection
-    } else if here != main && caret_paragraph_has(s, &here) {
+    } else if here != main && stands_in(s, &here) {
         Scope::SameLanguage
     } else {
         Scope::Document
@@ -147,9 +147,22 @@ pub fn reach(s: &Session) -> Reach {
 /// Whether the caret's paragraph has letters in `lang`: an empty paragraph has no language of
 /// its own to keep.
 fn caret_paragraph_has(s: &Session, lang: &str) -> bool {
-    let Some(p) = s.doc.para_at(&s.sel.focus) else { return false };
-    let mut inherited = Inherited::new(&s.doc.styles);
+    has_letters_in(&s.doc, &s.sel.focus, &s.doc.styles, lang)
+}
+
+/// Whether the paragraph at `at` has letters in `lang`, by the style sheet `styles`.
+fn has_letters_in(doc: &Document, at: &Pos, styles: &StyleSheet, lang: &str) -> bool {
+    let Some(p) = doc.para_at(at) else { return false };
+    let mut inherited = Inherited::new(styles);
     p.run_ranges().any(|(r, c)| letters(p, r) > 0 && inherited.lang(p, c) == lang)
+}
+
+/// Whether the caret stands in text in `lang`. A language only chosen for what is typed next says
+/// nothing of the text already there, even beside a quote in that language.
+fn stands_in(s: &Session, lang: &str) -> bool {
+    let at = &s.sel.focus;
+    let chosen = s.pending.is_some() && s.doc.para_at(at).is_some_and(|p| Inherited::new(&s.doc.styles).lang(p, p.props_at(at.off)) != lang);
+    !chosen && caret_paragraph_has(s, lang)
 }
 
 /// `review.language`: see the module.
@@ -268,13 +281,14 @@ fn change_language(s: &mut Session, scope: Scope, to: &str) {
     let Reach { here, main, .. } = reach(s);
     let before = s.doc.styles.clone();
     let mut from = HashSet::new();
+    // An empty paragraph is no text in another language, whatever its mark says: what is typed
+    // there next is in the new one. That says nothing of the document's text in that language.
+    let mut stray = None;
     if scope == Scope::SameLanguage {
         from.insert(here);
     } else {
-        // An empty paragraph is no text in another language, whatever its mark says: what is
-        // typed there next is in the new one.
-        if !caret_paragraph_has(s, &here) {
-            from.insert(here);
+        if here != main && !stands_in(s, &here) {
+            stray = Some(here);
         }
         from.insert(main);
         for x in &mut s.doc.styles.styles {
@@ -288,13 +302,41 @@ fn change_language(s: &mut Session, scope: Scope, to: &str) {
     let at = s.sel.focus.clone();
     if let Some(pending) = &s.pending
         && let Some(para) = s.doc.para_at(&at)
-        && from.contains(&Inherited::new(&before).lang(para, pending))
+        && let was = Inherited::new(&before).lang(para, pending)
+        && (from.contains(&was) || stray.as_ref() == Some(&was))
     {
         let inherits = Inherited::new(&s.doc.styles).get(para, pending).0;
         let own = (inherits != to).then(|| to.to_string());
         s.pending = Some(CharProps { lang: own, ..pending.clone() });
     }
     relanguage(&mut s.doc, &before, &from, to);
+    if let Some(l) = stray.filter(|l| !has_letters_in(&s.doc, &at, &before, l)) {
+        relanguage_empty(&mut s.doc, &at, &before, &l, to);
+    }
+}
+
+/// Put what has no letters in the paragraph at `at` (its mark, its figures) in `to`, when it was in
+/// `from`.
+fn relanguage_empty(doc: &mut Document, at: &Pos, before: &StyleSheet, from: &str, to: &str) {
+    let after = doc.styles.clone();
+    let mut old = Inherited::new(before);
+    let mut new = Inherited::new(&after);
+    let Some(p) = doc.para_at(at) else { return };
+    let mut change = |c: &CharProps| {
+        (old.lang(p, c) == from && new.lang(p, c) != to).then(|| {
+            let inherits = new.get(p, c).0;
+            CharProps { lang: (inherits != to).then(|| to.to_string()), ..c.clone() }
+        })
+    };
+    let runs = p.run_ranges().zip(&p.runs).map(|((r, _), run)| if letters(p, r) > 0 { None } else { change(&run.props) }).collect();
+    let mark = change(&p.mark);
+    if let Some(mut changed) = replaced(p, runs, mark)
+        && let Ok(p) = doc.para_mut(at.story, &at.path)
+    {
+        changed.normalize();
+        changed.touch();
+        *p = changed;
+    }
 }
 
 /// Put the text in the languages of `from` in `to`, and keep every other text in its own

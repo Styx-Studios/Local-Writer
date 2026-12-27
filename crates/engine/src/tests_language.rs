@@ -235,6 +235,65 @@ fn a_caret_in_the_quote_changes_the_quote() {
     assert_eq!(langs(&s.doc), QUOTE.replace("pt-BR", "es-ES"));
 }
 
+/// An empty paragraph, or one with only figures, that was left marked in the quote's language says
+/// nothing of the quote: the document changes around it, and what is typed there follows.
+#[test]
+fn a_caret_in_an_empty_paragraph_leaves_the_quotes_alone() {
+    let french = |c: &mut localwriter_doc::props::CharProps| c.lang = Some("fr-FR".into());
+    for (block, pending) in [(1, false), (2, false), (1, true), (0, true)] {
+        let mut s = Session::new(Document::from_text("Ela me disse bonjour madame e foi embora\n\n1234"));
+        run(&mut s, "review.language", json!({"lang": "pt-BR", "scope": "document"}));
+        run(&mut s, "select.text", json!({"text": "bonjour madame"}));
+        run(&mut s, "review.language", json!({"lang": "fr-FR"}));
+        if !pending {
+            for b in [1, 2] {
+                let at = Pos::body(b, 0);
+                let p = s.doc.para_mut(StoryRef::Body, &at.path).unwrap();
+                french(&mut p.mark);
+                p.runs.iter_mut().for_each(|r| french(&mut r.props));
+            }
+        }
+        let end = s.doc.para_at(&Pos::body(block, 0)).unwrap().len();
+        caret(&mut s, block, end);
+        if pending {
+            run(&mut s, "review.language", json!({"lang": "fr-FR"}));
+        }
+        let what = format!("paragraph {block}, pending {pending}");
+        assert_eq!(at_caret(&mut s), "fr-FR", "{what}");
+        let r = run(&mut s, "review.language", json!({"lang": "es-ES", "scope": "auto"}));
+        assert_eq!(r["scope"], "document", "{what}");
+        assert_eq!(at_caret(&mut s), "es-ES", "{what}");
+        run(&mut s, "text.insert", json!({"text": " nova"}));
+        let l = langs(&s.doc);
+        assert!(l.starts_with("es-ES:Ela me disse | fr-FR:bonjour madame | es-ES:e foi embora") && l.contains(" nova"), "{what}: {l}");
+        assert!(!l.contains("pt-BR"), "{what}: {l}");
+    }
+}
+
+/// A document older versions left in pieces, a word at a time: from one of them its language goes
+/// to the whole document, and a quote in a third language stays.
+#[test]
+fn the_carets_language_goes_to_the_whole_document() {
+    let mut s = Session::new(Document::from_text("Uma frase muito longa com bonjour madame dentro dela"));
+    for (word, lang) in [("frase", "pt-BR"), ("longa", "pt-BR"), ("bonjour madame", "fr-FR")] {
+        run(&mut s, "select.text", json!({"text": word}));
+        run(&mut s, "review.language", json!({"lang": lang}));
+    }
+    caret(&mut s, 0, 6);
+    let before = s.doc.clone();
+    let r = crate::cmd::language::reach(&s);
+    assert_eq!((r.scope.name(), r.here.as_str(), r.main.as_str()), ("sameLanguage", "pt-BR", "en-US"));
+    // What the menu offers otherwise changes nothing, and is no edit.
+    let rev = s.rev();
+    run(&mut s, "review.language", json!({"lang": "pt-BR", "scope": "auto"}));
+    assert_eq!(s.rev(), rev);
+    run(&mut s, "review.language", json!({"lang": "pt-BR", "scope": "document"}));
+    assert_eq!(langs(&s.doc), "pt-BR:Uma frase muito longa com | fr-FR:bonjour madame | pt-BR:dentro dela");
+    assert_eq!(s.doc.styles.default_chr.lang.as_deref(), Some("pt-BR"));
+    run(&mut s, "edit.undo", json!({}));
+    assert!(s.doc.same_content(&before), "one step");
+}
+
 /// A language chosen for the next letter doesn't make the document's change stop short.
 #[test]
 fn what_is_typed_next_follows() {
