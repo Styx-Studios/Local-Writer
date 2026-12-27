@@ -469,6 +469,23 @@ fn the_dialog_shows_what_follows_the_interface() {
     assert!(!h.state().session.can_undo(), "nothing was left to change");
 }
 
+/// Escape closes what is on top alone: the dialog first, then Settings.
+#[test]
+fn escape_closes_the_dialog_and_leaves_settings_open() {
+    let mut h = small("One line");
+    run(&mut h, "file.options", json!({"pane": "language"}));
+    button(&mut h, "Set Proofing Language…");
+    assert!(h.state().dialog.is_some());
+    tap(&mut h, Modifiers::NONE, Key::Escape);
+    assert!(h.state().dialog.is_none() && h.state().ui.backstage, "Settings is still open");
+    h.get(By::new().role(Role::ComboBox).label("Interface language:")).click();
+    h.run_steps(3);
+    tap(&mut h, Modifiers::NONE, Key::Escape);
+    assert!(h.state().ui.backstage, "a list open in Settings closes alone too");
+    tap(&mut h, Modifiers::NONE, Key::Escape);
+    assert!(!h.state().ui.backstage);
+}
+
 fn undo_in_field(h: &mut Window) {
     h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
     h.run_steps(3);

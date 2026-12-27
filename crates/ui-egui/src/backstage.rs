@@ -68,8 +68,9 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) {
                 icons::paint(ui.painter(), Rect::from_center_size(c, vec2(18.0, 18.0)), "chevronLeft", egui::Color32::WHITE, egui::Color32::WHITE);
                 resp
             };
-            // Escape in the built-in file browser closes only the browser.
-            if back.clicked() || (!app.file_dialog_open() && ui.input(|i| i.key_pressed(egui::Key::Escape))) {
+            // Escape closes only what is above the page: a dialog, the file browser, an open list.
+            let above = app.dialog.is_some() || app.colors.is_some() || app.file_dialog_open() || egui::Popup::is_any_open(ui.ctx());
+            if back.clicked() || (!above && ui.input(|i| i.key_pressed(egui::Key::Escape))) {
                 app.ui.backstage = false;
                 app.canvas.want_focus = true;
             }
