@@ -473,9 +473,9 @@ pub struct LanguageForm {
     /// A language was clicked in the list, be it the one already shown.
     #[serde(skip)]
     picked: bool,
-    /// Drawn already: the list opened with its language in view.
+    /// The language the list last brought into view, none before it is drawn.
     #[serde(skip)]
-    drawn: bool,
+    in_view: Option<String>,
 }
 
 impl LanguageForm {
@@ -485,7 +485,7 @@ impl LanguageForm {
         let here = s.doc.styles.resolve_char(style, &s.typing_props());
         let lang = here.lang.unwrap_or_else(|| "en-US".into());
         let scope = localwriter_engine::cmd::language::reach(s).scope.name().to_string();
-        LanguageForm { shown: (lang.clone(), here.no_proof), lang, no_proof: here.no_proof, scope, picked: false, drawn: false }
+        LanguageForm { shown: (lang.clone(), here.no_proof), lang, no_proof: here.no_proof, scope, picked: false, in_view: None }
     }
 
     fn scope(&self) -> Scope {
@@ -534,6 +534,60 @@ fn language_scope(ui: &mut Ui, f: &mut LanguageForm, r: &localwriter_engine::cmd
     }
 }
 
+/// The list of languages, `(tag, name)`. It is one stop of Tab, at the chosen language, as a list
+/// box is: the arrows, Home and End choose in it, and it scrolls with the choice.
+fn language_list(ui: &mut Ui, f: &mut LanguageForm, list: &[(String, String)]) {
+    let draw = |ui: &mut Ui| {
+        ui.set_min_width(360.0);
+        let rows: Vec<egui::Response> = list
+            .iter()
+            .map(|(tag, name)| {
+                let on = f.lang.eq_ignore_ascii_case(tag);
+                let sense = if on { egui::Sense::click() } else { egui::Sense::CLICK };
+                let row = ui.add(egui::Button::selectable(on, name.as_str()).sense(sense));
+                row.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListBoxOption, ui.is_enabled(), on, name.as_str()));
+                row
+            })
+            .collect();
+        let Some(at) = list.iter().position(|(tag, _)| f.lang.eq_ignore_ascii_case(tag)) else { return };
+        let Some(chosen) = rows.get(at) else { return };
+        if f.in_view.is_none() {
+            // The keyboard comes to the dialog: the page behind keeps Tab for itself.
+            crate::dialogs::focus_on_open(ui, chosen);
+        }
+        if chosen.gained_focus() || f.in_view.as_ref() != Some(&f.lang) {
+            chosen.scroll_to_me(f.in_view.is_none().then_some(egui::Align::Center));
+            f.in_view = Some(f.lang.clone());
+        }
+        // Up and Down are the list's, not egui's way to the next control.
+        let own = egui::EventFilter { vertical_arrows: true, ..Default::default() };
+        let mut to = rows.iter().position(egui::Response::clicked);
+        if chosen.has_focus() {
+            ui.memory_mut(|m| m.request_focus_with_filter(chosen.id, own));
+            let last = rows.len() - 1;
+            to = to.or(ui.input(|i| {
+                let (up, down) = (i.num_presses(egui::Key::ArrowUp), i.num_presses(egui::Key::ArrowDown));
+                if i.key_pressed(egui::Key::Home) {
+                    Some(0)
+                } else if i.key_pressed(egui::Key::End) {
+                    Some(last)
+                } else {
+                    (up != down).then(|| (at + down).saturating_sub(up).min(last))
+                }
+            }));
+        }
+        if let Some((row, (tag, _))) = to.and_then(|i| rows.get(i).zip(list.get(i))) {
+            f.lang.clone_from(tag);
+            f.picked = true;
+            ui.memory_mut(|m| m.request_focus_with_filter(row.id, own));
+            ui.ctx().request_repaint();
+        }
+    };
+    egui::Frame::NONE.stroke(egui::Stroke::new(1.0, crate::theme::Tokens::get(ui.ctx()).border_strong)).inner_margin(4.0).show(ui, |ui| {
+        egui::ScrollArea::vertical().max_height(180.0).min_scrolled_height(180.0).show(ui, draw);
+    });
+}
+
 fn language_ui(app: &mut WordApp, ui: &mut Ui, f: &mut LanguageForm) -> bool {
     use crate::proof_language as pl;
     let reach = pl::reach_now(ui, app);
@@ -544,25 +598,7 @@ fn language_ui(app: &mut WordApp, ui: &mut Ui, f: &mut LanguageForm) -> bool {
         list.push((f.lang.clone(), pl::marked_name(&f.lang)));
     }
     list.sort_by_key(|a| a.1.to_lowercase());
-    egui::Frame::NONE.stroke(egui::Stroke::new(1.0, crate::theme::Tokens::get(ui.ctx()).border_strong)).inner_margin(4.0).show(ui, |ui| {
-        egui::ScrollArea::vertical().max_height(180.0).min_scrolled_height(180.0).show(ui, |ui| {
-            ui.set_min_width(360.0);
-            for (tag, name) in &list {
-                let on = f.lang.eq_ignore_ascii_case(tag);
-                let r = ui.selectable_label(on, name.as_str());
-                if r.clicked() {
-                    f.lang = tag.clone();
-                    f.picked = true;
-                }
-                if on && !f.drawn {
-                    r.scroll_to_me(Some(egui::Align::Center));
-                    // The keyboard comes to the dialog: the page behind keeps Tab for itself.
-                    crate::dialogs::focus_on_open(ui, &r);
-                }
-            }
-        });
-    });
-    f.drawn = true;
+    language_list(ui, f, &list);
     ui.add_space(4.0);
     ui.scope(|ui| {
         ui.set_max_width(372.0);

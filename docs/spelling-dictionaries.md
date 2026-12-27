@@ -157,7 +157,8 @@ A choice that changes nothing says so. In a narrow window the confirmation takes
 word count and the language for a few seconds.
 
 *Set Proofing Language…* has every language, and the choice between the selection and the whole
-document. **Set As Default for New Documents** there changes this document and every new one;
+document. The list is one stop of Tab: the arrows, Home and End choose in it.
+**Set As Default for New Documents** there changes this document and every new one;
 **Follow the Interface Language**, there and in Settings › Language, forgets that choice. *Do not
 check spelling or grammar* reaches as far as a language does, and is turned off in the same place.
 

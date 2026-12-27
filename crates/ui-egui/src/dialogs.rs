@@ -1589,6 +1589,80 @@ pub(crate) fn focus_on_open(ui: &Ui, field: &egui::Response) {
     }
 }
 
+/// The open dialog's controls in the order of Tab, as its last frame drew them, and the place of
+/// the one that last had the keyboard.
+#[derive(Clone, Default)]
+struct TabRing {
+    controls: Vec<egui::Id>,
+    at: usize,
+}
+
+fn tab_ring_key() -> egui::Id {
+    egui::Id::unique("dialog_tab_ring")
+}
+
+/// After the dialog `id` is drawn: its controls are what asked for the keyboard since `before`,
+/// the lists it opened included. egui's title bar asks too, to be dragged: with no name and
+/// nothing to do with a key, it isn't a stop.
+fn remember_tab_ring(ctx: &egui::Context, id: egui::Id, before: usize) {
+    let title_bar = id.with("__title_click");
+    let (controls, focused) = ctx.memory(|m| {
+        let asked = m.focus_candidates().get(before..).unwrap_or_default();
+        (asked.iter().map(|c| c.id).filter(|c| *c != title_bar).collect::<Vec<_>>(), m.focused())
+    });
+    let last = ctx.data(|d| d.get_temp::<TabRing>(tab_ring_key())).unwrap_or_default().at;
+    let at = focused.and_then(|id| controls.iter().position(|c| *c == id)).unwrap_or(last);
+    ctx.data_mut(|d| d.insert_temp(tab_ring_key(), TabRing { controls, at }));
+}
+
+/// Where Tab (`forward`) or Shift+Tab goes from `focused` when egui's own order would leave the
+/// dialog: round from one end to the other, or on from where the keyboard was when its control
+/// went away (a button that is off once used). `None` leaves the key to egui, or to the page
+/// behind when that is what has the keyboard.
+fn tab_target(ring: &TabRing, focused: Option<egui::Id>, forward: bool) -> Option<egui::Id> {
+    let (first, last) = (*ring.controls.first()?, *ring.controls.last()?);
+    match focused {
+        Some(id) if forward && id == last => Some(first),
+        Some(id) if !forward && id == first => Some(last),
+        Some(_) => None,
+        // The control after the one that went away has its place now.
+        None if forward => Some(ring.controls.get(ring.at).copied().unwrap_or(first)),
+        None => Some(ring.at.checked_sub(1).and_then(|i| ring.controls.get(i)).copied().unwrap_or(last)),
+    }
+}
+
+/// Keeps Tab and Shift+Tab inside the open dialog. Called before anything is drawn, or a control
+/// of the window behind would take the keyboard first. The mouse still reaches the page.
+pub(crate) fn hold_tab(app: &WordApp, ctx: &egui::Context) {
+    // The color dialog and the file browser are above a dialog, with controls of their own.
+    if app.dialog.is_none() || app.file_dialog_open() || crate::colors::is_open(ctx) {
+        return;
+    }
+    let tab = |e: &egui::Event| match e {
+        egui::Event::Key { key: egui::Key::Tab, pressed: true, modifiers, .. } if !modifiers.any() => Some(true),
+        egui::Event::Key { key: egui::Key::Tab, pressed: true, modifiers, .. } if modifiers.shift_only() => Some(false),
+        _ => None,
+    };
+    let Some(forward) = ctx.input(|i| i.events.iter().rev().find_map(tab)) else { return };
+    let Some(ring) = ctx.data(|d| d.get_temp::<TabRing>(tab_ring_key())) else { return };
+    ctx.memory_mut(|m| {
+        // What has the keyboard keeps Tab for itself (the page types one).
+        if m.focus_lock_filter().is_some_and(|f| f.tab) {
+            return;
+        }
+        if let Some(id) = tab_target(&ring, m.focused(), forward) {
+            m.move_focus(egui::FocusDirection::None);
+            m.request_focus(id);
+        }
+    });
+}
+
+/// The open dialog's window, for the tests that walk its controls.
+#[cfg(test)]
+pub(crate) fn shown_id(ctx: &egui::Context) -> Option<egui::Id> {
+    ctx.data(|d| d.get_temp::<(egui::Id, u8)>(dialog_top_key())).map(|(id, _)| id)
+}
+
 /// Frames a dialog stays centred: the first one measures it, the second centres that size.
 const DIALOG_CENTRED_FRAMES: u8 = 2;
 
@@ -1623,6 +1697,7 @@ pub fn show(app: &mut WordApp, ctx: &egui::Context) {
     let Some(mut d) = app.dialog.take() else {
         ctx.data_mut(|d| d.remove::<(egui::Id, u8)>(dialog_top_key()));
         ctx.data_mut(|d| d.remove::<Vec<egui::Id>>(dialog_focused_key()));
+        ctx.data_mut(|d| d.remove::<TabRing>(tab_ring_key()));
         return;
     };
     let mut close = false;
@@ -1684,10 +1759,12 @@ pub fn show(app: &mut WordApp, ctx: &egui::Context) {
     };
     let id = egui::Id::unique(("dialog", title));
     let window = crate::window_close::window(ctx, egui::Window::new(tl!(title)).id(id).collapsible(false).resizable(false));
+    let before = ctx.memory(|m| m.focus_candidates().len());
     let shown = place_dialog(ctx, id, window).show(ctx, |ui| {
         ui.set_min_width(340.0);
         close = body(app, ui, &mut d);
     });
+    remember_tab_ring(ctx, id, before);
     if let Some(shown) = &shown {
         if let Dialog::SaveChanges { name, message, .. } = &d {
             let question = crate::i18n::fmt(tl!("Do you want to save changes to {name}?"), &[("name", name)]);

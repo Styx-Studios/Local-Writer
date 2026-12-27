@@ -2855,10 +2855,13 @@ impl WordApp {
         self.flush_shot_and_synthetic(&ctx);
     }
 
-    /// Raw input read in the known UI phase, first pass only: dropped files and the SmartArt Text
-    /// Pane's Tab/Shift+Tab, before the font warm-up return. `logic` also runs hidden, where its
+    /// Raw input read in the known UI phase, first pass only: Tab in a dialog, dropped files and
+    /// the SmartArt Text Pane's Tab/Shift+Tab, before the font warm-up return. `logic` also runs hidden, where its
     /// input events are from the previous shown frame.
     fn handle_ui_input_events(&mut self, ctx: &egui::Context) {
+        if ctx.current_pass_index() == 0 {
+            dialogs::hold_tab(self, ctx);
+        }
         // eframe does not preserve dropped files for a later frame, so a drop in the first two
         // passes would otherwise disappear.
         if ctx.current_pass_index() == 0 {

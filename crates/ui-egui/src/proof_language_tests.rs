@@ -236,7 +236,6 @@ fn the_dialog_chooses_between_the_selection_and_the_document() {
 /// Every control of the dialog can be reached and used with the keyboard.
 #[test]
 fn the_dialog_works_with_the_keyboard() {
-    let focused = |h: &Window| h.query(By::new().predicate(|n| n.is_focused())).and_then(|n| n.accesskit_node().label());
     let mut h = small("One line here");
     let before = h.state().session.doc.clone();
     run(&mut h, "review.language", json!({}));
@@ -244,18 +243,20 @@ fn the_dialog_works_with_the_keyboard() {
     h.key_press(Key::Escape);
     h.run_steps(3);
 
-    // French with the space bar, then Enter on Cancel or on OK.
+    // French with the arrows, then Enter on Cancel or on OK.
     for (stop, lang) in [("Cancel", "en-US"), ("OK", "fr-FR")] {
         run(&mut h, "review.language", json!({}));
-        let mut at = None;
         for _ in 0..60 {
-            h.key_press(Key::Tab);
-            h.run_steps(2);
-            at = focused(&h);
-            if at.as_deref() == Some(FRENCH) {
-                h.key_press(Key::Space);
-                h.run_steps(2);
+            if focused(&h).as_deref() == Some(FRENCH) {
+                break;
             }
+            tap(&mut h, Modifiers::NONE, Key::ArrowDown);
+        }
+        assert_eq!(focused(&h).as_deref(), Some(FRENCH));
+        let mut at = None;
+        for _ in 0..8 {
+            tap(&mut h, Modifiers::NONE, Key::Tab);
+            at = focused(&h);
             if at.as_deref() == Some(stop) {
                 break;
             }
@@ -272,9 +273,8 @@ fn the_dialog_works_with_the_keyboard() {
     assert_eq!(h.state().session.doc, before, "one step");
     run(&mut h, "review.language", json!({}));
     let mut seen = Vec::new();
-    for _ in 0..60 {
-        h.key_press(Key::Tab);
-        h.run_steps(2);
+    for _ in 0..8 {
+        tap(&mut h, Modifiers::NONE, Key::Tab);
         if let Some(l) = focused(&h) {
             if l == "Do not check spelling or grammar" {
                 h.key_press(Key::Space);
@@ -283,7 +283,7 @@ fn the_dialog_works_with_the_keyboard() {
             seen.push(l);
         }
     }
-    for want in [FRENCH, "Do not check spelling or grammar", "Set As Default for New Documents", "OK", "Cancel"] {
+    for want in ["English (United States)", "Do not check spelling or grammar", "Set As Default for New Documents", "OK", "Cancel"] {
         assert!(seen.iter().any(|l| l == want), "{want}: {seen:?}");
     }
 }
@@ -301,6 +301,116 @@ fn settings_show_the_default_and_forget_it() {
     assert_eq!(langs(&h)[0].1, "es-ES", "this document keeps its language");
     button(&mut h, "Set Proofing Language…");
     assert_eq!(h.state().dialog.as_ref().map(|d| d.name()), Some("language"));
+}
+
+fn focused(h: &Window) -> Option<String> {
+    h.query(By::new().predicate(|n| n.is_focused())).and_then(|n| n.accesskit_node().label())
+}
+
+fn tap(h: &mut Window, m: Modifiers, key: Key) {
+    h.key_press_modifiers(m, key);
+    h.run_steps(3);
+}
+
+/// The dialog's list is one stop of Tab: the arrows, Home and End choose in it, and what is
+/// chosen stays in view.
+#[test]
+fn the_dialogs_list_is_one_stop_and_the_arrows_choose_in_it() {
+    let mut h = window("One line here", vec2(760.0, 480.0));
+    run(&mut h, "review.language", json!({}));
+    let names = |h: &Window| -> Vec<String> {
+        let mut all: Vec<_> = crate::dialogs_layout::LANGUAGES.iter().map(|(t, _)| named(t)).collect();
+        all.sort_by_key(|n| n.to_lowercase());
+        assert!(focused(h).is_some_and(|f| all.contains(&f)), "{:?} isn't in the list", focused(h));
+        all
+    };
+    let in_view = |h: &Window, name: &str| {
+        let row = h.query_all_by_label(name).map(|n| n.rect()).max_by(|a, b| a.width().total_cmp(&b.width())).unwrap();
+        let (top, bottom) =
+            (h.get_by_label("Applies to: The whole document").rect().max.y, h.get_by_label("Do not check spelling or grammar").rect().min.y);
+        assert!(row.min.y >= top && row.max.y <= bottom, "{name} at {row:?}, the list from {top} to {bottom}");
+    };
+    let all = names(&h);
+    let start = all.iter().position(|n| n == "English (United States)").unwrap();
+    for (key, times, at) in [
+        (Key::ArrowDown, 14, start + 14),
+        (Key::ArrowUp, 3, start + 11),
+        (Key::End, 1, all.len() - 1),
+        (Key::ArrowDown, 1, all.len() - 1),
+        (Key::Home, 1, 0),
+        (Key::ArrowUp, 1, 0),
+        (Key::ArrowDown, 1, 1),
+    ] {
+        for _ in 0..times {
+            tap(&mut h, Modifiers::NONE, key);
+        }
+        h.run_steps(30);
+        assert_eq!(focused(&h).as_deref(), Some(all[at].as_str()), "{key:?} × {times}");
+        in_view(&h, &all[at]);
+    }
+    let kept = all[1].clone();
+    tap(&mut h, Modifiers::NONE, Key::Tab);
+    assert_eq!(focused(&h).as_deref(), Some("Do not check spelling or grammar"), "one Tab leaves the list");
+    tap(&mut h, Modifiers::SHIFT, Key::Tab);
+    assert_eq!(focused(&h).as_deref(), Some(kept.as_str()), "and one comes back to the choice");
+    button(&mut h, "OK");
+    assert_eq!(said(&h), format!("The whole document: {kept}"), "the arrows chose it");
+}
+
+/// Tab goes round inside the dialog, in both directions, and never to the window behind it.
+#[test]
+fn tab_goes_round_inside_the_dialog() {
+    let mut h = window("One line here", vec2(760.0, 480.0));
+    run(&mut h, "review.language", json!({"lang": "es-ES", "default": true, "scope": "document"}));
+    run(&mut h, "review.language", json!({}));
+    let list = named("es-ES");
+    let mut order = vec![list.as_str(), "Do not check spelling or grammar", "Set As Default for New Documents", "Follow the Interface Language"];
+    order.extend(if cfg!(target_os = "macos") { ["OK", "Cancel"] } else { ["Cancel", "OK"] });
+    let mut at = 0;
+    for (m, step) in [(Modifiers::NONE, 1), (Modifiers::SHIFT, order.len() - 1)] {
+        for n in 0..order.len() * 2 + 1 {
+            assert_eq!(focused(&h).as_deref(), Some(order[at]), "{m:?}, {n}");
+            tap(&mut h, m, Key::Tab);
+            at = (at + step) % order.len();
+        }
+    }
+
+    // A button that goes off when it is used leaves the keyboard in the dialog.
+    while focused(&h).as_deref() != Some("Follow the Interface Language") {
+        tap(&mut h, Modifiers::NONE, Key::Tab);
+    }
+    tap(&mut h, Modifiers::NONE, Key::Space);
+    assert_eq!(h.state().session.prefs.default_language, None);
+    tap(&mut h, Modifiers::NONE, Key::Tab);
+    assert!(focused(&h).is_some_and(|f| f == "OK" || f == "Cancel"), "{:?}", focused(&h));
+}
+
+/// The same frame holds every dialog. The page behind Find and Replace still takes keys when it
+/// is clicked.
+#[test]
+fn tab_goes_round_inside_find_and_the_page_keeps_its_own() {
+    let mut h = small("One line here");
+    run(&mut h, "ui.dialog", json!({"name": "find"}));
+    let window = egui::Id::unique(("dialog", "Find and Replace"));
+    let first = focused(&h);
+    assert!(first.is_some());
+    for m in [Modifiers::NONE, Modifiers::SHIFT] {
+        let mut back = 0;
+        for n in 0..60 {
+            tap(&mut h, m, Key::Tab);
+            let dialog = h.ctx.memory(|mem| mem.area_rect(window)).unwrap();
+            let node = h.query(By::new().predicate(|n| n.is_focused())).unwrap_or_else(|| panic!("nothing has the keyboard: {m:?}, {n}"));
+            assert!(dialog.contains(node.rect().center()), "{m:?}, {n}: {:?} is outside", node.accesskit_node().label());
+            back += usize::from(focused(&h) == first);
+        }
+        assert!(back >= 2, "{m:?}: went round {back} times");
+    }
+    h.state_mut().canvas.want_focus = true;
+    h.run_steps(3);
+    run(&mut h, "caret.docStart", json!({}));
+    tap(&mut h, Modifiers::NONE, Key::Tab);
+    assert!(h.state().dialog.is_some());
+    assert_eq!(langs(&h)[0].0, "\tOne line here");
 }
 
 fn undo_in_field(h: &mut Window) {

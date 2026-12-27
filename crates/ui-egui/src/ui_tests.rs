@@ -121,10 +121,11 @@ fn inside_problems<S>(harness: &Harness<'_, S>, width: f32) -> Vec<String> {
             outside.push(format!("{role:?} {label:?} outside the {w} px sides: {rect:?}"));
             continue;
         }
-        // A list that opens on its chosen row has rows scrolled out above it, and only buttons
+        // A list that opens on its chosen row has rows scrolled out above it, and only its rows
         // are excused: a dialog too tall for the window loses its title first.
         let in_a_list = |&(bar_at, bar): &(usize, egui::accesskit::Rect)| rect.y0 < bar.y0 && scrolled_by(node, &nodes[bar_at]);
-        if rect.y0 < -TOL && role == egui::accesskit::Role::Button && bars.iter().any(in_a_list) {
+        let row = matches!(role, egui::accesskit::Role::Button | egui::accesskit::Role::ListBoxOption);
+        if rect.y0 < -TOL && row && bars.iter().any(in_a_list) {
             continue;
         }
         if rect.y0 < -TOL {
@@ -515,7 +516,8 @@ fn reach_screens() -> Vec<Reach> {
                 }
                 panic!("the dialog did not open on any document the test builds");
             }),
-            default(),
+            // The list of languages is one stop: the arrows choose in it.
+            if name == "language" { default().without_composite_items() } else { default() },
         ));
     }
     out.push((
@@ -578,8 +580,18 @@ fn reach_harness(app: WordApp) -> Harness<'static, WordApp> {
     h
 }
 
+/// The controls outside the open dialog, by role, name and place: Tab stays in the dialog.
+fn behind_the_dialog(h: &Harness<'_, WordApp>) -> Vec<(egui::accesskit::Role, String, egui::Rect)> {
+    let Some(dialog) = crate::dialogs::shown_id(&h.ctx).map(|id| id.accesskit_id()) else { return Vec::new() };
+    let inside = |n: &egui_kittest::Node<'_>| std::iter::successors(n.accesskit_node().parent(), |p| p.parent()).any(|p| p.locate().0 == dialog);
+    let input = |n: &egui_kittest::Node<'_>| egui::accessibility::is_input(n.accesskit_node().role());
+    let all = h.root().children_recursive().filter(|n| input(n) && !inside(n));
+    all.map(|n| (n.accesskit_node().role(), n.accesskit_node().label().unwrap_or_default(), n.rect())).collect()
+}
+
 /// Keyboard reach: with the whole app built in a harness, Tab stops at every enabled input widget of
-/// each screen, pane and dialog (`craft_a11y::not_reached_by_tab`).
+/// each screen, pane and dialog (`craft_a11y::not_reached_by_tab`). With a dialog open, that is
+/// every control of the dialog.
 #[test]
 fn tab_reaches_every_control() {
     let mut problems = Vec::new();
@@ -596,6 +608,12 @@ fn tab_reaches_every_control() {
                 }
             }
             let close_box = crate::window_close::geometry(&h.ctx).width;
+            let behind = behind_the_dialog(&h);
+            if h.state().dialog.is_some() {
+                // A dialog with no control that takes the keyboard on opening leaves it to the page.
+                h.ctx.memory_mut(|m| m.focused().into_iter().for_each(|id| m.surrender_focus(id)));
+                h.run_steps(1);
+            }
             craft_a11y::not_reached_by_tab(&mut h, &options)
                 .into_iter()
                 .filter(|f| {
@@ -609,7 +627,8 @@ fn tab_reaches_every_control() {
                         && matches!(f.problem, craft_a11y::Problem::Trap { .. })
                         && f.role == egui::accesskit::Role::Unknown
                         && f.name.is_empty();
-                    !close_box && !shortcut_box
+                    let behind = f.problem == craft_a11y::Problem::NotReached && behind.contains(&(f.role, f.name.clone(), f.rect));
+                    !close_box && !shortcut_box && !behind
                 })
                 .map(|f| f.to_string())
                 .collect::<Vec<_>>()
