@@ -421,7 +421,7 @@ impl EditSnapshot {
 type RunSnapshot = (Document, Selection, Vec<Arc<Undo>>, Vec<Arc<Undo>>, bool, u64, Option<ColumnBlock>);
 
 /// A layout made and what it was made for: (revision, width, read height, view, read line
-/// spacing, layout, proofing, outline, (deletions left out, deletions marked Hidden, body
+/// spacing, layout, proofing (the words known then), outline, (deletions left out, deletions marked Hidden, body
 /// deletions in balloons), numeral display, the word being typed, (hidden text shown, field
 /// codes shown)).
 type LayoutEntry = (
@@ -431,7 +431,7 @@ type LayoutEntry = (
     ViewMode,
     Option<u32>,
     Arc<DocLayout>,
-    bool,
+    Option<u64>,
     Option<localwriter_layout::outline::OutlineView>,
     (bool, localwriter_layout::HideDeleted, bool),
     NumeralMode,
@@ -599,6 +599,8 @@ pub struct Session {
     /// `None` is LocalWriter's default, US English. The front end sets it from the interface
     /// language with [`Session::set_editing_language`] (a Polish interface writes Polish).
     pub editing_lang: Option<String>,
+    /// The interface's own language for new documents, which a saved default hides.
+    interface_lang: Option<String>,
     /// Editing inside an equation: which one and the caret in it.
     pub math: Option<MathEdit>,
     /// Equations are typed in LaTeX rather than the linear format.
@@ -958,6 +960,7 @@ impl Session {
             keymap: crate::KeyMap::default(),
             ribbon: crate::RibbonLayout::default(),
             editing_lang: None,
+            interface_lang: None,
             read_aloud: Default::default(),
             password,
             recovery: None,
@@ -1150,7 +1153,9 @@ impl Session {
         let deleted = (hide_deleted, self.prefs.markup.hidden_deletions(), self.revisions_in_balloons());
         let outline = (mode == ViewMode::Outline).then(|| self.view.outline.view());
         let shown = (self.view.marks || self.prefs.marks.hidden, self.view.field_codes);
-        let (rev, proofing, numeral) = (self.rev, self.view.proofing, self.view.numeral);
+        let (rev, numeral) = (self.rev, self.view.numeral);
+        // The words known change what is marked: a dictionary that finished loading, a word added.
+        let proofing = self.view.proofing.then(localwriter_proof::dictionary_generation);
         let fits = |e: &Option<LayoutEntry>| {
             e.as_ref().is_some_and(|(r, w, h, m, sp, _, pf, o, hd, n, t, sh)| {
                 *r == rev
@@ -1198,7 +1203,7 @@ impl Session {
         let l = Arc::new(localwriter_layout::layout(&self.doc, &mut self.cache, &opts));
         let [newest, _] = std::mem::take(&mut self.layout);
         self.layout = [
-            Some((self.rev, width, height, mode, spacing, l.clone(), self.view.proofing, outline, deleted, self.view.numeral, typing, shown)),
+            Some((self.rev, width, height, mode, spacing, l.clone(), proofing, outline, deleted, self.view.numeral, typing, shown)),
             newest,
         ];
         l
@@ -1263,6 +1268,7 @@ impl Session {
         copy.last_highlight = self.last_highlight;
         copy.system_region = self.system_region.clone();
         copy.editing_lang = self.editing_lang.clone();
+        copy.interface_lang = self.interface_lang.clone();
         // The copy shares the paragraph layouts, so only what the command changed is laid out.
         std::mem::swap(&mut copy.cache, &mut self.cache);
         let layout = copy.run(id, params).is_ok().then(|| {
@@ -1302,18 +1308,26 @@ impl Session {
         self.cache.clear();
     }
 
+    /// The saved proofing default, else the interface language.
+    fn new_document_language(&self) -> Option<String> {
+        self.prefs.default_language.as_deref().and_then(localwriter_proof::lang::normalize_tag).or_else(|| self.interface_lang.clone())
+    }
+
+    /// Save `tag` as the language of new documents; `None` forgets it, so they follow the
+    /// interface language again. The open document isn't changed.
+    pub fn set_default_language(&mut self, tag: Option<String>) {
+        self.prefs.default_language = tag;
+        self.editing_lang = self.new_document_language();
+    }
+
     /// Set the language new documents are written in ([`Session::editing_lang`]; `None` or a
     /// malformed tag: US English). A document nobody has touched yet — untitled, unchanged, no
     /// undo steps, no text — switches too, so the blank document a session starts with follows
     /// the saved proofing default, or the interface language when none is saved. Nothing else
     /// changes and no undo step is added.
     pub fn set_editing_language(&mut self, tag: Option<&str>) {
-        let tag = self
-            .prefs
-            .default_language
-            .as_deref()
-            .and_then(localwriter_proof::lang::normalize_tag)
-            .or_else(|| tag.and_then(localwriter_proof::lang::normalize_tag));
+        self.interface_lang = tag.and_then(localwriter_proof::lang::normalize_tag);
+        let tag = self.new_document_language();
         if self.editing_lang == tag {
             return;
         }
@@ -1742,6 +1756,7 @@ impl Session {
             ribbon: _,
             // A preference for new documents, like `prefs`: not part of this document.
             editing_lang: _,
+            interface_lang: _,
             // Equation editing mode, like `view`: not part of the document or its history.
             math: _,
             math_latex: _,
@@ -2135,12 +2150,12 @@ impl Session {
             result = Err(CmdError::Disabled(format!("{id}: only the editable regions of this protected document can change")));
         }
         match &result {
-            Ok(_) => {
+            Ok(value) => {
                 let mut no_op = false;
                 if spec.mutates {
                     // Formatting changed while tracking becomes a formatting revision.
                     if let Some((before, ..)) = &before_doc {
-                        crate::cmd::fmt_revisions::record(self, id, before);
+                        crate::cmd::fmt_revisions::record(self, id, value, before);
                     }
                     self.doc.ensure_nonempty();
                     self.doc.prune_text_boxes();
@@ -2243,7 +2258,9 @@ impl Session {
                 self.ime_edit_outcome = ImeEditOutcome::default();
                 self.pending_ime_application_change = pending_application_change_before;
                 self.autocap = None;
-                self.prefs.default_language = default_language_before;
+                if self.prefs.default_language != default_language_before {
+                    self.set_default_language(default_language_before);
+                }
                 if let Some(epoch) = ime_epoch_before {
                     self.ime_body_epoch = epoch;
                 }
@@ -2322,7 +2339,9 @@ impl Session {
             Err(e) => {
                 self.pending_ime_application_change = pending_application_change_before;
                 self.autocap = None;
-                self.prefs.default_language = default_language_before;
+                if self.prefs.default_language != default_language_before {
+                    self.set_default_language(default_language_before);
+                }
                 if self.is_open(home) {
                     let _ = self.switch_to(home);
                     let opened: Vec<u64> = self.order.iter().copied().filter(|d| *d >= mark && *d != home).collect();

@@ -3339,7 +3339,8 @@ fn proof_issues(
     typing: Option<(usize, usize)>,
     list_item: bool,
 ) -> Vec<(usize, usize, bool)> {
-    paragraph_issues(p, runs, &opts.spelling, opts.grammar, list_item)
+    // Drawing never waits for a dictionary to be read: the marks come when it is.
+    localwriter_proof::without_waiting(|| paragraph_issues(p, runs, &opts.spelling, opts.grammar, list_item))
         .into_iter()
         .map(|i| (i.start, i.end, i.kind == localwriter_proof::IssueKind::Grammar))
         .filter(|&(a, b, grammar)| grammar || !typing.is_some_and(|(s, e)| a < e && s < b))

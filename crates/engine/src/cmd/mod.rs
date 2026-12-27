@@ -22,6 +22,7 @@ pub mod index;
 pub mod ink_shape;
 pub mod insert;
 pub mod inspector;
+pub mod language;
 pub mod lists;
 pub mod mailings;
 pub mod moves;

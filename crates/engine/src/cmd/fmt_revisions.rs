@@ -198,8 +198,15 @@ fn strip_section(s: &SectionProps) -> SectionProps {
 
 /// Keep the formatting changes the command `id` made to `s.doc` (compared with `before`) as
 /// tracked formatting changes, when Track Changes and Track Formatting are on.
-pub(crate) fn record(s: &mut Session, id: &str, before: &Document) {
+pub(crate) fn record(s: &mut Session, id: &str, result: &Value, before: &Document) {
     if !s.doc.settings.track_changes || !s.prefs.markup.track_formatting || !records(id) {
+        return;
+    }
+    // The language the document is checked in isn't a change to its text for somebody to accept
+    // piece by piece; marking a selection still is one, as in Word. A document protected to
+    // track everything tracks this too.
+    let whole = matches!(result.get("scope").and_then(Value::as_str), Some("document" | "sameLanguage"));
+    if id == "review.language" && whole && s.doc.settings.protection.as_deref() != Some("trackedChanges") {
         return;
     }
     let author = s.author.clone();
