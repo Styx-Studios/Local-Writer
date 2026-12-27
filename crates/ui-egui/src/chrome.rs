@@ -569,13 +569,22 @@ pub fn status_bar(app: &mut WordApp, ui: &mut Ui) {
                     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, s));
                     resp
                 };
-                if st(ui, &crate::i18n::fmt(tl!("Page {page} of {pages}"), &[("page", &page.to_string()), ("pages", &l.pages.len().to_string())]))
-                    .on_hover_text(tl!("Go To (⌘⌥G)"))
-                    .clicked()
-                {
+                let page =
+                    st(ui, &crate::i18n::fmt(tl!("Page {page} of {pages}"), &[("page", &page.to_string()), ("pages", &l.pages.len().to_string())]));
+                // The message is written on the line of the labels.
+                let line = page.rect.min.y;
+                if page.on_hover_text(tl!("Go To (⌘⌥G)")).clicked() {
                     let _ = app.run("ui.dialog", json!({"name": "goto"}));
                 }
-                let words = app.cached_word_count();
+                // In a narrow window the labels leave a message no room: it takes the place of the
+                // word count and the language while it lasts.
+                let seen = ui.data(|d| d.get_temp::<LabelsSeen>(status_message_id()));
+                let covers = message_left(app).filter(|_| seen.is_some_and(|s| !s.menu && s.room < covering_width(app, ui)));
+                if let Some(left) = covers {
+                    ui.ctx().request_repaint_after(left);
+                }
+                let covers = covers.is_some();
+                let words = if covers { 0 } else { app.cached_word_count() };
                 // A selected picture/shape/text box isn't a text selection: show the total.
                 let wtxt = if app.session.sel.is_collapsed() || crate::objects::selected(app).is_some() {
                     crate::i18n::fmt(tl!("{words} words"), &[("words", &words.to_string())])
@@ -583,7 +592,7 @@ pub fn status_bar(app: &mut WordApp, ui: &mut Ui) {
                     let sw = localwriter_doc::count_words(&app.session.selected_text());
                     crate::i18n::fmt(tl!("{selected} of {words} words"), &[("selected", &sw.to_string()), ("words", &words.to_string())])
                 };
-                if st(ui, &wtxt).clicked() {
+                if !covers && st(ui, &wtxt).clicked() {
                     let _ = app.run("ui.dialog", json!({"name": "wordCount"}));
                 }
                 if app.session.sel.focus.story != StoryRef::Body && !crate::canvas::in_text_box(app) {
@@ -597,12 +606,17 @@ pub fn status_bar(app: &mut WordApp, ui: &mut Ui) {
                 // The language at the caret; a click sets the proofing language (Review › Language).
                 let tag = crate::ribbon::caret_lang_tag(app);
                 let tag = tag.as_deref().unwrap_or(localwriter_engine::cmd::language::FALLBACK);
-                let shown = crate::proof_language::marked_name(tag);
-                let resp = st(ui, &shown).on_hover_text(crate::proof_language::checking_note(tag));
-                egui::Popup::menu(&resp).show(|ui| {
-                    ui.set_min_width(200.0);
-                    crate::ribbon::language_menu(ui, app);
-                });
+                let mut menu = false;
+                if !covers {
+                    let shown = crate::proof_language::marked_name(tag);
+                    let resp = st(ui, &shown).on_hover_text(crate::proof_language::checking_note(tag));
+                    menu = egui::Popup::menu(&resp)
+                        .show(|ui| {
+                            ui.set_min_width(200.0);
+                            crate::ribbon::language_menu(ui, app);
+                        })
+                        .is_some();
+                }
                 if app.session.doc.settings.track_changes {
                     st(ui, tl!("Track Changes: On"));
                 }
@@ -613,7 +627,7 @@ pub fn status_bar(app: &mut WordApp, ui: &mut Ui) {
                 // out first, so the message can be shortened to the space they leave (#2402): a
                 // long one (the path of a file that isn't there) must not be drawn over the
                 // Focus and view buttons.
-                let msg_at = ui.cursor().min;
+                let msg_at = pos2(ui.cursor().min.x, line);
                 let mut controls_left = f32::INFINITY;
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.spacing_mut().item_spacing = vec2(4.0, 0.0);
@@ -704,8 +718,12 @@ pub fn status_bar(app: &mut WordApp, ui: &mut Ui) {
                         let _ = app.run("view.focus", json!({}));
                     }
                 });
-                if let Some((msg, at)) = &app.status_msg
-                    && crate::now_ms() - at < 6000.0
+                if !covers {
+                    let room = controls_left - ui.spacing().item_spacing.x - msg_at.x;
+                    ui.data_mut(|d| d.insert_temp(status_message_id(), LabelsSeen { room, menu }));
+                }
+                if let Some((msg, _)) = &app.status_msg
+                    && message_left(app).is_some()
                 {
                     let font = TypeRung::Caption.regular();
                     let track = TypeRung::Caption.tracking();
@@ -726,6 +744,34 @@ pub fn status_bar(app: &mut WordApp, ui: &mut Ui) {
                 }
             });
         });
+}
+
+/// How long a message stays on the status bar, in milliseconds.
+const MESSAGE_MS: f64 = 6000.0;
+
+/// The room a message is worth showing in, in points: with less, it covers the labels.
+const MESSAGE_ROOM: f32 = 240.0;
+
+/// The status bar as it was last drawn with every label: the room they left a message, and whether
+/// the language menu was open (it hangs from its label, which then stays).
+#[derive(Clone, Copy)]
+struct LabelsSeen {
+    room: f32,
+    menu: bool,
+}
+
+/// How much longer the status bar's message shows; `None` when there is none.
+fn message_left(app: &WordApp) -> Option<std::time::Duration> {
+    let (_, at) = app.status_msg.as_ref()?;
+    let left = MESSAGE_MS - (crate::now_ms() - at);
+    (left > 0.0).then(|| std::time::Duration::from_secs_f64(left / 1000.0))
+}
+
+/// The room below which the message covers the labels: its own width, up to [`MESSAGE_ROOM`].
+fn covering_width(app: &WordApp, ui: &Ui) -> f32 {
+    let Some((msg, _)) = &app.status_msg else { return 0.0 };
+    let t = Tokens::get(ui.ctx());
+    text_width(ui.painter(), msg, &TypeRung::Caption.regular(), TypeRung::Caption.tracking(), t.accent_text).min(MESSAGE_ROOM)
 }
 
 pub(crate) fn small_icon(ui: &mut Ui, icon: &str, tip: &str) -> bool {
