@@ -490,7 +490,6 @@
 	Design	设计
 	Design Mode	设计模式
 	Detach Template	分离模板
-	Detect language automatically	自动检测语言
 	Developer	开发工具
 	development build	开发版本
 	Diagonal	斜式
@@ -1030,7 +1029,6 @@
 	Mark Entry…	标记条目…
 	Mark grammar errors as you type	键入时标记语法错误
 	Mark Index Entry	标记索引项
-	Mark selected text as:	将所选文字标记为：
 	Mark\nCitation	标记引文
 	Mark\nEntry	标记条目
 	Markdown (*.md)	Markdown (*.md)
@@ -1593,7 +1591,6 @@
 	Serbian (Latin)	塞尔维亚语（拉丁文）
 	Series name	系列名称
 	Series {n}	系列 {n}
-	Set As Default	设为默认值
 	Set as Default	设为默认值
 	Set Caret	设置光标
 	Set Character Formatting	设置字符格式
@@ -1711,6 +1708,8 @@
 	Space before: {pt} pt	段前间距：{pt} 磅
 	Spacing (pt):	间距（磅）：
 	Spanish (Mexico)	西班牙语（墨西哥）
+	Spanish (Latin America)	西班牙语（拉丁美洲）
+	Spanish (Uruguay)	西班牙语（乌拉圭）
 	Spanish (Spain)	西班牙语（西班牙）
 	Special	特殊字符
 	Special Characters	特殊字符
@@ -2031,7 +2030,6 @@
 	{key}+Click to follow link	按住 {key} 并单击可访问链接
 	{kind}, {columns} × {rows}, {size} ({paper})	{kind}，{columns} × {rows}，{size}（{paper}）
 	{language} (no dictionary)	{language}（无词典）
-	{language} is now the document's default language.	{language} 现在是此文档的默认语言。
 	{language}: no dictionary found	{language}：未找到词典
 	{language}: Local Writer doesn't check spelling or grammar in this language yet.	{language}：Local Writer 暂不检查此语言的拼写和语法
 	{language}: {file}	{language}：{file}
@@ -2081,3 +2079,16 @@
 	To choose the graphics by hand, set the environment variable WGPU_BACKEND to one of {backends} and open {app} again.	若要手动选择图形方式，请将环境变量 WGPU_BACKEND 设为 {backends} 之一，然后重新打开 {app}。
 	The environment variable WGPU_BACKEND chose these graphics, so nothing else was tried. Remove it and open {app} again.	这种图形方式由环境变量 WGPU_BACKEND 选定，因此没有尝试其他方式。请删除该变量，然后重新打开 {app}。
 	The details are in this file:	详细信息在此文件中：
+	The whole document	整个文档
+	The selected text	所选文本
+	The text in {language}	{language}文本
+	Applies to: {scope}	应用于：{scope}
+	{scope}: {change}	{scope}：{change}
+	{language} (not checked)	{language}（不检查）
+	{language} is checked with this dictionary: {dictionary}.	检查{language}所用的词典：{dictionary}。
+	New documents: {language} (your choice)	新文档：{language}（您的选择）
+	New documents: {language} (follows the interface language)	新文档：{language}（跟随界面语言）
+	New documents: {language}. This document changed too.	新文档：{language}。此文档也已更改。
+	Follow the Interface Language	跟随界面语言
+	Set As Default for New Documents	设为新文档的默认语言
+	Setting the default changes this document too.	设置默认语言也会更改此文档。

@@ -490,7 +490,6 @@
 	Design	Дизайн
 	Design Mode	Режим конструктора
 	Detach Template	Від'єднати шаблон
-	Detect language automatically	Визначати мову автоматично
 	Developer	Розробник
 	development build	Збірка для розробки
 	Diagonal	Діагональ
@@ -1039,7 +1038,6 @@
 	Mark Entry…	Позначити елемент…
 	Mark grammar errors as you type	Позначати граматичні помилки під час введення
 	Mark Index Entry	Позначити елемент покажчика
-	Mark selected text as:	Позначити виділений текст як:
 	Mark\nCitation	Позначити\nцитату
 	Mark\nEntry	Позначити\nелемент
 	Markdown (*.md)	Markdown (*.md)
@@ -1606,7 +1604,6 @@
 	Serbian (Latin)	Сербська (латиниця)
 	Series name	Назва ряду
 	Series {n}	Ряд {n}
-	Set As Default	Зробити типовою
 	Set as Default	Установити як типове
 	Set Caret	Установити каретку
 	Set Character Formatting	Установити форматування символів
@@ -1723,6 +1720,8 @@
 	Space before: {pt} pt	Інтервал перед: {pt} пт
 	Spacing (pt):	Інтервал (пункти):
 	Spanish (Mexico)	Іспанська (Мексика)
+	Spanish (Latin America)	Іспанська (Латинська Америка)
+	Spanish (Uruguay)	Іспанська (Уругвай)
 	Spanish (Spain)	Іспанська (Іспанія)
 	Special	Спеціальні
 	Special Characters	Спеціальні символи
@@ -2039,7 +2038,6 @@
 	{key}+Click to follow link	{key}+клацання, щоб перейти за посиланням
 	{kind}, {columns} × {rows}, {size} ({paper})	{kind}, {columns} × {rows}, {size} ({paper})
 	{language} (no dictionary)	{language} (немає словника)
-	{language} is now the document's default language.	{language} тепер типова мова документа.
 	{language}: no dictionary found	{language}: словник не знайдено
 	{language}: Local Writer doesn't check spelling or grammar in this language yet.	{language}: Local Writer поки що не перевіряє правопис і граматику цією мовою.
 	{language}: {file}	{language}: {file}
@@ -2089,3 +2087,16 @@
 	To choose the graphics by hand, set the environment variable WGPU_BACKEND to one of {backends} and open {app} again.	Щоб вибрати графіку вручну, задайте змінній середовища WGPU_BACKEND одне зі значень {backends} і знову відкрийте {app}.
 	The environment variable WGPU_BACKEND chose these graphics, so nothing else was tried. Remove it and open {app} again.	Цю графіку вибрала змінна середовища WGPU_BACKEND, тому нічого іншого не пробували. Видаліть її та знову відкрийте {app}.
 	The details are in this file:	Подробиці в цьому файлі:
+	The whole document	Увесь документ
+	The selected text	Виділений текст
+	The text in {language}	Текст мовою: {language}
+	Applies to: {scope}	Застосовується до: {scope}
+	{scope}: {change}	{scope}: {change}
+	{language} (not checked)	{language} (не перевіряється)
+	{language} is checked with this dictionary: {dictionary}.	{language}: перевірка за цим словником: {dictionary}.
+	New documents: {language} (your choice)	Нові документи: {language} (ваш вибір)
+	New documents: {language} (follows the interface language)	Нові документи: {language} (як мова інтерфейсу)
+	New documents: {language}. This document changed too.	Нові документи: {language}. Цей документ теж змінено.
+	Follow the Interface Language	Використовувати мову інтерфейсу
+	Set As Default for New Documents	Зробити стандартною для нових документів
+	Setting the default changes this document too.	Вибір стандартної мови змінює і цей документ.

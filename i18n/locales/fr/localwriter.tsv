@@ -588,7 +588,6 @@
 	Design	Création
 	Design Mode	Mode Création
 	Detach Template	Détacher le modèle
-	Detect language automatically	Détecter automatiquement la langue
 	Developer	Développeur
 	development build	version de développement
 	Diagonal Dots	Points diagonaux
@@ -1252,7 +1251,6 @@ template	Letter	Lettre
 	Mark Entry…	Marquer l’entrée…
 	Mark grammar errors as you type	Signaler les fautes de grammaire pendant la frappe
 	Mark Index Entry	Marquer l’entrée d’index
-	Mark selected text as:	Marquer le texte sélectionné comme :
 	Mark\nCitation	Marquer une\ncitation
 	Mark\nEntry	Marquer\nl’entrée
 	Markdown (*.md)	Markdown (*.md)
@@ -1862,7 +1860,6 @@ template	Letter	Lettre
 	Serbian (Latin)	Serbe (latin)
 	Series name	Nom de la série
 	Series {n}	Série {n}
-	Set As Default	Définir par défaut
 	Set Caret	Placer le point d’insertion
 	Set Character Formatting	Définir la mise en forme des caractères
 	Set Date	Définir la date
@@ -1996,6 +1993,8 @@ template	Letter	Lettre
 	Spacing (pt):	Espacement (pt) :
 	Spacing:	Espacement :
 	Spanish (Mexico)	Espagnol (Mexique)
+	Spanish (Latin America)	Espagnol (Amérique latine)
+	Spanish (Uruguay)	Espagnol (Uruguay)
 	Spanish (Spain)	Espagnol (Espagne)
 	Sparse Matrices	Matrices creuses
 	Special Characters	Caractères spéciaux
@@ -2382,7 +2381,6 @@ preview	Title	Titre
 	{key}+Click to follow link	{key}+clic pour suivre le lien
 	{kind}, {columns} × {rows}, {size} ({paper})	{kind}, {columns} × {rows}, {size} ({paper})
 	{language} (no dictionary)	{language} (pas de dictionnaire)
-	{language} is now the document's default language.	{language} est désormais la langue par défaut du document.
 	{language}: no dictionary found	{language} : aucun dictionnaire trouvé
 	{language}: Local Writer doesn't check spelling or grammar in this language yet.	{language} : Local Writer ne vérifie pas encore l’orthographe ni la grammaire dans cette langue.
 	{language}: {file}	{language} : {file}
@@ -2435,3 +2433,16 @@ preview	Title	Titre
 	To choose the graphics by hand, set the environment variable WGPU_BACKEND to one of {backends} and open {app} again.	Pour choisir l’affichage vous-même, donnez à la variable d’environnement WGPU_BACKEND l’une des valeurs {backends} et rouvrez {app}.
 	The environment variable WGPU_BACKEND chose these graphics, so nothing else was tried. Remove it and open {app} again.	La variable d’environnement WGPU_BACKEND a choisi cet affichage, donc rien d’autre n’a été essayé. Supprimez-la et rouvrez {app}.
 	The details are in this file:	Les détails sont dans ce fichier :
+	The whole document	Tout le document
+	The selected text	Texte sélectionné
+	The text in {language}	Texte en {language}
+	Applies to: {scope}	S’applique à : {scope}
+	{scope}: {change}	{scope} : {change}
+	{language} (not checked)	{language} (non vérifié)
+	{language} is checked with this dictionary: {dictionary}.	{language} : vérification avec ce dictionnaire : {dictionary}.
+	New documents: {language} (your choice)	Nouveaux documents : {language} (votre choix)
+	New documents: {language} (follows the interface language)	Nouveaux documents : {language} (suit la langue de l’interface)
+	New documents: {language}. This document changed too.	Nouveaux documents : {language}. Ce document a changé aussi.
+	Follow the Interface Language	Suivre la langue de l’interface
+	Set As Default for New Documents	Définir par défaut pour les nouveaux documents
+	Setting the default changes this document too.	Définir la langue par défaut change aussi ce document.

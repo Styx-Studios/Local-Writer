@@ -574,7 +574,6 @@
 	Design	디자인
 	Design Mode	디자인 모드
 	Detach Template	서식 파일 연결 해제
-	Detect language automatically	언어 자동 감지
 	Developer	개발 도구
 	development build	개발 빌드
 	Diagonal Dots	대각선 점
@@ -1191,7 +1190,6 @@
 	Mark Entry…	색인 항목 표시…
 	Mark grammar errors as you type	입력할 때 문법 오류 표시
 	Mark Index Entry	색인 항목 표시
-	Mark selected text as:	선택한 텍스트를 다음으로 표시:
 	Mark\nCitation	인용\n표시
 	Mark\nEntry	항목\n표시
 	Markdown (*.md)	Markdown (*.md)
@@ -1774,7 +1772,6 @@
 	Serbian (Latin)	세르비아어(라틴 문자)
 	Series name	계열 이름
 	Series {n}	계열 {n}
-	Set As Default	기본값으로 설정
 	Set Caret	커서 설정
 	Set Character Formatting	문자 서식 설정
 	Set Date	날짜 설정
@@ -1899,6 +1896,9 @@
 	Space before: {pt} pt	단락 앞 간격: {pt} pt
 	Spacing (pt):	간격 (pt):
 	Spanish (Mexico)	스페인어(멕시코)
+	Croatian	크로아티아어
+	Spanish (Latin America)	스페인어(라틴 아메리카)
+	Spanish (Uruguay)	스페인어(우루과이)
 	Spanish (Spain)	스페인어(스페인)
 	Sparse Matrices	희소 행렬
 	Special Characters	특수 문자
@@ -2262,7 +2262,6 @@ preview	Title	제목
 	{count} of {total} pages will print	페이지 {count}/{total}개를 인쇄합니다
 	{group} settings	{group} 설정
 	{key}+Click to follow link	{key}+클릭하여 링크 열기
-	{language} is now the document's default language.	{language}을(를) 문서의 기본 언어로 설정했습니다.
 	{language}: Local Writer doesn't check spelling or grammar in this language yet.	{language}: Local Writer는 아직 이 언어의 맞춤법 및 문법을 검사하지 않습니다.
 	{names} and {n} more	{names} 외 {n}개
 	{name} already exists. Choose Save again to replace it.	{name}이(가) 이미 있습니다. 바꾸려면 저장을 다시 선택하세요.
@@ -2310,3 +2309,16 @@ preview	Title	제목
 	To choose the graphics by hand, set the environment variable WGPU_BACKEND to one of {backends} and open {app} again.	그래픽을 직접 선택하려면 환경 변수 WGPU_BACKEND를 {backends} 중 하나로 설정하고 {app}을(를) 다시 여십시오.
 	The environment variable WGPU_BACKEND chose these graphics, so nothing else was tried. Remove it and open {app} again.	환경 변수 WGPU_BACKEND가 이 그래픽을 선택했으므로 다른 것은 시도하지 않았습니다. 변수를 제거하고 {app}을(를) 다시 여십시오.
 	The details are in this file:	자세한 내용은 이 파일에 있습니다:
+	The whole document	문서 전체
+	The selected text	선택한 텍스트
+	The text in {language}	{language} 텍스트
+	Applies to: {scope}	적용 대상: {scope}
+	{scope}: {change}	{scope}: {change}
+	{language} (not checked)	{language}(검사 안 함)
+	{language} is checked with this dictionary: {dictionary}.	{language} 검사에 쓰는 사전: {dictionary}.
+	New documents: {language} (your choice)	새 문서: {language}(사용자 선택)
+	New documents: {language} (follows the interface language)	새 문서: {language}(인터페이스 언어를 따름)
+	New documents: {language}. This document changed too.	새 문서: {language}. 이 문서도 변경되었습니다.
+	Follow the Interface Language	인터페이스 언어 따르기
+	Set As Default for New Documents	새 문서의 기본값으로 설정
+	Setting the default changes this document too.	기본값으로 설정하면 이 문서도 변경됩니다.

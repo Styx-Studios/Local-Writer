@@ -503,7 +503,6 @@
 	Design	デザイン
 	Design Mode	デザイン モード
 	Detach Template	テンプレートの解除
-	Detect language automatically	言語を自動的に検出する
 	Developer	開発
 	development build	開発ビルド
 	Diagonal	対角線
@@ -1051,7 +1050,6 @@
 	Mark Entry…	索引登録…
 	Mark grammar errors as you type	入力中に文法の誤りに印を付ける
 	Mark Index Entry	索引登録
-	Mark selected text as:	選択した文字列の言語:
 	Mark\nCitation	引用文のマーク
 	Mark\nEntry	索引登録
 	Markdown (*.md)	Markdown (*.md)
@@ -1624,7 +1622,6 @@
 	Serbian (Latin)	セルビア語（ラテン文字）
 	Series name	系列名
 	Series {n}	系列 {n}
-	Set As Default	既定に設定
 	Set as Default	既定に設定
 	Set Caret	カーソル位置の設定
 	Set Character Formatting	文字書式の設定
@@ -1743,6 +1740,8 @@
 	Space before: {pt} pt	前の間隔: {pt} pt
 	Spacing (pt):	間隔 (pt):
 	Spanish (Mexico)	スペイン語（メキシコ）
+	Spanish (Latin America)	スペイン語（ラテンアメリカ）
+	Spanish (Uruguay)	スペイン語（ウルグアイ）
 	Spanish (Spain)	スペイン語（スペイン）
 	Special	特殊文字
 	Special Characters	特殊文字
@@ -2064,7 +2063,6 @@
 	{key}+Click to follow link	{key} キーを押しながらクリックしてリンク先を表示
 	{kind}, {columns} × {rows}, {size} ({paper})	{kind}、{columns} × {rows}、{size} ({paper})
 	{language} (no dictionary)	{language}（辞書なし）
-	{language} is now the document's default language.	{language} がこの文書の既定の言語になりました。
 	{language}: no dictionary found	{language}: 辞書が見つかりません
 	{language}: Local Writer doesn't check spelling or grammar in this language yet.	{language}: Local Writer はこの言語のスペルと文法をまだチェックしません。
 	{language}: {file}	{language}: {file}
@@ -2152,3 +2150,16 @@
 	To choose the graphics by hand, set the environment variable WGPU_BACKEND to one of {backends} and open {app} again.	グラフィックスを手動で選ぶには、環境変数 WGPU_BACKEND に {backends} のいずれかを設定して、{app} をもう一度開いてください。
 	The environment variable WGPU_BACKEND chose these graphics, so nothing else was tried. Remove it and open {app} again.	環境変数 WGPU_BACKEND がこのグラフィックスを指定しているため、ほかの方法は試していません。変数を削除して、{app} をもう一度開いてください。
 	The details are in this file:	詳細は次のファイルにあります:
+	The whole document	文書全体
+	The selected text	選択したテキスト
+	The text in {language}	{language}のテキスト
+	Applies to: {scope}	適用先: {scope}
+	{scope}: {change}	{scope}：{change}
+	{language} (not checked)	{language}（チェックなし）
+	{language} is checked with this dictionary: {dictionary}.	{language}のチェックに使う辞書: {dictionary}。
+	New documents: {language} (your choice)	新しい文書: {language}（ユーザーの選択）
+	New documents: {language} (follows the interface language)	新しい文書: {language}（インターフェイスの言語に従う）
+	New documents: {language}. This document changed too.	新しい文書: {language}。この文書も変更されました。
+	Follow the Interface Language	インターフェイスの言語に従う
+	Set As Default for New Documents	新しい文書の既定に設定
+	Setting the default changes this document too.	既定に設定すると、この文書も変更されます。

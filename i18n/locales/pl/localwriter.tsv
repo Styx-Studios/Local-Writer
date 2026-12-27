@@ -579,7 +579,6 @@
 	Design	Projektowanie
 	Design Mode	Tryb projektowania
 	Detach Template	Odłącz szablon
-	Detect language automatically	Wykrywaj język automatycznie
 	Developer	Deweloper
 	development build	wersja rozwojowa
 	Diagonal Dots	Kropki ukośne
@@ -1240,7 +1239,6 @@
 	Mark Entry…	Oznacz pozycję…
 	Mark grammar errors as you type	Zaznaczaj błędy gramatyczne podczas pisania
 	Mark Index Entry	Oznaczanie pozycji indeksu
-	Mark selected text as:	Oznacz zaznaczony tekst jako:
 	Mark\nCitation	Oznacz\ncytat
 	Mark\nEntry	Oznacz\nhasło
 	Markdown (*.md)	Markdown (*.md)
@@ -1850,7 +1848,6 @@
 	Serbian (Latin)	Serbski (łacinka)
 	Series name	Nazwa serii
 	Series {n}	Seria {n}
-	Set As Default	Ustaw jako domyślny
 	Set Caret	Ustaw kursor
 	Set Character Formatting	Ustaw formatowanie znaków
 	Set Date	Ustaw datę
@@ -1980,6 +1977,8 @@
 	Space before: {pt} pt	Odstęp przed: {pt} pt
 	Spacing (pt):	Odstępy (pt):
 	Spanish (Mexico)	Hiszpański (Meksyk)
+	Spanish (Latin America)	Hiszpański (Ameryka Łacińska)
+	Spanish (Uruguay)	Hiszpański (Urugwaj)
 	Spanish (Spain)	Hiszpański (Hiszpania)
 	Sparse Matrices	Macierze rzadkie
 	Special Characters	Znaki specjalne
@@ -2365,7 +2364,6 @@ preview	Title	Tytuł
 	{key}+Click to follow link	{key}+kliknięcie otwiera link
 	{kind}, {columns} × {rows}, {size} ({paper})	{kind}, {columns} × {rows}, {size} ({paper})
 	{language} (no dictionary)	{language} (brak słownika)
-	{language} is now the document's default language.	{language} to teraz domyślny język dokumentu.
 	{language}: no dictionary found	{language}: nie znaleziono słownika
 	{language}: Local Writer doesn't check spelling or grammar in this language yet.	{language}: Local Writer nie sprawdza jeszcze pisowni ani gramatyki w tym języku.
 	{language}: {file}	{language}: {file}
@@ -2419,3 +2417,16 @@ preview	Title	Tytuł
 	To choose the graphics by hand, set the environment variable WGPU_BACKEND to one of {backends} and open {app} again.	Aby wybrać grafikę ręcznie, ustaw zmienną środowiskową WGPU_BACKEND na jedną z wartości {backends} i otwórz {app} ponownie.
 	The environment variable WGPU_BACKEND chose these graphics, so nothing else was tried. Remove it and open {app} again.	Tę grafikę wybrała zmienna środowiskowa WGPU_BACKEND, więc nie próbowano niczego innego. Usuń ją i otwórz {app} ponownie.
 	The details are in this file:	Szczegóły są w tym pliku:
+	The whole document	Cały dokument
+	The selected text	Zaznaczony tekst
+	The text in {language}	Tekst w języku: {language}
+	Applies to: {scope}	Dotyczy: {scope}
+	{scope}: {change}	{scope}: {change}
+	{language} (not checked)	{language} (bez sprawdzania)
+	{language} is checked with this dictionary: {dictionary}.	{language}: sprawdzanie z tym słownikiem: {dictionary}.
+	New documents: {language} (your choice)	Nowe dokumenty: {language} (Twój wybór)
+	New documents: {language} (follows the interface language)	Nowe dokumenty: {language} (zgodnie z językiem interfejsu)
+	New documents: {language}. This document changed too.	Nowe dokumenty: {language}. Ten dokument też się zmienił.
+	Follow the Interface Language	Używaj języka interfejsu
+	Set As Default for New Documents	Ustaw jako domyślny dla nowych dokumentów
+	Setting the default changes this document too.	Ustawienie języka domyślnego zmienia też ten dokument.

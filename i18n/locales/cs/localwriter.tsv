@@ -575,7 +575,6 @@
 	Design	Návrh
 	Design Mode	Režim návrhu
 	Detach Template	Odpojit šablonu
-	Detect language automatically	Rozpoznat jazyk automaticky
 	Developer	Vývojář
 	development build	vývojové sestavení
 	Diagonal Dots	Diagonální tečky
@@ -1213,7 +1212,6 @@
 	Mark Entry…	Označit položku…
 	Mark grammar errors as you type	Označovat mluvnické chyby při psaní
 	Mark Index Entry	Označit položku rejstříku
-	Mark selected text as:	Označit vybraný text jako:
 	Mark\nCitation	Označit\ncitaci
 	Mark\nEntry	Označit\npoložku
 	Markdown (*.md)	Markdown (*.md)
@@ -1819,7 +1817,6 @@
 	Serbian (Latin)	Srbština (latinka)
 	Series name	Název řady
 	Series {n}	Řada {n}
-	Set As Default	Nastavit jako výchozí
 	Set Caret	Umístit kurzor
 	Set Character Formatting	Nastavit formátování znaků
 	Set Date	Nastavit datum
@@ -1952,6 +1949,8 @@
 	Spacing (pt):	Mezery (b.):
 	Spacing:	Mezera:
 	Spanish (Mexico)	Španělština (Mexiko)
+	Spanish (Latin America)	Španělština (Latinská Amerika)
+	Spanish (Uruguay)	Španělština (Uruguay)
 	Spanish (Spain)	Španělština (Španělsko)
 	Sparse Matrices	Řídké matice
 	Special Characters	Speciální znaky
@@ -2327,7 +2326,6 @@ preview	Title	Ukázka
 	{key}+Click to follow link	{key}+kliknutím otevřete odkaz
 	{kind}, {columns} × {rows}, {size} ({paper})	{kind}, {columns} × {rows}, {size} ({paper})
 	{language} (no dictionary)	{language} (bez slovníku)
-	{language} is now the document's default language.	Výchozím jazykem dokumentu je nyní {language}.
 	{language}: no dictionary found	{language}: slovník nebyl nalezen
 	{language}: Local Writer doesn't check spelling or grammar in this language yet.	{language}: Local Writer v tomto jazyce zatím nekontroluje pravopis ani mluvnici.
 	{language}: {file}	{language}: {file}
@@ -2381,3 +2379,16 @@ preview	Title	Ukázka
 	To choose the graphics by hand, set the environment variable WGPU_BACKEND to one of {backends} and open {app} again.	Chcete-li grafiku zvolit ručně, nastavte proměnnou prostředí WGPU_BACKEND na jednu z hodnot {backends} a otevřete {app} znovu.
 	The environment variable WGPU_BACKEND chose these graphics, so nothing else was tried. Remove it and open {app} again.	Tuto grafiku zvolila proměnná prostředí WGPU_BACKEND, proto se nic dalšího nezkoušelo. Odstraňte ji a otevřete {app} znovu.
 	The details are in this file:	Podrobnosti jsou v tomto souboru:
+	The whole document	Celý dokument
+	The selected text	Vybraný text
+	The text in {language}	Text v jazyce: {language}
+	Applies to: {scope}	Platí pro: {scope}
+	{scope}: {change}	{scope}: {change}
+	{language} (not checked)	{language} (nekontroluje se)
+	{language} is checked with this dictionary: {dictionary}.	{language}: kontrola s tímto slovníkem: {dictionary}.
+	New documents: {language} (your choice)	Nové dokumenty: {language} (vaše volba)
+	New documents: {language} (follows the interface language)	Nové dokumenty: {language} (podle jazyka rozhraní)
+	New documents: {language}. This document changed too.	Nové dokumenty: {language}. Změnil se i tento dokument.
+	Follow the Interface Language	Řídit se jazykem rozhraní
+	Set As Default for New Documents	Nastavit jako výchozí pro nové dokumenty
+	Setting the default changes this document too.	Nastavení výchozího jazyka změní i tento dokument.

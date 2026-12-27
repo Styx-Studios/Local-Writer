@@ -7,23 +7,6 @@ use serde_json::json;
 use crate::theme::{Tokens, TypeRung, fit_text, paint_text, regular, semibold, text_width};
 use crate::{WordApp, icons};
 
-/// Why the caret's language isn't spell-checked (dictionary unreadable or missing), if it isn't.
-pub(crate) fn dictionary_problem(lang: &str, unreadable: &Option<(std::path::PathBuf, String)>, missing: Option<&str>) -> Option<String> {
-    match (unreadable, missing) {
-        (Some((file, reason)), _) => Some(crate::i18n::fmt(
-            tl!("The spelling dictionary for {language} couldn't be read, so it isn't checked. File: {file}. Reason: {reason}"),
-            &[("language", lang), ("file", &file.to_string_lossy()), ("reason", reason)],
-        )),
-        (None, Some(name)) => Some(crate::i18n::fmt(
-            tl!(
-                "No spelling dictionary for {language} is installed, so it isn't checked. Local Writer looks for the Hunspell dictionary {name} in the LOCALWRITER_DICTIONARIES folder and in the usual system locations."
-            ),
-            &[("language", lang), ("name", name)],
-        )),
-        (None, None) => None,
-    }
-}
-
 /// The Quick Access Toolbar's button for command `id`.
 pub(crate) fn qat_button_id(id: &str) -> egui::Id {
     egui::Id::unique(("qat_button", id))
@@ -612,18 +595,10 @@ pub fn status_bar(app: &mut WordApp, ui: &mut Ui) {
                     st(ui, label);
                 }
                 // The language at the caret; a click sets the proofing language (Review › Language).
-                let lang = crate::ribbon::caret_language(app);
-                let missing = crate::ribbon::caret_missing_dictionary(app);
-                let unreadable = crate::ribbon::caret_unreadable_dictionary(app);
-                let shown = if unreadable.is_some() {
-                    crate::i18n::fmt(tl!("{language} (dictionary unreadable)"), &[("language", &lang)])
-                } else if missing.is_some() {
-                    crate::i18n::fmt(tl!("{language} (no dictionary)"), &[("language", &lang)])
-                } else {
-                    lang.clone()
-                };
-                let tip = dictionary_problem(&lang, &unreadable, missing).unwrap_or_else(|| tl!("Language").to_string());
-                let resp = st(ui, &shown).on_hover_text(tip);
+                let tag = crate::ribbon::caret_lang_tag(app);
+                let tag = tag.as_deref().unwrap_or(localwriter_engine::cmd::language::FALLBACK);
+                let shown = crate::proof_language::marked_name(tag);
+                let resp = st(ui, &shown).on_hover_text(crate::proof_language::checking_note(tag));
                 egui::Popup::menu(&resp).show(|ui| {
                     ui.set_min_width(200.0);
                     crate::ribbon::language_menu(ui, app);
@@ -742,7 +717,9 @@ pub fn status_bar(app: &mut WordApp, ui: &mut Ui) {
                         let rect = Rect::from_min_size(msg_at, vec2(w + 1.0, TypeRung::Caption.line_height()));
                         // The whole message is in the tooltip; the bar only has room for the
                         // beginning of it (#2402).
-                        let _ = ui.interact(rect, status_message_id(), Sense::hover()).on_hover_text(msg.clone());
+                        let resp = ui.interact(rect, status_message_id(), Sense::hover());
+                        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, msg));
+                        resp.on_hover_text(msg.clone());
                         paint_text(ui.painter(), rect.min, Align2::LEFT_TOP, &msg_shown, &font, track, t.accent_text);
                         ui.allocate_space(vec2(w + 1.0, TypeRung::Caption.line_height()));
                     }

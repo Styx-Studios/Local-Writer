@@ -69,6 +69,7 @@ pub mod paste_picture;
 pub mod previews;
 pub mod print_page;
 pub mod printing;
+mod proof_language;
 pub mod read_aloud;
 pub mod ribbon;
 pub mod ribbon_fit;
@@ -3392,6 +3393,8 @@ fn control_click_as_secondary(events: &mut [egui::Event], held: &mut bool) {
 #[cfg(test)]
 mod gpu_lock;
 
+#[cfg(test)]
+mod proof_language_tests;
 #[cfg(test)]
 mod system_tests;
 

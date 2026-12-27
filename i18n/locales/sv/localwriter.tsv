@@ -574,7 +574,6 @@
 	Design	Design
 	Design Mode	Designläge
 	Detach Template	Koppla bort mall
-	Detect language automatically	Identifiera språk automatiskt
 	Developer	Utvecklare
 	development build	utvecklingsversion
 	Diagonal Dots	Diagonala punkter
@@ -1221,7 +1220,6 @@ template	Letter	Brev
 	Mark Entry…	Märk post…
 	Mark grammar errors as you type	Visa grammatikfel medan du skriver
 	Mark Index Entry	Märk registerpost
-	Mark selected text as:	Ange språket för den markerade texten:
 	Mark\nCitation	Märk\nkällhänvisning
 	Mark\nEntry	Märk\npost
 	Markdown (*.md)	Markdown (*.md)
@@ -1815,7 +1813,6 @@ template	Letter	Brev
 	Serbian (Latin)	Serbiska (latinska)
 	Series name	Serienamn
 	Series {n}	Serie {n}
-	Set As Default	Ange som standard
 	Set Caret	Placera markören
 	Set Character Formatting	Ange teckenformatering
 	Set Date	Ange datum
@@ -1946,6 +1943,8 @@ template	Letter	Brev
 	Space before: {pt} pt	Avstånd före: {pt} pt
 	Spacing (pt):	Avstånd (pt):
 	Spanish (Mexico)	Spanska (Mexiko)
+	Spanish (Latin America)	Spanska (Latinamerika)
+	Spanish (Uruguay)	Spanska (Uruguay)
 	Spanish (Spain)	Spanska (Spanien)
 	Sparse Matrices	Glesa matriser
 	Special Characters	Specialtecken
@@ -2326,7 +2325,6 @@ preview	Title	Titel
 	{key}+Click to follow link	{key}+klicka för att följa länken
 	{kind}, {columns} × {rows}, {size} ({paper})	{kind}, {columns} × {rows}, {size} ({paper})
 	{language} (no dictionary)	{language} (ingen ordlista)
-	{language} is now the document's default language.	{language} är nu dokumentets standardspråk.
 	{language}: no dictionary found	{language}: ingen ordlista hittades
 	{language}: Local Writer doesn't check spelling or grammar in this language yet.	{language}: Local Writer kontrollerar inte stavning eller grammatik på det här språket än.
 	{language}: {file}	{language}: {file}
@@ -2381,3 +2379,16 @@ preview	Title	Titel
 	To choose the graphics by hand, set the environment variable WGPU_BACKEND to one of {backends} and open {app} again.	Om du vill välja grafik själv anger du ett av värdena {backends} för miljövariabeln WGPU_BACKEND och öppnar {app} igen.
 	The environment variable WGPU_BACKEND chose these graphics, so nothing else was tried. Remove it and open {app} again.	Miljövariabeln WGPU_BACKEND valde den här grafiken, så inget annat provades. Ta bort den och öppna {app} igen.
 	The details are in this file:	Informationen finns i den här filen:
+	The whole document	Hela dokumentet
+	The selected text	Den markerade texten
+	The text in {language}	Text på språket {language}
+	Applies to: {scope}	Gäller för: {scope}
+	{scope}: {change}	{scope}: {change}
+	{language} (not checked)	{language} (kontrolleras inte)
+	{language} is checked with this dictionary: {dictionary}.	{language} kontrolleras med den här ordlistan: {dictionary}.
+	New documents: {language} (your choice)	Nya dokument: {language} (ditt val)
+	New documents: {language} (follows the interface language)	Nya dokument: {language} (följer gränssnittets språk)
+	New documents: {language}. This document changed too.	Nya dokument: {language}. Det här dokumentet ändrades också.
+	Follow the Interface Language	Följ gränssnittets språk
+	Set As Default for New Documents	Ange som standard för nya dokument
+	Setting the default changes this document too.	Att ange standard ändrar även det här dokumentet.

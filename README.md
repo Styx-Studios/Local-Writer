@@ -137,8 +137,8 @@ MIT or Apache-2.0, at your option ([LICENSE-MIT](LICENSE-MIT), [LICENSE-APACHE](
 with its license, are in [ATTRIBUTION.md](ATTRIBUTION.md).
 
 The English spelling dictionary and hyphenation come from Grady Ward's public-domain Moby
-Hyphenator II word list. Polish, Russian, Portuguese, Czech, Italian, Croatian and Turkish spelling
-read the Hunspell dictionary installed on the system, not bundled
-([docs/spelling-dictionaries.md](docs/spelling-dictionaries.md)). Polish hyphenation uses the TeX
+Hyphenator II word list. Portuguese spelling uses VERO and Spanish RLA-ES, both bundled; Polish,
+Russian, Czech, Italian, Croatian, Turkish and Indonesian read the Hunspell dictionary installed on
+the system ([docs/spelling-dictionaries.md](docs/spelling-dictionaries.md)). Polish hyphenation uses the TeX
 patterns by Hanna Kołodziejska, Bogusław Jackowski and Marek Ryćko (MIT option). The sample
 documents and templates are original text written for Local Writer.

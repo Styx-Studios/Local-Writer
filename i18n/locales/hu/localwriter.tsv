@@ -580,7 +580,6 @@
 	Design	Tervezés
 	Design Mode	Tervezőmód
 	Detach Template	Sablon leválasztása
-	Detect language automatically	Nyelv automatikus felismerése
 	Developer	Fejlesztőeszközök
 	development build	fejlesztői kiadás
 	Diagonal Dots	Átlós pontok
@@ -1230,7 +1229,6 @@
 	Mark Entry…	Bejegyzés megjelölése…
 	Mark grammar errors as you type	Nyelvhelyességi hibák jelölése gépelés közben
 	Mark Index Entry	Tárgymutató-bejegyzés megjelölése
-	Mark selected text as:	A kijelölt szöveg nyelve:
 	Mark\nCitation	Hivatkozás\nmegjelölése
 	Mark\nEntry	Bejegyzés\nmegjelölése
 	Markdown (*.md)	Markdown (*.md)
@@ -1835,7 +1833,6 @@
 	Serbian (Latin)	Szerb (latin)
 	Series name	Adatsor neve
 	Series {n}	Adatsor {n}
-	Set As Default	Beállítás alapértelmezettként
 	Set Caret	Kurzor elhelyezése
 	Set Character Formatting	Karakterformázás beállítása
 	Set Date	Dátum beállítása
@@ -1965,6 +1962,8 @@
 	Space before: {pt} pt	Térköz előtte: {pt} pt
 	Spacing (pt):	Térköz (pt):
 	Spanish (Mexico)	Spanyol (Mexikó)
+	Spanish (Latin America)	Spanyol (Latin-Amerika)
+	Spanish (Uruguay)	Spanyol (Uruguay)
 	Spanish (Spain)	Spanyol (Spanyolország)
 	Sparse Matrices	Ritka mátrixok
 	Special Characters	Különleges karakterek
@@ -2344,7 +2343,6 @@
 	{key}+Click to follow link	{key}+kattintás: link megnyitása
 	{kind}, {columns} × {rows}, {size} ({paper})	{kind}, {columns} × {rows}, {size} ({paper})
 	{language} (no dictionary)	{language} (nincs szótár)
-	{language} is now the document's default language.	A dokumentum alapértelmezett nyelve mostantól: {language}
 	{language}: no dictionary found	{language}: nem található szótár
 	{language}: Local Writer doesn't check spelling or grammar in this language yet.	{language}: a Local Writer ezen a nyelven még nem ellenőrzi a helyesírást és a nyelvhelyességet.
 	{language}: {file}	{language}: {file}
@@ -2398,3 +2396,16 @@
 	To choose the graphics by hand, set the environment variable WGPU_BACKEND to one of {backends} and open {app} again.	A grafika kézi kiválasztásához állítsd a WGPU_BACKEND környezeti változót a következők egyikére: {backends}, majd nyisd meg újra a(z) {app} alkalmazást.
 	The environment variable WGPU_BACKEND chose these graphics, so nothing else was tried. Remove it and open {app} again.	Ezt a grafikát a WGPU_BACKEND környezeti változó választotta ki, ezért mással nem próbálkoztunk. Töröld, majd nyisd meg újra a(z) {app} alkalmazást.
 	The details are in this file:	A részletek ebben a fájlban vannak:
+	The whole document	A teljes dokumentum
+	The selected text	A kijelölt szöveg
+	The text in {language}	Szöveg ezen a nyelven: {language}
+	Applies to: {scope}	Hatókör: {scope}
+	{scope}: {change}	{scope}: {change}
+	{language} (not checked)	{language} (nincs ellenőrzés)
+	{language} is checked with this dictionary: {dictionary}.	{language}: ellenőrzés ezzel a szótárral: {dictionary}.
+	New documents: {language} (your choice)	Új dokumentumok: {language} (az Ön választása)
+	New documents: {language} (follows the interface language)	Új dokumentumok: {language} (a felület nyelvét követi)
+	New documents: {language}. This document changed too.	Új dokumentumok: {language}. Ez a dokumentum is megváltozott.
+	Follow the Interface Language	A felület nyelvének követése
+	Set As Default for New Documents	Beállítás alapértelmezettként az új dokumentumokhoz
+	Setting the default changes this document too.	Az alapértelmezés beállítása ezt a dokumentumot is módosítja.

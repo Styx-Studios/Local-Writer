@@ -574,7 +574,6 @@
 	Design	Дизайн
 	Design Mode	Режим на проектиране
 	Detach Template	Откачване на шаблон
-	Detect language automatically	Автоматично разпознаване на езика
 	Developer	Разработчик
 	development build	версия за разработка
 	Diagonal Dots	Диагонални точки
@@ -1225,7 +1224,6 @@
 	Mark Entry…	Маркиране на запис…
 	Mark grammar errors as you type	Отбелязване на граматичните грешки при въвеждане
 	Mark Index Entry	Маркиране на запис за индекс
-	Mark selected text as:	Маркиране на избрания текст като:
 	Mark\nCitation	Маркиране\nна цитиране
 	Mark\nEntry	Маркиране\nна запис
 	Markdown (*.md)	Markdown (*.md)
@@ -1835,7 +1833,6 @@
 	Serbian (Latin)	Сръбски (латиница)
 	Series name	Име на серията
 	Series {n}	Серия {n}
-	Set As Default	Задаване по подразбиране
 	Set Caret	Поставяне на курсора
 	Set Character Formatting	Задаване на форматиране на знаците
 	Set Date	Задаване на дата
@@ -1967,6 +1964,8 @@
 	Space before: {pt} pt	Разстояние преди: {pt} пт
 	Spacing (pt):	Разстояние (пт):
 	Spanish (Mexico)	Испански (Мексико)
+	Spanish (Latin America)	Испански (Латинска Америка)
+	Spanish (Uruguay)	Испански (Уругвай)
 	Spanish (Spain)	Испански (Испания)
 	Sparse Matrices	Разредени матрици
 	Special Characters	Специални знаци
@@ -2342,7 +2341,6 @@
 	{key}+Click to follow link	{key}+щракване за отваряне на връзката
 	{kind}, {columns} × {rows}, {size} ({paper})	{kind}, {columns} × {rows}, {size} ({paper})
 	{language} (no dictionary)	{language} (няма речник)
-	{language} is now the document's default language.	{language} вече е езикът по подразбиране на документа.
 	{language}: no dictionary found	{language}: не е намерен речник
 	{language}: Local Writer doesn't check spelling or grammar in this language yet.	{language}: Local Writer все още не проверява правописа и граматиката на този език.
 	{language}: {file}	{language}: {file}
@@ -2394,3 +2392,16 @@
 	To choose the graphics by hand, set the environment variable WGPU_BACKEND to one of {backends} and open {app} again.	За да изберете графиката ръчно, задайте на променливата на средата WGPU_BACKEND една от стойностите {backends} и отворете {app} отново.
 	The environment variable WGPU_BACKEND chose these graphics, so nothing else was tried. Remove it and open {app} again.	Тази графика беше избрана от променливата на средата WGPU_BACKEND, затова не беше опитано нищо друго. Премахнете я и отворете {app} отново.
 	The details are in this file:	Подробностите са в този файл:
+	The whole document	Целият документ
+	The selected text	Избраният текст
+	The text in {language}	Текст на езика: {language}
+	Applies to: {scope}	Отнася се за: {scope}
+	{scope}: {change}	{scope}: {change}
+	{language} (not checked)	{language} (не се проверява)
+	{language} is checked with this dictionary: {dictionary}.	{language}: проверка с този речник: {dictionary}.
+	New documents: {language} (your choice)	Нови документи: {language} (ваш избор)
+	New documents: {language} (follows the interface language)	Нови документи: {language} (според езика на интерфейса)
+	New documents: {language}. This document changed too.	Нови документи: {language}. Този документ също се промени.
+	Follow the Interface Language	Следвай езика на интерфейса
+	Set As Default for New Documents	Задаване по подразбиране за нови документи
+	Setting the default changes this document too.	Задаването по подразбиране променя и този документ.

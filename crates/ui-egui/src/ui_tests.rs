@@ -121,6 +121,12 @@ fn inside_problems<S>(harness: &Harness<'_, S>, width: f32) -> Vec<String> {
             outside.push(format!("{role:?} {label:?} outside the {w} px sides: {rect:?}"));
             continue;
         }
+        // A list that opens on its chosen row has rows scrolled out above it, and only buttons
+        // are excused: a dialog too tall for the window loses its title first.
+        let in_a_list = |&(bar_at, bar): &(usize, egui::accesskit::Rect)| bar_at > i && rect.x1 <= bar.x1 + TOL && rect.y0 < bar.y0;
+        if rect.y0 < -TOL && role == egui::accesskit::Role::Button && bars.iter().any(in_a_list) {
+            continue;
+        }
         if rect.y0 < -TOL {
             outside.push(format!("{role:?} {label:?} above the {h} px window: {rect:?}"));
             continue;

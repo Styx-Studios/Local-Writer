@@ -481,7 +481,6 @@
 	Design	Design
 	Design Mode	Modo de Design
 	Detach Template	Desanexar modelo
-	Detect language automatically	Detectar o idioma automaticamente
 	Developer	Desenvolvedor
 	development build	versão de desenvolvimento
 	Dictionaries	Dicionários
@@ -1009,7 +1008,6 @@
 	Mark Entry…	Marcar entrada…
 	Mark grammar errors as you type	Marcar erros gramaticais enquanto você digita
 	Mark Index Entry	Marcar entrada de índice
-	Mark selected text as:	Marcar o texto selecionado como:
 	Mark\nCitation	Marcar\ncitação
 	Mark\nEntry	Marcar\nentrada
 	Markdown (*.md)	Markdown (*.md)
@@ -1565,7 +1563,6 @@
 	Serbian (Latin)	Sérvio (latino)
 	Series name	Nome da série
 	Series {n}	Série {n}
-	Set As Default	Definir como padrão
 	Set as Default	Definir como padrão
 	Set Caret	Definir ponto de inserção
 	Set Character Formatting	Definir formatação de caracteres
@@ -1679,6 +1676,8 @@
 	Space before: {pt} pt	Espaço antes: {pt} pt
 	Spacing (pt):	Espaçamento (pt):
 	Spanish (Mexico)	Espanhol (México)
+	Spanish (Latin America)	Espanhol (América Latina)
+	Spanish (Uruguay)	Espanhol (Uruguai)
 	Spanish (Spain)	Espanhol (Espanha)
 	Special Characters	Caracteres especiais
 	Specify height:	Especificar altura:
@@ -1988,7 +1987,6 @@
 	{key}+Click to follow link	{key}+clique para seguir o link
 	{kind}, {columns} × {rows}, {size} ({paper})	{kind}, {columns} × {rows}, {size} ({paper})
 	{language} (no dictionary)	{language} (sem dicionário)
-	{language} is now the document's default language.	{language} agora é o idioma padrão do documento.
 	{language}: no dictionary found	{language}: nenhum dicionário encontrado
 	{language}: Local Writer doesn't check spelling or grammar in this language yet.	{language}: o Local Writer ainda não verifica ortografia nem gramática neste idioma.
 	{language}: {file}	{language}: {file}
@@ -2091,3 +2089,16 @@
 	To choose the graphics by hand, set the environment variable WGPU_BACKEND to one of {backends} and open {app} again.	Para escolher os gráficos à mão, defina a variável de ambiente WGPU_BACKEND com um destes valores: {backends}. Depois abra o {app} de novo.
 	The environment variable WGPU_BACKEND chose these graphics, so nothing else was tried. Remove it and open {app} again.	A variável de ambiente WGPU_BACKEND escolheu estes gráficos, então nada mais foi tentado. Remova-a e abra o {app} de novo.
 	The details are in this file:	Os detalhes estão neste arquivo:
+	The whole document	Documento inteiro
+	The selected text	Texto selecionado
+	The text in {language}	Texto em {language}
+	Applies to: {scope}	Aplica-se a: {scope}
+	{scope}: {change}	{scope}: {change}
+	{language} (not checked)	{language} (não verificado)
+	{language} is checked with this dictionary: {dictionary}.	{language} é verificado com este dicionário: {dictionary}.
+	New documents: {language} (your choice)	Novos documentos: {language} (escolhido por você)
+	New documents: {language} (follows the interface language)	Novos documentos: {language} (segue o idioma da interface)
+	New documents: {language}. This document changed too.	Novos documentos: {language}. Este documento também mudou.
+	Follow the Interface Language	Seguir o idioma da interface
+	Set As Default for New Documents	Definir como padrão para novos documentos
+	Setting the default changes this document too.	Definir o padrão também muda este documento.

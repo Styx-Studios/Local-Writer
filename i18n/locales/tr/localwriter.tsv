@@ -567,7 +567,6 @@
 	Design	Tasarım
 	Design Mode	Tasarım Modu
 	Detach Template	Şablonu Ayır
-	Detect language automatically	Dili otomatik algıla
 	Developer	Geliştirici
 	development build	geliştirme derlemesi
 	Diagonal	Çapraz
@@ -1205,7 +1204,6 @@
 	Mark Entry…	Girdiyi İşaretle…
 	Mark grammar errors as you type	Yazarken dil bilgisi hatalarını işaretle
 	Mark Index Entry	Dizin Girdisini İşaretle
-	Mark selected text as:	Seçili metni şu olarak işaretle:
 	Mark\nCitation	Atıfı\nİşaretle
 	Mark\nEntry	Girdiyi\nİşaretle
 	Markdown (*.md)	Markdown (*.md)
@@ -1810,7 +1808,6 @@
 	Serbian (Latin)	Sırpça (Latin)
 	Series name	Seri adı
 	Series {n}	Seri {n}
-	Set As Default	Varsayılan Olarak Ayarla
 	Set Caret	İmleci Konumlandır
 	Set Character Formatting	Karakter Biçimlendirmesini Ayarla
 	Set Date	Tarihi Ayarla
@@ -1940,6 +1937,8 @@
 	Space before: {pt} pt	Önce boşluk: {pt} pt
 	Spacing (pt):	Aralık (pt):
 	Spanish (Mexico)	İspanyolca (Meksika)
+	Spanish (Latin America)	İspanyolca (Latin Amerika)
+	Spanish (Uruguay)	İspanyolca (Uruguay)
 	Spanish (Spain)	İspanyolca (İspanya)
 	Sparse Matrices	Seyrek Matrisler
 	Special Characters	Özel Karakterler
@@ -2314,7 +2313,6 @@ preview	Title	Örnek
 	{key}+Click to follow link	Bağlantıyı açmak için {key} tuşunu basılı tutup tıklayın
 	{kind}, {columns} × {rows}, {size} ({paper})	{kind}, {columns} × {rows}, {size} ({paper})
 	{language} (no dictionary)	{language} (sözlük yok)
-	{language} is now the document's default language.	{language} artık belgenin varsayılan dili.
 	{language}: no dictionary found	{language}: sözlük bulunamadı
 	{language}: Local Writer doesn't check spelling or grammar in this language yet.	{language}: Local Writer bu dilde henüz yazım ve dil bilgisi denetimi yapmıyor.
 	{language}: {file}	{language}: {file}
@@ -2366,3 +2364,16 @@ preview	Title	Örnek
 	To choose the graphics by hand, set the environment variable WGPU_BACKEND to one of {backends} and open {app} again.	Grafiği elle seçmek için WGPU_BACKEND ortam değişkenini şunlardan birine ayarlayın: {backends}; ardından {app} uygulamasını yeniden açın.
 	The environment variable WGPU_BACKEND chose these graphics, so nothing else was tried. Remove it and open {app} again.	Bu grafiği WGPU_BACKEND ortam değişkeni seçti, bu yüzden başka bir şey denenmedi. Değişkeni kaldırın ve {app} uygulamasını yeniden açın.
 	The details are in this file:	Ayrıntılar bu dosyada:
+	The whole document	Tüm belge
+	The selected text	Seçili metin
+	The text in {language}	Şu dildeki metin: {language}
+	Applies to: {scope}	Uygulanacağı yer: {scope}
+	{scope}: {change}	{scope}: {change}
+	{language} (not checked)	{language} (denetlenmiyor)
+	{language} is checked with this dictionary: {dictionary}.	{language} şu sözlükle denetleniyor: {dictionary}.
+	New documents: {language} (your choice)	Yeni belgeler: {language} (sizin seçiminiz)
+	New documents: {language} (follows the interface language)	Yeni belgeler: {language} (arayüz dilini izler)
+	New documents: {language}. This document changed too.	Yeni belgeler: {language}. Bu belge de değişti.
+	Follow the Interface Language	Arayüz dilini izle
+	Set As Default for New Documents	Yeni belgeler için varsayılan yap
+	Setting the default changes this document too.	Varsayılanı ayarlamak bu belgeyi de değiştirir.

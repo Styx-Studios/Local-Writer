@@ -589,7 +589,6 @@
 	Design	Thiết kế
 	Design Mode	Chế độ thiết kế
 	Detach Template	Gỡ mẫu đã đính kèm
-	Detect language automatically	Tự động phát hiện ngôn ngữ
 	Developer	Nhà phát triển
 	development build	bản phát triển
 	Diagonal	Chéo
@@ -1274,7 +1273,6 @@ template	Letter	Thư
 	Mark Entry…	Đánh dấu mục…
 	Mark grammar errors as you type	Đánh dấu lỗi ngữ pháp khi gõ
 	Mark Index Entry	Đánh dấu mục chỉ mục
-	Mark selected text as:	Đánh dấu chữ đã chọn là:
 	Mark\nCitation	Đánh dấu\ntrích dẫn
 	Mark\nEntry	Đánh dấu\nmục
 	Markdown (*.md)	Markdown (*.md)
@@ -1892,7 +1890,6 @@ template	Letter	Thư
 	Serbian (Latin)	Tiếng Serbia (chữ Latin)
 	Series name	Tên chuỗi
 	Series {n}	Chuỗi {n}
-	Set As Default	Đặt làm mặc định
 	Set Caret	Đặt con trỏ
 	Set Character Formatting	Đặt định dạng ký tự
 	Set Date	Đặt ngày
@@ -2027,6 +2024,8 @@ template	Letter	Thư
 	Space before: {pt} pt	Khoảng cách trước: {pt} pt
 	Spacing (pt):	Khoảng cách (pt):
 	Spanish (Mexico)	Tiếng Tây Ban Nha (Mexico)
+	Spanish (Latin America)	Tiếng Tây Ban Nha (Mỹ Latinh)
+	Spanish (Uruguay)	Tiếng Tây Ban Nha (Uruguay)
 	Spanish (Spain)	Tiếng Tây Ban Nha (Tây Ban Nha)
 	Sparse Matrices	Ma trận thưa
 	Special Characters	Ký tự đặc biệt
@@ -2420,7 +2419,6 @@ template	Letter	Thư
 	{key}+Click to follow link	{key}+Nhấp để mở liên kết
 	{kind}, {columns} × {rows}, {size} ({paper})	{kind}, {columns} × {rows}, {size} ({paper})
 	{language} (no dictionary)	{language} (không có từ điển)
-	{language} is now the document's default language.	{language} hiện là ngôn ngữ mặc định của tài liệu.
 	{language}: no dictionary found	{language}: không tìm thấy từ điển
 	{language}: Local Writer doesn't check spelling or grammar in this language yet.	{language}: Local Writer chưa soát chính tả và ngữ pháp cho ngôn ngữ này.
 	{language}: {file}	{language}: {file}
@@ -2474,3 +2472,16 @@ template	Letter	Thư
 	To choose the graphics by hand, set the environment variable WGPU_BACKEND to one of {backends} and open {app} again.	Để tự chọn đồ họa, hãy đặt biến môi trường WGPU_BACKEND thành một trong các giá trị {backends} rồi mở lại {app}.
 	The environment variable WGPU_BACKEND chose these graphics, so nothing else was tried. Remove it and open {app} again.	Biến môi trường WGPU_BACKEND đã chọn đồ họa này nên không thử gì khác. Hãy xóa biến đó rồi mở lại {app}.
 	The details are in this file:	Chi tiết nằm trong tệp này:
+	The whole document	Toàn bộ tài liệu
+	The selected text	Văn bản đã chọn
+	The text in {language}	Văn bản bằng {language}
+	Applies to: {scope}	Áp dụng cho: {scope}
+	{scope}: {change}	{scope}: {change}
+	{language} (not checked)	{language} (không kiểm tra)
+	{language} is checked with this dictionary: {dictionary}.	{language} được kiểm tra bằng từ điển này: {dictionary}.
+	New documents: {language} (your choice)	Tài liệu mới: {language} (do bạn chọn)
+	New documents: {language} (follows the interface language)	Tài liệu mới: {language} (theo ngôn ngữ giao diện)
+	New documents: {language}. This document changed too.	Tài liệu mới: {language}. Tài liệu này cũng đã thay đổi.
+	Follow the Interface Language	Theo ngôn ngữ giao diện
+	Set As Default for New Documents	Đặt làm mặc định cho tài liệu mới
+	Setting the default changes this document too.	Đặt mặc định cũng thay đổi tài liệu này.

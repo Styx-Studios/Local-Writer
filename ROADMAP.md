@@ -27,8 +27,10 @@ Independent fork of wordcraft (ArtCraft), rebranded for the Local suite. Version
   to send with it is refused with a message, never sent cut. "Write with AI" creates a new document or rewrites a
   copy next to the original.
 - Direct printing on the desktop (`craft-print`) and signed updates (`craft-update`).
-- Recovery of unsaved work (`docs/recovery.md`), Zotero (`docs/zotero.md`), Hunspell dictionaries
-  (`docs/spelling-dictionaries.md`).
+- Recovery of unsaved work (`docs/recovery.md`), Zotero (`docs/zotero.md`).
+- Spelling with the Portuguese and Spanish dictionaries that come with the app and any Hunspell one
+  installed; the proofing language of the selection, the document or new documents, kept in `.docx`
+  and `.odt` (`docs/spelling-dictionaries.md`).
 - Windows: Explorer's **New › Local Writer Document** (desktop and any folder) creates an empty `.docx`
   from `packaging/windows/new-document.docx`. Explorer only offers the New entry of an extension's own
   class, so **installing Local Writer makes it the owner of `.docx`** (also over Word); uninstalling gives

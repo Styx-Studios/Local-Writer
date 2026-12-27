@@ -632,7 +632,6 @@
 	Design	Načrt
 	Design Mode	Način načrtovanja
 	Detach Template	Odklopi predlogo
-	Detect language automatically	Samodejno zaznaj jezik
 	Developer	Razvijalec
 	development build	razvojna različica
 	Diagonal	Diagonalno
@@ -1357,7 +1356,6 @@
 	Mark Entry…	Označi vnos …
 	Mark grammar errors as you type	Označuj slovnične napake med tipkanjem
 	Mark Index Entry	Označi vnos stvarnega kazala
-	Mark selected text as:	Označi izbrano besedilo kot:
 	Mark\nCitation	Označi\ncitat
 	Mark\nEntry	Označi\nvnos
 	Markdown (*.md)	Markdown (*.md)
@@ -2030,7 +2028,6 @@
 	Series name	Ime niza
 	Series {n}	Niz {n}
 	Set	Nastavi
-	Set As Default	Nastavi kot privzeto
 	Set as Default	Nastavi kot privzeto
 	Set Caret	Nastavi kazalec
 	Set Character Formatting	Nastavi oblikovanje znakov
@@ -2174,6 +2171,8 @@
 	Spacing (pt):	Razmik (pt):
 	Spacing:	Razmik:
 	Spanish (Mexico)	Španščina (Mehika)
+	Spanish (Latin America)	Španščina (Latinska Amerika)
+	Spanish (Uruguay)	Španščina (Urugvaj)
 	Spanish (Spain)	Španščina (Španija)
 	Sparse Matrices	Redke matrike
 	Special Characters	Posebni znaki
@@ -2596,7 +2595,6 @@ preview	Title	Naslov
 	{key}+Click to follow link	{key}+klik za odpiranje povezave
 	{kind}, {columns} × {rows}, {size} ({paper})	{kind}, {columns} × {rows}, {size} ({paper})
 	{language} (no dictionary)	{language} (ni slovarja)
-	{language} is now the document's default language.	{language} je zdaj privzeti jezik dokumenta.
 	{language}: no dictionary found	{language}: slovar ni bil najden
 	{language}: Local Writer doesn't check spelling or grammar in this language yet.	{language}: Local Writer v tem jeziku še ne preverja črkovanja ali slovnice.
 	{language}: {file}	{language}: {file}
@@ -2650,3 +2648,16 @@ preview	Title	Naslov
 	To choose the graphics by hand, set the environment variable WGPU_BACKEND to one of {backends} and open {app} again.	Če želite grafiko izbrati ročno, nastavite spremenljivko okolja WGPU_BACKEND na eno od vrednosti {backends} in znova odprite {app}.
 	The environment variable WGPU_BACKEND chose these graphics, so nothing else was tried. Remove it and open {app} again.	To grafiko je izbrala spremenljivka okolja WGPU_BACKEND, zato nič drugega ni bilo poskušeno. Odstranite jo in znova odprite {app}.
 	The details are in this file:	Podrobnosti so v tej datoteki:
+	The whole document	Celoten dokument
+	The selected text	Izbrano besedilo
+	The text in {language}	Besedilo v jeziku: {language}
+	Applies to: {scope}	Velja za: {scope}
+	{scope}: {change}	{scope}: {change}
+	{language} (not checked)	{language} (brez preverjanja)
+	{language} is checked with this dictionary: {dictionary}.	{language}: preverjanje s tem slovarjem: {dictionary}.
+	New documents: {language} (your choice)	Novi dokumenti: {language} (vaša izbira)
+	New documents: {language} (follows the interface language)	Novi dokumenti: {language} (po jeziku vmesnika)
+	New documents: {language}. This document changed too.	Novi dokumenti: {language}. Spremenil se je tudi ta dokument.
+	Follow the Interface Language	Uporabljaj jezik vmesnika
+	Set As Default for New Documents	Nastavi kot privzeto za nove dokumente
+	Setting the default changes this document too.	Nastavitev privzetega jezika spremeni tudi ta dokument.

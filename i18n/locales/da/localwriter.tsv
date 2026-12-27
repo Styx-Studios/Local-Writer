@@ -619,7 +619,6 @@
 	Design	Design
 	Design Mode	Designtilstand
 	Detach Template	Frigør skabelon
-	Detect language automatically	Registrer sprog automatisk
 	Developer	Udvikler
 	development build	udviklingsversion
 	Diagonal	Diagonal
@@ -1263,7 +1262,6 @@
 	Mark Entry…	Markér element…
 	Mark grammar errors as you type	Markér grammatikfejl, mens du skriver
 	Mark Index Entry	Markér indekselement
-	Mark selected text as:	Markér valgt tekst som:
 	Mark\nCitation	Markér\ncitat
 	Mark\nEntry	Markér\npost
 	Markdown (*.md)	Markdown (*.md)
@@ -1878,7 +1876,6 @@
 	Series name	Serienavn
 	Series {n}	Serie {n}
 	Set	Angiv
-	Set As Default	Angiv som standard
 	Set Caret	Sæt indsættelsespunkt
 	Set Character Formatting	Angiv tegnformatering
 	Set Date	Angiv dato
@@ -2012,6 +2009,8 @@
 	Spacing (pt):	Afstand (pt):
 	Spacing:	Afstand:
 	Spanish (Mexico)	Spansk (Mexico)
+	Spanish (Latin America)	Spansk (Latinamerika)
+	Spanish (Uruguay)	Spansk (Uruguay)
 	Spanish (Spain)	Spansk (Spanien)
 	Sparse Matrices	Tyndt besatte matricer
 	Special	Særlige
@@ -2416,7 +2415,6 @@ preview	Title	Titel
 	{key}+Click to follow link	{key}+klik for at følge linket
 	{kind}, {columns} × {rows}, {size} ({paper})	{kind}, {columns} × {rows}, {size} ({paper})
 	{language} (no dictionary)	{language} (ingen ordbog)
-	{language} is now the document's default language.	{language} er nu dokumentets standardsprog.
 	{language}: no dictionary found	{language}: ingen ordbog fundet
 	{language}: Local Writer doesn't check spelling or grammar in this language yet.	{language}: Local Writer kontrollerer endnu ikke stavning eller grammatik på dette sprog.
 	{language}: {file}	{language}: {file}
@@ -2468,3 +2466,16 @@ preview	Title	Titel
 	To choose the graphics by hand, set the environment variable WGPU_BACKEND to one of {backends} and open {app} again.	Hvis du selv vil vælge grafikken, skal du sætte miljøvariablen WGPU_BACKEND til en af {backends} og åbne {app} igen.
 	The environment variable WGPU_BACKEND chose these graphics, so nothing else was tried. Remove it and open {app} again.	Miljøvariablen WGPU_BACKEND valgte denne grafik, så intet andet blev forsøgt. Fjern den, og åbn {app} igen.
 	The details are in this file:	Detaljerne findes i denne fil:
+	The whole document	Hele dokumentet
+	The selected text	Den markerede tekst
+	The text in {language}	Tekst på sproget {language}
+	Applies to: {scope}	Gælder for: {scope}
+	{scope}: {change}	{scope}: {change}
+	{language} (not checked)	{language} (kontrolleres ikke)
+	{language} is checked with this dictionary: {dictionary}.	{language} kontrolleres med denne ordbog: {dictionary}.
+	New documents: {language} (your choice)	Nye dokumenter: {language} (dit valg)
+	New documents: {language} (follows the interface language)	Nye dokumenter: {language} (følger grænsefladens sprog)
+	New documents: {language}. This document changed too.	Nye dokumenter: {language}. Dette dokument blev også ændret.
+	Follow the Interface Language	Følg grænsefladens sprog
+	Set As Default for New Documents	Angiv som standard for nye dokumenter
+	Setting the default changes this document too.	Når du angiver standarden, ændres dette dokument også.

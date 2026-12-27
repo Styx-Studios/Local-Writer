@@ -477,7 +477,6 @@
 	Design	Dizajn
 	Design Mode	Režim dizajna
 	Detach Template	Ukloni šablon
-	Detect language automatically	Automatski prepoznaj jezik
 	Developer	Programer
 	development build	razvojna verzija
 	Diagonal	Dijagonalno
@@ -1001,7 +1000,6 @@
 	Mark Entry…	Označi stavku…
 	Mark grammar errors as you type	Označavaj gramatičke greške tokom kucanja
 	Mark Index Entry	Označi stavku indeksa
-	Mark selected text as:	Označi izabrani tekst kao:
 	Mark\nCitation	Označi\ncitat
 	Mark\nEntry	Označi\nstavku
 	Markdown (*.md)	Markdown (*.md)
@@ -1551,7 +1549,6 @@
 	Serbian (Latin)	Srpski (latinica)
 	Series name	Naziv serije
 	Series {n}	Serija {n}
-	Set As Default	Postavi kao podrazumevano
 	Set Caret	Postavi kursor
 	Set Character Formatting	Postavi formatiranje znakova
 	Set Date	Postavi datum
@@ -1665,6 +1662,8 @@
 	Space before: {pt} pt	Razmak pre: {pt} pt
 	Spacing (pt):	Razmak (pt):
 	Spanish (Mexico)	Španski (Meksiko)
+	Spanish (Latin America)	Španski (Latinska Amerika)
+	Spanish (Uruguay)	Španski (Urugvaj)
 	Spanish (Spain)	Španski (Španija)
 	Special Characters	Specijalni znakovi
 	Specify height:	Zadaj visinu:
@@ -1974,7 +1973,6 @@
 	{key}+Click to follow link	{key}+klik za otvaranje veze
 	{kind}, {columns} × {rows}, {size} ({paper})	{kind}, {columns} × {rows}, {size} ({paper})
 	{language} (no dictionary)	{language} (nema rečnika)
-	{language} is now the document's default language.	{language} je sada podrazumevani jezik dokumenta.
 	{language}: no dictionary found	{language}: rečnik nije pronađen
 	{language}: Local Writer doesn't check spelling or grammar in this language yet.	{language}: Local Writer još ne proverava pravopis ni gramatiku na ovom jeziku.
 	{language}: {file}	{language}: {file}
@@ -2024,3 +2022,16 @@
 	To choose the graphics by hand, set the environment variable WGPU_BACKEND to one of {backends} and open {app} again.	Da biste sami izabrali grafiku, postavite promenljivu okruženja WGPU_BACKEND na jednu od vrednosti {backends} i ponovo otvorite {app}.
 	The environment variable WGPU_BACKEND chose these graphics, so nothing else was tried. Remove it and open {app} again.	Ovu grafiku je izabrala promenljiva okruženja WGPU_BACKEND, pa ništa drugo nije pokušano. Uklonite je i ponovo otvorite {app}.
 	The details are in this file:	Detalji su u ovoj datoteci:
+	The whole document	Ceo dokument
+	The selected text	Izabrani tekst
+	The text in {language}	Tekst na jeziku: {language}
+	Applies to: {scope}	Odnosi se na: {scope}
+	{scope}: {change}	{scope}: {change}
+	{language} (not checked)	{language} (ne proverava se)
+	{language} is checked with this dictionary: {dictionary}.	{language}: provera sa ovim rečnikom: {dictionary}.
+	New documents: {language} (your choice)	Novi dokumenti: {language} (vaš izbor)
+	New documents: {language} (follows the interface language)	Novi dokumenti: {language} (prema jeziku interfejsa)
+	New documents: {language}. This document changed too.	Novi dokumenti: {language}. Promenjen je i ovaj dokument.
+	Follow the Interface Language	Prati jezik interfejsa
+	Set As Default for New Documents	Postavi kao podrazumevano za nove dokumente
+	Setting the default changes this document too.	Postavljanje podrazumevanog jezika menja i ovaj dokument.

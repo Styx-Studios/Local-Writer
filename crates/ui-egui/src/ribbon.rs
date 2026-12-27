@@ -952,7 +952,7 @@ fn caret_char(app: &WordApp) -> localwriter_doc::resolve::ResolvedChar {
 }
 
 /// The language tag at the caret, resolved through the styles and the document default.
-fn caret_lang_tag(app: &WordApp) -> Option<String> {
+pub(crate) fn caret_lang_tag(app: &WordApp) -> Option<String> {
     caret_char(app).lang
 }
 
@@ -962,70 +962,34 @@ pub(crate) fn caret_no_proof(app: &WordApp) -> bool {
     caret_char(app).no_proof
 }
 
-/// Does LocalWriter check spelling and grammar in the caret's language at all (Bulgarian: no)?
-pub(crate) fn caret_language_proofed(app: &WordApp) -> bool {
-    localwriter_engine::proof::has_dictionary(caret_lang_tag(app).as_deref())
-}
+pub(crate) use crate::proof_language::language_menu;
 
-/// The Hunspell dictionary the caret's language needs but doesn't have (`pl_PL`), if any (#1167).
-pub(crate) fn caret_missing_dictionary(app: &WordApp) -> Option<&'static str> {
-    localwriter_engine::proof::missing_dictionary(caret_lang_tag(app).as_deref())
-}
-
-/// The dictionary file and reason when the caret's language has a dictionary installed that
-/// couldn't be read, so "no dictionary" would send the user to reinstall it for nothing (#2830).
-pub(crate) fn caret_unreadable_dictionary(app: &WordApp) -> Option<(std::path::PathBuf, String)> {
-    localwriter_engine::proof::unreadable_dictionary(caret_lang_tag(app).as_deref()).map(|(_, file, reason)| (file, reason))
-}
-
-/// Review › Language (and the status bar's language): set the selection's proofing language, or
-/// leave it unchecked. The current choice has a check mark; a language outside the short list
-/// (French, German…) shows checked above it. Set Proofing Language… opens the Language dialog
-/// with every language and Set As Default, and Language Preferences… opens Options › Language
-/// (#860: the short list alone left no way to pick French).
-pub(crate) fn language_menu(ui: &mut Ui, app: &mut WordApp) {
-    let st = app.session.run("format.state", &json!({})).unwrap_or_default();
-    // The selection's own language; else (nothing set on the text) the one it gets from its
-    // style or the document default, as the status bar shows.
-    let current = match st.get("lang") {
-        Some(Value::String(t)) => t.clone(),
-        Some(Value::Null) if app.session.sel.is_collapsed() => caret_lang_tag(app).unwrap_or_else(|| "en-US".into()),
-        _ => String::new(),
-    };
-    let no_proof = st.get("noProof").and_then(Value::as_bool).unwrap_or(false);
-    let listed = |tag: &str| {
-        current.eq_ignore_ascii_case(tag)
-            || (tag == "pl-PL" && current.eq_ignore_ascii_case("pl"))
-            || (tag == "pt-BR" && current.eq_ignore_ascii_case("pt"))
-            || (tag == "it-IT" && current.eq_ignore_ascii_case("it"))
-            || (tag == "hr-HR" && current.eq_ignore_ascii_case("hr"))
-            || (tag == "tr-TR" && current.eq_ignore_ascii_case("tr"))
-            || (tag == "cs-CZ" && localwriter_engine::proof::ProofLang::from_tag(Some(&current)) == localwriter_engine::proof::ProofLang::Cs)
-            || (tag == "id-ID" && localwriter_engine::proof::ProofLang::from_tag(Some(&current)) == localwriter_engine::proof::ProofLang::Id)
-            || (tag == "es-ES" && current.eq_ignore_ascii_case("es"))
-            || (tag == "en-US" && current.eq_ignore_ascii_case("en"))
-    };
-    let checks = language_checks(&current, listed);
-    if let Some(name) = checks.extra {
-        mi_check(ui, app, &name, true, "review.language", json!({"lang": current}));
-    }
-    for ((tag, name), on) in PROOFING_LANGUAGES.iter().zip(checks.listed) {
-        mi_check(ui, app, name, on, "review.language", json!({"lang": tag}));
-    }
-    ui.separator();
-    mi_check(ui, app, "Do Not Check Spelling or Grammar", no_proof, "review.language", json!({"noProof": !no_proof}));
-    ui.separator();
-    mi_check(ui, app, "Set Proofing Language…", false, "review.language", json!({}));
-    mi_check(ui, app, "Language Preferences…", false, "file.options", json!({"pane": "language"}));
+/// The Language menu's check marks for the `current` tag ([`language_checks`]): a listed language
+/// is checked by its own tag and by the bare or older ones that mean it.
+pub(crate) fn menu_checks(current: &str) -> LanguageChecks {
+    use localwriter_engine::proof::ProofLang;
+    let is = |tag: &str| current.eq_ignore_ascii_case(tag);
+    language_checks(current, |tag| {
+        is(tag)
+            || (tag == "pl-PL" && is("pl"))
+            || (tag == "pt-BR" && is("pt"))
+            || (tag == "it-IT" && is("it"))
+            || (tag == "hr-HR" && is("hr"))
+            || (tag == "tr-TR" && is("tr"))
+            || (tag == "cs-CZ" && ProofLang::from_tag(Some(current)) == ProofLang::Cs)
+            || (tag == "id-ID" && ProofLang::from_tag(Some(current)) == ProofLang::Id)
+            || (tag == "es-ES" && is("es"))
+            || (tag == "en-US" && is("en"))
+    })
 }
 
 /// The Language menu's check marks for the `current` tag: which short-list entries are checked
 /// (`listed` matches a tag), and the name of the current language when it is none of them,
 /// shown checked above. A language named like a short-list entry checks that entry, so no name
 /// shows twice.
-struct LanguageChecks {
-    extra: Option<String>,
-    listed: [bool; PROOFING_LANGUAGES.len()],
+pub(crate) struct LanguageChecks {
+    pub extra: Option<String>,
+    pub listed: [bool; PROOFING_LANGUAGES.len()],
 }
 
 fn language_checks(current: &str, listed: impl Fn(&str) -> bool) -> LanguageChecks {
@@ -1034,8 +998,17 @@ fn language_checks(current: &str, listed: impl Fn(&str) -> bool) -> LanguageChec
     LanguageChecks { extra: name.filter(|_| !on.contains(&true)), listed: on }
 }
 
-/// A menu item with a check mark when `checked` (the current choice of several).
-fn mi_check(ui: &mut Ui, app: &mut WordApp, label: &str, checked: bool, id: &str, params: Value) {
+/// A menu item that runs a command, with a check mark when `checked` (the current choice of
+/// several).
+pub(crate) fn mi_check(ui: &mut Ui, app: &mut WordApp, label: &str, checked: bool, id: &str, params: Value) {
+    if check_item(ui, app, tl!(label), checked, id) {
+        crate::widgets::run_from_ribbon(app, id, params);
+    }
+}
+
+/// [`mi_check`]'s item with a text already in the interface language: on when the command `id`
+/// is, true when it was picked (the menu closes; what it does is the caller's).
+pub(crate) fn check_item(ui: &mut Ui, app: &WordApp, text: &str, checked: bool, id: &str) -> bool {
     // A vector mark needs no font glyph; the empty atom keeps labels aligned.
     let mark = egui::Atom::paint(vec2(14.0, 14.0), move |ui, args| {
         if checked {
@@ -1045,11 +1018,11 @@ fn mi_check(ui: &mut Ui, app: &mut WordApp, label: &str, checked: bool, id: &str
         }
     });
     let enabled = crate::widgets::enabled(app, id);
-    let resp = ui.add_enabled(enabled, egui::Button::new((mark, tl!(label))).selected(checked).min_size(vec2(200.0, 0.0)));
-    if resp.clicked() {
-        crate::widgets::run_from_ribbon(app, id, params);
+    let picked = ui.add_enabled(enabled, egui::Button::new((mark, text)).selected(checked).min_size(vec2(200.0, 0.0))).clicked();
+    if picked {
         ui.close();
     }
+    picked
 }
 
 /// Word's text wrapping styles in menu order: label, model value, `arrange.wrap` parameter.

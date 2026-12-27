@@ -470,7 +470,6 @@
 	Design	Kujundus
 	Design Mode	Kujundusrežiim
 	Detach Template	Eemalda mall
-	Detect language automatically	Tuvasta keel automaatselt
 	Developer	Arendaja
 	development build	Arendusversioon
 	Dictionaries	Sõnastikud
@@ -992,7 +991,6 @@
 	Mark Entry…	Märgi kirje…
 	Mark grammar errors as you type	Märgi grammatikavead kirjutamise ajal
 	Mark Index Entry	Märgi registrikirje
-	Mark selected text as:	Märgi valitud tekst keeleks:
 	Mark\nCitation	Märgi\nõigusallikas
 	Mark\nEntry	Märgi\nregistrikirje
 	Markdown (*.md)	Markdown (*.md)
@@ -1538,7 +1536,6 @@
 	Serbian (Latin)	Serbia (ladina)
 	Series name	Sarja nimi
 	Series {n}	Sari {n}
-	Set As Default	Määra vaikeväärtuseks
 	Set Caret	Määra tekstikursor
 	Set Character Formatting	Määra märgivormindus
 	Set Date	Määra kuupäev
@@ -1651,6 +1648,8 @@
 	Space before: {pt} pt	Vahe enne: {pt} pt
 	Spacing (pt):	Vahe (pt):
 	Spanish (Mexico)	Hispaania (Mehhiko)
+	Spanish (Latin America)	Hispaania (Ladina-Ameerika)
+	Spanish (Uruguay)	Hispaania (Uruguay)
 	Spanish (Spain)	Hispaania (Hispaania)
 	Special Characters	Erimärgid
 	Specify height:	Määra kõrgus:
@@ -1959,7 +1958,6 @@
 	{key}+Click to follow link	Lingi avamiseks {key}+klõps
 	{kind}, {columns} × {rows}, {size} ({paper})	{kind}, {columns} × {rows}, {size} ({paper})
 	{language} (no dictionary)	{language} (sõnastik puudub)
-	{language} is now the document's default language.	{language} on nüüd dokumendi vaikekeel.
 	{language}: no dictionary found	{language}: sõnastikku ei leitud
 	{language}: Local Writer doesn't check spelling or grammar in this language yet.	{language}: Local Writer ei kontrolli selles keeles veel õigekirja ega grammatikat.
 	{language}: {file}	{language}: {file}
@@ -2009,3 +2007,16 @@
 	To choose the graphics by hand, set the environment variable WGPU_BACKEND to one of {backends} and open {app} again.	Graafika käsitsi valimiseks määrake keskkonnamuutuja WGPU_BACKEND väärtuseks üks järgmistest: {backends}. Seejärel avage {app} uuesti.
 	The environment variable WGPU_BACKEND chose these graphics, so nothing else was tried. Remove it and open {app} again.	Selle graafika valis keskkonnamuutuja WGPU_BACKEND, seega midagi muud ei proovitud. Eemaldage see ja avage {app} uuesti.
 	The details are in this file:	Üksikasjad on selles failis:
+	The whole document	Kogu dokument
+	The selected text	Valitud tekst
+	The text in {language}	Tekst keeles: {language}
+	Applies to: {scope}	Kehtib: {scope}
+	{scope}: {change}	{scope}: {change}
+	{language} (not checked)	{language} (ei kontrollita)
+	{language} is checked with this dictionary: {dictionary}.	{language}: kontroll selle sõnastikuga: {dictionary}.
+	New documents: {language} (your choice)	Uued dokumendid: {language} (teie valik)
+	New documents: {language} (follows the interface language)	Uued dokumendid: {language} (kasutajaliidese keele järgi)
+	New documents: {language}. This document changed too.	Uued dokumendid: {language}. Ka see dokument muutus.
+	Follow the Interface Language	Järgi kasutajaliidese keelt
+	Set As Default for New Documents	Määra uute dokumentide vaikekeeleks
+	Setting the default changes this document too.	Vaikekeele määramine muudab ka seda dokumenti.

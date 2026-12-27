@@ -15,6 +15,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use localwriter_doc::section::LineNumberRestart;
+use localwriter_engine::cmd::language::Scope;
 use localwriter_engine::cmd::mailings::{ENVELOPE_SIZES, LABEL_PRODUCTS};
 use localwriter_engine::cmd::objects::fit_size;
 
@@ -415,7 +416,7 @@ fn manual_ui(app: &mut WordApp, ui: &mut Ui, f: &mut ManualForm) -> bool {
 // Language
 
 /// Proofing languages offered, by BCP 47 tag, with their English names (translated for display).
-pub const LANGUAGES: [(&str, &str); 38] = [
+pub const LANGUAGES: [(&str, &str); 39] = [
     ("en-US", "English (United States)"),
     ("en-GB", "English (United Kingdom)"),
     ("en-AU", "English (Australia)"),
@@ -441,6 +442,7 @@ pub const LANGUAGES: [(&str, &str); 38] = [
     ("et-EE", "Estonian"),
     ("pl-PL", "Polish"),
     ("cs-CZ", "Czech"),
+    ("hr-HR", "Croatian"),
     ("uk-UA", "Ukrainian"),
     ("ru-RU", "Russian"),
     ("sr-Cyrl-RS", "Serbian (Cyrillic)"),
@@ -462,7 +464,18 @@ pub const LANGUAGES: [(&str, &str); 38] = [
 pub struct LanguageForm {
     pub lang: String,
     pub no_proof: bool,
-    pub detect: bool,
+    /// What OK applies to: `selection`, `sameLanguage` or `document` (`review.language`).
+    pub scope: String,
+    /// The language and "do not check" the dialog showed before anything was chosen: OK changes
+    /// only what the user did, so ticking the box over text in two languages keeps both.
+    #[serde(skip)]
+    shown: (String, bool),
+    /// A language was clicked in the list, be it the one already shown.
+    #[serde(skip)]
+    picked: bool,
+    /// Drawn already: the list opened with its language in view.
+    #[serde(skip)]
+    drawn: bool,
 }
 
 impl LanguageForm {
@@ -471,50 +484,107 @@ impl LanguageForm {
         let style = s.doc.para_at(&s.sel.focus).and_then(|p| p.props.style.as_deref());
         let here = s.doc.styles.resolve_char(style, &s.typing_props());
         let lang = here.lang.unwrap_or_else(|| "en-US".into());
-        LanguageForm { lang, no_proof: here.no_proof, detect: s.prefs.detect_language }
+        let scope = localwriter_engine::cmd::language::reach(s).scope.name().to_string();
+        LanguageForm { shown: (lang.clone(), here.no_proof), lang, no_proof: here.no_proof, scope, picked: false, drawn: false }
     }
 
-    /// `review.language` parameters for OK.
-    pub fn params(&self) -> Value {
-        json!({"lang": self.lang, "noProof": self.no_proof, "detect": self.detect})
+    fn scope(&self) -> Scope {
+        match self.scope.as_str() {
+            "selection" => Scope::Selection,
+            "sameLanguage" => Scope::SameLanguage,
+            _ => Scope::Document,
+        }
+    }
+
+    /// The language to set, if the user chose one.
+    fn chosen(&self) -> Option<&str> {
+        self.picked.then_some(self.lang.as_str())
+    }
+
+    /// "Do not check", if the user changed it. Choosing a language for text that wasn't checked
+    /// says nothing of it: the box is there to say it.
+    fn checking(&self) -> Option<bool> {
+        (self.no_proof != self.shown.1).then_some(self.no_proof)
     }
 }
 
-/// A language's name in the interface language (the tag itself when we don't know it).
-fn language_name(tag: &str) -> String {
-    LANGUAGES.iter().find(|(t, _)| t.eq_ignore_ascii_case(tag)).map(|(_, n)| tl!(n).to_string()).unwrap_or_else(|| tag.to_string())
+/// What the change applies to: the choice between the whole document and what is selected (or the
+/// caret's language), or its name when there is nothing to choose.
+fn language_scope(ui: &mut Ui, f: &mut LanguageForm, r: &localwriter_engine::cmd::language::Reach) {
+    use crate::proof_language::scope_name;
+    if r.scope == Scope::Document {
+        f.scope = Scope::Document.name().into();
+        ui.label(crate::i18n::fmt(tl!("Applies to: {scope}"), &[("scope", &scope_name(r, Scope::Document))]));
+        return;
+    }
+    let before = f.scope();
+    ui.horizontal_wrapped(|ui| {
+        ui.label(tl!("Apply to:"));
+        for sc in [r.scope, Scope::Document] {
+            if ui.radio(f.scope() == sc, scope_name(r, sc)).clicked() {
+                f.scope = sc.name().into();
+            }
+        }
+    });
+    // The list shows the language of what is chosen, until the user picks one.
+    if f.scope() != before && !f.picked {
+        let now = if f.scope() == Scope::Document { &r.main } else { &r.here };
+        f.lang.clone_from(now);
+        f.shown.0.clone_from(now);
+    }
 }
 
 fn language_ui(app: &mut WordApp, ui: &mut Ui, f: &mut LanguageForm) -> bool {
-    ui.label(tl!("Mark selected text as:"));
-    let mut list: Vec<(String, String)> = LANGUAGES.iter().map(|(t, _)| (t.to_string(), language_name(t))).collect();
+    use crate::proof_language as pl;
+    let reach = pl::reach_now(ui, app);
+    language_scope(ui, f, &reach);
+    ui.add_space(4.0);
+    let mut list: Vec<(String, String)> = LANGUAGES.iter().map(|(t, _)| (t.to_string(), pl::marked_name(t))).collect();
     if !LANGUAGES.iter().any(|(t, _)| t.eq_ignore_ascii_case(&f.lang)) {
-        list.push((f.lang.clone(), f.lang.clone()));
+        list.push((f.lang.clone(), pl::marked_name(&f.lang)));
     }
     list.sort_by_key(|a| a.1.to_lowercase());
     egui::Frame::NONE.stroke(egui::Stroke::new(1.0, crate::theme::Tokens::get(ui.ctx()).border_strong)).inner_margin(4.0).show(ui, |ui| {
-        egui::ScrollArea::vertical().max_height(220.0).min_scrolled_height(220.0).show(ui, |ui| {
-            ui.set_min_width(300.0);
+        egui::ScrollArea::vertical().max_height(180.0).min_scrolled_height(180.0).show(ui, |ui| {
+            ui.set_min_width(360.0);
             for (tag, name) in &list {
                 let on = f.lang.eq_ignore_ascii_case(tag);
                 let r = ui.selectable_label(on, name.as_str());
                 if r.clicked() {
                     f.lang = tag.clone();
+                    f.picked = true;
+                }
+                if on && !f.drawn {
+                    r.scroll_to_me(Some(egui::Align::Center));
+                    // The keyboard comes to the dialog: the page behind keeps Tab for itself.
+                    crate::dialogs::focus_on_open(ui, &r);
                 }
             }
         });
     });
+    f.drawn = true;
+    ui.add_space(4.0);
+    ui.scope(|ui| {
+        ui.set_max_width(372.0);
+        ui.add(egui::Label::new(egui::RichText::new(pl::checking_note(&f.lang)).small().weak()).wrap());
+    });
     ui.add_space(4.0);
     ui.checkbox(&mut f.no_proof, tl!("Do not check spelling or grammar"));
-    ui.checkbox(&mut f.detect, tl!("Detect language automatically"));
-    ui.add_space(4.0);
-    let set_default = ui.button(tl!("Set As Default")).clicked();
-    if set_default && run(app, "review.language", json!({"lang": f.lang, "default": true, "detect": f.detect})) {
-        app.status(crate::i18n::fmt(tl!("{language} is now the document's default language."), &[("language", &language_name(&f.lang))]));
-    }
+    ui.separator();
+    ui.label(pl::new_documents_line(app));
+    ui.horizontal_wrapped(|ui| {
+        if ui.button(tl!("Set As Default for New Documents")).clicked() && pl::set_default(app, &f.lang) {
+            // Done: OK has nothing left to change, unless something else is chosen now.
+            f.shown.0.clone_from(&f.lang);
+            f.picked = false;
+        }
+        pl::follow_interface_button(ui, app);
+    });
+    ui.label(egui::RichText::new(tl!("Setting the default changes this document too.")).small().weak());
     let (ok, cancel) = buttons(ui, "OK", true);
     if ok {
-        return run(app, "review.language", f.params());
+        let (lang, checking) = (f.chosen(), f.checking());
+        return (lang.is_none() && checking.is_none()) || pl::change(app, f.scope(), lang, checking);
     }
     cancel
 }
@@ -752,12 +822,6 @@ impl FormulaForm {
         Some(FormulaForm { formula: formula.into() })
     }
 
-    /// Paste function: `NAME()` at the end of the formula.
-    pub fn paste(&mut self, name: &str) {
-        self.formula.push_str(name);
-        self.formula.push_str("()");
-    }
-
     /// `table.formula` parameters for OK.
     pub fn params(&self) -> Value {
         json!({"formula": self.formula.trim()})
@@ -766,7 +830,7 @@ impl FormulaForm {
 
 fn formula_ui(app: &mut WordApp, ui: &mut Ui, f: &mut FormulaForm) -> bool {
     let formula_label = ui.label(tl!("Formula:"));
-    ui.add(egui::TextEdit::singleline(&mut f.formula).desired_width(300.0)).labelled_by(formula_label.id);
+    let field = ui.add(egui::TextEdit::singleline(&mut f.formula).desired_width(300.0)).labelled_by(formula_label.id).id;
     ui.add_space(4.0);
     ui.horizontal(|ui| {
         let paste_label = ui.label(tl!("Paste function:"));
@@ -784,7 +848,8 @@ fn formula_ui(app: &mut WordApp, ui: &mut Ui, f: &mut FormulaForm) -> bool {
             .response
             .labelled_by(paste_label.id);
         if let Some(name) = picked {
-            f.paste(name);
+            // At the end of the formula.
+            crate::widgets::append_to_field(ui.ctx(), field, &mut f.formula, &format!("{name}()"));
         }
     });
     let ready = f.formula.trim().starts_with('=') && f.formula.trim().len() > 1;
@@ -1611,15 +1676,17 @@ mod tests {
         assert_eq!(a.run("review.language", json!({})).unwrap(), json!({"pending": "language"}));
         let LayoutDialog::Language(mut f) = form(&mut a) else { panic!("language") };
         assert_eq!(f.lang, "en-US");
+        assert_eq!(f.scope, "selection");
         f.lang = "sr-Latn-RS".into();
+        f.picked = true;
         f.no_proof = true;
-        a.run("review.language", f.params()).unwrap();
+        assert!(crate::proof_language::change(&mut a, f.scope(), f.chosen(), f.checking()));
         let c = a.session.typing_props();
         assert_eq!((c.lang.as_deref(), c.no_proof), (Some("sr-Latn-RS"), Some(true)));
         a.run("review.language", json!({"lang": "fr-FR", "default": true})).unwrap();
         assert_eq!(a.session.doc.styles.default_chr.lang.as_deref(), Some("fr-FR"));
         assert!(a.dialog.is_none());
-        assert_eq!(language_name("xx-YY"), "xx-YY", "an unknown tag shows as itself");
+        assert_eq!(crate::proof_language::shown_name("xx-YY"), "xx-YY", "an unknown tag shows as itself");
     }
 
     /// #2717: language and no-proof can come from defaults or either kind of style.
@@ -1684,8 +1751,8 @@ mod tests {
         let state = h.state_mut().run("format.state", json!({})).unwrap();
         assert_eq!(state["lang"], "en-GB");
         assert_eq!(state["noProof"], true);
-        h.state_mut().run("edit.undo", json!({})).unwrap();
-        assert_eq!(h.state().session.doc, before, "one undo restores the inherited formatting");
+        assert_eq!(h.state().session.doc, before, "nothing was chosen, so nothing changed");
+        assert!(!h.state().session.can_undo(), "nor is there a step to undo");
     }
 
     /// Set As Default and OK persist the chosen proofing language in a fresh app.
@@ -1694,7 +1761,10 @@ mod tests {
         use egui_kittest::kittest::Queryable;
         let mut a = app();
         a.ui.language = "en".into();
-        a.dialog = Some(Dialog::Layout(Box::new(LayoutDialog::Language(LanguageForm { lang: "fr-FR".into(), no_proof: false, detect: false }))));
+        a.run("review.language", json!({})).unwrap();
+        let Some(Dialog::Layout(d)) = &mut a.dialog else { panic!("no dialog") };
+        let LayoutDialog::Language(f) = d.as_mut() else { panic!("language") };
+        (f.lang, f.picked) = ("fr-FR".into(), true);
         let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1440.0, 900.0)).build_ui_state(
             |ui, app: &mut WordApp| {
                 app.logic(&ui.ctx().clone());
@@ -1703,7 +1773,7 @@ mod tests {
             a,
         );
         h.run_steps(3);
-        h.get_by_label("Set As Default").click();
+        h.get_by_label("Set As Default for New Documents").click();
         h.run_steps(3);
         h.get_by_label("OK").click();
         h.run_steps(3);
@@ -1712,7 +1782,6 @@ mod tests {
         b.apply_prefs(serde_json::from_slice(&saved).unwrap());
         b.logic(&egui::Context::default());
         assert_eq!(LanguageForm::read(&b).lang, "fr-FR");
-        assert!(!b.session.prefs.detect_language);
         assert!(!b.session.dirty && !b.session.can_undo());
         b.run("file.new", json!({})).unwrap();
         assert_eq!(LanguageForm::read(&b).lang, "fr-FR");
@@ -1777,9 +1846,6 @@ mod tests {
         assert!(fields(&a).is_empty(), "nothing inserted yet");
         let LayoutDialog::Formula(mut f) = form(&mut a) else { panic!("formula") };
         assert_eq!(f.formula, "=SUM(ABOVE)");
-        f.formula = "=".into();
-        f.paste("MAX");
-        assert_eq!(f.formula, "=MAX()");
         f.formula = "=MAX(ABOVE)".into();
         a.run("table.formula", f.params()).unwrap();
         assert_eq!(fields(&a), [("=MAX(ABOVE)".to_string(), "4".to_string())]);

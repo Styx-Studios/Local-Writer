@@ -491,7 +491,6 @@
 	Design	設計
 	Design Mode	設計模式
 	Detach Template	中斷範本連結
-	Detect language automatically	自動偵測語言
 	Developer	開發人員
 	development build	開發版本
 	Diagonal	斜向
@@ -1026,7 +1025,6 @@
 	Mark Entry…	標記項目…
 	Mark grammar errors as you type	輸入時標示文法錯誤
 	Mark Index Entry	標記索引項目
-	Mark selected text as:	將選取的文字標示為：
 	Mark\nCitation	標記引文
 	Mark\nEntry	標記項目
 	Markdown (*.md)	Markdown (*.md)
@@ -1590,7 +1588,6 @@
 	Serbian (Latin)	塞爾維亞文（拉丁文）
 	Series name	數列名稱
 	Series {n}	數列 {n}
-	Set As Default	設為預設值
 	Set as Default	設定為預設值
 	Set Caret	設定游標
 	Set Character Formatting	設定字元格式
@@ -1710,6 +1707,8 @@
 	Space before: {pt} pt	段落前間距：{pt} 點
 	Spacing (pt):	間距（點）：
 	Spanish (Mexico)	西班牙文（墨西哥）
+	Spanish (Latin America)	西班牙文（拉丁美洲）
+	Spanish (Uruguay)	西班牙文（烏拉圭）
 	Spanish (Spain)	西班牙文（西班牙）
 	Special	特殊字元
 	Special Characters	特殊字元
@@ -2024,7 +2023,6 @@
 	{key}+Click to follow link	按住 {key} 並按一下以追蹤連結
 	{kind}, {columns} × {rows}, {size} ({paper})	{kind}，{columns} × {rows}，{size}（{paper}）
 	{language} (no dictionary)	{language}（無字典）
-	{language} is now the document's default language.	{language} 現在是此文件的預設語言。
 	{language}: no dictionary found	{language}：找不到字典
 	{language}: Local Writer doesn't check spelling or grammar in this language yet.	{language}：Local Writer 暫不檢查此語言的拼字和文法
 	{language}: {file}	{language}：{file}
@@ -2074,3 +2072,16 @@
 	To choose the graphics by hand, set the environment variable WGPU_BACKEND to one of {backends} and open {app} again.	若要手動選擇圖形方式，請將環境變數 WGPU_BACKEND 設為 {backends} 其中之一，然後重新開啟 {app}。
 	The environment variable WGPU_BACKEND chose these graphics, so nothing else was tried. Remove it and open {app} again.	這種圖形方式由環境變數 WGPU_BACKEND 選定，因此沒有嘗試其他方式。請移除該變數，然後重新開啟 {app}。
 	The details are in this file:	詳細資料在這個檔案中：
+	The whole document	整份文件
+	The selected text	選取的文字
+	The text in {language}	{language}文字
+	Applies to: {scope}	套用至：{scope}
+	{scope}: {change}	{scope}：{change}
+	{language} (not checked)	{language}（不檢查）
+	{language} is checked with this dictionary: {dictionary}.	檢查{language}所用的字典：{dictionary}。
+	New documents: {language} (your choice)	新文件：{language}（您的選擇）
+	New documents: {language} (follows the interface language)	新文件：{language}（跟隨介面語言）
+	New documents: {language}. This document changed too.	新文件：{language}。此文件也已變更。
+	Follow the Interface Language	跟隨介面語言
+	Set As Default for New Documents	設為新文件的預設語言
+	Setting the default changes this document too.	設定預設語言也會變更此文件。

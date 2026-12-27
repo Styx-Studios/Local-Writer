@@ -677,7 +677,6 @@
 	Design	Design
 	Design Mode	Mod proiectare
 	Detach Template	Detașare șablon
-	Detect language automatically	Detectează automat limba
 	Developer	Dezvoltator
 	development build	versiune de dezvoltare
 	Diagonal	Diagonală
@@ -1449,7 +1448,6 @@ template	Letter	Scrisoare
 	Mark Entry…	Marcare intrare…
 	Mark grammar errors as you type	Marcați erorile de gramatică pe măsură ce scrieți
 	Mark Index Entry	Marcare intrare de index
-	Mark selected text as:	Marcați textul selectat ca:
 	Mark\nCitation	Marcare\ncitare
 	Mark\nEntry	Marcare\nintrare
 	Markdown (*.md)	Markdown (*.md)
@@ -2166,7 +2164,6 @@ template	Letter	Scrisoare
 	Series name	Numele seriei
 	Series {n}	Seria {n}
 	Set	Setare
-	Set As Default	Setare ca implicit
 	Set as Default	Setare ca implicit
 	Set Caret	Setare cursor
 	Set Character Formatting	Setare formatare caractere
@@ -2313,6 +2310,8 @@ template	Letter	Scrisoare
 	Spacing (pt):	Spațiere (pt):
 	Spacing:	Spațiere:
 	Spanish (Mexico)	Spaniolă (Mexic)
+	Spanish (Latin America)	Spaniolă (America Latină)
+	Spanish (Uruguay)	Spaniolă (Uruguay)
 	Spanish (Spain)	Spaniolă (Spania)
 	Sparse Matrices	Matrice rare
 	Special	Special
@@ -2766,7 +2765,6 @@ preview	Title	Titlu
 	{key}+Click to follow link	{key}+clic pentru a urma linkul
 	{kind}, {columns} × {rows}, {size} ({paper})	{kind}, {columns} × {rows}, {size} ({paper})
 	{language} (no dictionary)	{language} (fără dicționar)
-	{language} is now the document's default language.	{language} este acum limba implicită a documentului.
 	{language}: no dictionary found	{language}: nu s-a găsit niciun dicționar
 	{language}: Local Writer doesn't check spelling or grammar in this language yet.	{language}: Local Writer nu verifică încă ortografia și gramatica în această limbă.
 	{language}: {file}	{language}: {file}
@@ -2820,3 +2818,16 @@ preview	Title	Titlu
 	To choose the graphics by hand, set the environment variable WGPU_BACKEND to one of {backends} and open {app} again.	Pentru a alege grafica manual, setați variabila de mediu WGPU_BACKEND la una dintre valorile {backends} și deschideți din nou {app}.
 	The environment variable WGPU_BACKEND chose these graphics, so nothing else was tried. Remove it and open {app} again.	Variabila de mediu WGPU_BACKEND a ales această grafică, așa că nu s-a încercat altceva. Eliminați-o și deschideți din nou {app}.
 	The details are in this file:	Detaliile sunt în acest fișier:
+	The whole document	Tot documentul
+	The selected text	Textul selectat
+	The text in {language}	Text în limba: {language}
+	Applies to: {scope}	Se aplică la: {scope}
+	{scope}: {change}	{scope}: {change}
+	{language} (not checked)	{language} (neverificată)
+	{language} is checked with this dictionary: {dictionary}.	{language}: verificare cu acest dicționar: {dictionary}.
+	New documents: {language} (your choice)	Documente noi: {language} (alegerea dvs.)
+	New documents: {language} (follows the interface language)	Documente noi: {language} (urmează limba interfeței)
+	New documents: {language}. This document changed too.	Documente noi: {language}. S-a schimbat și acest document.
+	Follow the Interface Language	Urmează limba interfeței
+	Set As Default for New Documents	Setare ca implicită pentru documente noi
+	Setting the default changes this document too.	Setarea limbii implicite schimbă și acest document.

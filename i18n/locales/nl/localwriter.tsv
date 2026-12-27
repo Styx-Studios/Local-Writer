@@ -606,7 +606,6 @@
 	Design	Ontwerp
 	Design Mode	Ontwerpmodus
 	Detach Template	Sjabloon loskoppelen
-	Detect language automatically	Taal automatisch detecteren
 	Developer	Ontwikkelaar
 	development build	ontwikkelbuild
 	Diagonal Dots	Diagonale punten
@@ -1260,7 +1259,6 @@
 	Mark Entry…	Item markeren…
 	Mark grammar errors as you type	Grammaticafouten markeren tijdens het typen
 	Mark Index Entry	Indexitem markeren
-	Mark selected text as:	Geselecteerde tekst markeren als:
 	Mark\nCitation	Citaat\nmarkeren
 	Mark\nEntry	Item\nmarkeren
 	Markdown (*.md)	Markdown (*.md)
@@ -1872,7 +1870,6 @@
 	Series name	Reeksnaam
 	Series {n}	Reeks {n}
 	Set	Instellen
-	Set As Default	Instellen als standaard
 	Set as Default	Instellen als standaard
 	Set Caret	Invoegteken plaatsen
 	Set Character Formatting	Tekstopmaak instellen
@@ -2006,6 +2003,8 @@
 	Spacing (pt):	Afstand (pt):
 	Spacing:	Afstand:
 	Spanish (Mexico)	Spaans (Mexico)
+	Spanish (Latin America)	Spaans (Latijns-Amerika)
+	Spanish (Uruguay)	Spaans (Uruguay)
 	Spanish (Spain)	Spaans (Spanje)
 	Sparse Matrices	IJle matrices
 	Special	Speciaal
@@ -2402,7 +2401,6 @@ preview	Title	Titel
 	{key}+Click to follow link	{key}+klik om de koppeling te volgen
 	{kind}, {columns} × {rows}, {size} ({paper})	{kind}, {columns} × {rows}, {size} ({paper})
 	{language} (no dictionary)	{language} (geen woordenboek)
-	{language} is now the document's default language.	{language} is nu de standaardtaal van het document.
 	{language}: no dictionary found	{language}: geen woordenboek gevonden
 	{language}: Local Writer doesn't check spelling or grammar in this language yet.	{language}: Local Writer controleert in deze taal nog geen spelling of grammatica.
 	{language}: {file}	{language}: {file}
@@ -2456,3 +2454,16 @@ preview	Title	Titel
 	To choose the graphics by hand, set the environment variable WGPU_BACKEND to one of {backends} and open {app} again.	Als u de grafische weergave zelf wilt kiezen, stelt u de omgevingsvariabele WGPU_BACKEND in op een van {backends} en opent u {app} opnieuw.
 	The environment variable WGPU_BACKEND chose these graphics, so nothing else was tried. Remove it and open {app} again.	De omgevingsvariabele WGPU_BACKEND heeft deze grafische weergave gekozen, dus er is niets anders geprobeerd. Verwijder de variabele en open {app} opnieuw.
 	The details are in this file:	De details staan in dit bestand:
+	The whole document	Het hele document
+	The selected text	De geselecteerde tekst
+	The text in {language}	Tekst in de taal {language}
+	Applies to: {scope}	Van toepassing op: {scope}
+	{scope}: {change}	{scope}: {change}
+	{language} (not checked)	{language} (niet gecontroleerd)
+	{language} is checked with this dictionary: {dictionary}.	{language} wordt gecontroleerd met dit woordenboek: {dictionary}.
+	New documents: {language} (your choice)	Nieuwe documenten: {language} (uw keuze)
+	New documents: {language} (follows the interface language)	Nieuwe documenten: {language} (volgt de taal van de interface)
+	New documents: {language}. This document changed too.	Nieuwe documenten: {language}. Dit document is ook gewijzigd.
+	Follow the Interface Language	Taal van de interface volgen
+	Set As Default for New Documents	Als standaard instellen voor nieuwe documenten
+	Setting the default changes this document too.	De standaard instellen wijzigt ook dit document.

@@ -677,7 +677,6 @@
 	Design	დიზაინი
 	Design Mode	დიზაინის რეჟიმი
 	Detach Template	შაბლონის მოხსნა
-	Detect language automatically	ენის ავტომატური ამოცნობა
 	Developer	დეველოპერი
 	development build	დეველოპერული ვერსია
 	Diagonal	დიაგონალური
@@ -1450,7 +1449,6 @@ template	Letter	წერილი
 	Mark Entry…	ჩანაწერის მარკირება…
 	Mark grammar errors as you type	გრამატიკული შეცდომების მონიშვნა აკრეფისას
 	Mark Index Entry	ინდექსის ჩანაწერის მარკირება
-	Mark selected text as:	მონიშნული ტექსტის ენა:
 	Mark\nCitation	ციტატის\nმარკირება
 	Mark\nEntry	ჩანაწერის\nმარკირება
 	Markdown (*.md)	Markdown (*.md)
@@ -2168,7 +2166,6 @@ template	Letter	წერილი
 	Series name	სერიის სახელი
 	Series {n}	სერია {n}
 	Set	დაყენება
-	Set As Default	ნაგულისხმევად დაყენება
 	Set as Default	ნაგულისხმევად დაყენება
 	Set Caret	კურსორის დაყენება
 	Set Character Formatting	სიმბოლოს ფორმატირების დაყენება
@@ -2315,6 +2312,8 @@ template	Letter	წერილი
 	Spacing (pt):	ინტერვალი (პტ):
 	Spacing:	ინტერვალი:
 	Spanish (Mexico)	ესპანური (მექსიკა)
+	Spanish (Latin America)	ესპანური (ლათინური ამერიკა)
+	Spanish (Uruguay)	ესპანური (ურუგვაი)
 	Spanish (Spain)	ესპანური (ესპანეთი)
 	Sparse Matrices	იშვიათი მატრიცები
 	Special	სპეციალური
@@ -2769,7 +2768,6 @@ preview	Title	სათაური
 	{key}+Click to follow link	{key}+დაწკაპუნება ბმულზე გადასასვლელად
 	{kind}, {columns} × {rows}, {size} ({paper})	{kind}, {columns} × {rows}, {size} ({paper})
 	{language} (no dictionary)	{language} (ლექსიკონის გარეშე)
-	{language} is now the document's default language.	{language} ახლა დოკუმენტის ნაგულისხმევი ენაა.
 	{language}: no dictionary found	{language}: ლექსიკონი ვერ მოიძებნა
 	{language}: Local Writer doesn't check spelling or grammar in this language yet.	{language}: Local Writer ამ ენაზე მართლწერასა და გრამატიკას ჯერ არ ამოწმებს.
 	{language}: {file}	{language}: {file}
@@ -2823,3 +2821,16 @@ preview	Title	სათაური
 	To choose the graphics by hand, set the environment variable WGPU_BACKEND to one of {backends} and open {app} again.	გრაფიკის ხელით ასარჩევად გარემოს ცვლადს WGPU_BACKEND მიანიჭეთ ერთ-ერთი მნიშვნელობა: {backends} და ხელახლა გახსენით {app}.
 	The environment variable WGPU_BACKEND chose these graphics, so nothing else was tried. Remove it and open {app} again.	ეს გრაფიკა გარემოს ცვლადმა WGPU_BACKEND აირჩია, ამიტომ სხვა არაფერი უცდიათ. წაშალეთ ის და ხელახლა გახსენით {app}.
 	The details are in this file:	დეტალები ამ ფაილშია:
+	The whole document	მთელი დოკუმენტი
+	The selected text	მონიშნული ტექსტი
+	The text in {language}	ტექსტი ენაზე: {language}
+	Applies to: {scope}	ვრცელდება: {scope}
+	{scope}: {change}	{scope}: {change}
+	{language} (not checked)	{language} (არ მოწმდება)
+	{language} is checked with this dictionary: {dictionary}.	{language} მოწმდება ამ ლექსიკონით: {dictionary}.
+	New documents: {language} (your choice)	ახალი დოკუმენტები: {language} (თქვენი არჩევანი)
+	New documents: {language} (follows the interface language)	ახალი დოკუმენტები: {language} (ინტერფეისის ენის მიხედვით)
+	New documents: {language}. This document changed too.	ახალი დოკუმენტები: {language}. ეს დოკუმენტიც შეიცვალა.
+	Follow the Interface Language	ინტერფეისის ენის მიყოლა
+	Set As Default for New Documents	ახალი დოკუმენტებისთვის ნაგულისხმევად დაყენება
+	Setting the default changes this document too.	ნაგულისხმევის დაყენება ამ დოკუმენტსაც ცვლის.

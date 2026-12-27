@@ -166,7 +166,8 @@ pub fn page(app: &mut WordApp, ui: &mut Ui) {
         ui.painter().rect_filled(line, 0.0, t.border);
         ui.add_space(20.0);
         ui.vertical(|ui| {
-            ui.set_max_width(640.0);
+            // Narrower than that, the text wraps at the window's edge.
+            ui.set_max_width(ui.available_width().clamp(200.0, 640.0));
             match current.as_str() {
                 "display" => display(app, ui),
                 "proofing" => proofing(app, ui),
@@ -479,17 +480,24 @@ fn language(app: &mut WordApp, ui: &mut Ui) {
     // #414 (detect the document's language) goes here.
     ui.add_space(8.0);
     section(ui, "Proofing language");
-    let lang = crate::ribbon::caret_language(app);
     let text = if crate::ribbon::caret_no_proof(app) {
         tl!("The text at the insertion point is marked Do not check spelling or grammar.").to_string()
-    } else if !crate::ribbon::caret_language_proofed(app) {
-        crate::i18n::fmt(tl!("{language}: Local Writer doesn't check spelling or grammar in this language yet."), &[("language", &lang)])
     } else {
-        let unreadable = crate::ribbon::caret_unreadable_dictionary(app);
-        crate::chrome::dictionary_problem(&lang, &unreadable, crate::ribbon::caret_missing_dictionary(app))
-            .unwrap_or_else(|| crate::i18n::fmt(tl!("Spelling and grammar are checked in {language}."), &[("language", &lang)]))
+        crate::proof_language::checking_note(crate::ribbon::caret_lang_tag(app).as_deref().unwrap_or(localwriter_engine::cmd::language::FALLBACK))
     };
     ui.label(RichText::new(text).small().weak());
+    ui.add_space(4.0);
+    ui.label(crate::proof_language::new_documents_line(app));
+    ui.horizontal_wrapped(|ui| {
+        // The dialog has every language, for this document and for new ones.
+        let on = crate::widgets::enabled(app, "review.language");
+        if ui.add_enabled(on, egui::Button::new(tl!("Set Proofing Language…"))).clicked()
+            && let Err(e) = app.run("review.language", json!({}))
+        {
+            app.status(e);
+        }
+        crate::proof_language::follow_interface_button(ui, app);
+    });
 }
 
 /// Draws Accessibility options: the animation setting and Read Aloud speed and skip-citations.

@@ -101,13 +101,14 @@ const STARTS: [&str; 9] = [
 ];
 
 /// What no test may say, whatever would stop it further down.
-const NOT_IN_TESTS: [&str; 8] = [
+const NOT_IN_TESTS: [&str; 9] = [
     "use_system(",
     "use_user_store(",
     "Store::User",
     "Backend::from_env(",
     "legacy::migrate_all(",
     "ensure_bundled(",
+    "use_system_dictionaries(",
     "settings_dir(",
     "Paths::for_app(",
 ];

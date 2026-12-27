@@ -579,7 +579,6 @@
 	Design	Design
 	Design Mode	Modalità progettazione
 	Detach Template	Scollega modello
-	Detect language automatically	Rileva automaticamente la lingua
 	Developer	Sviluppo
 	development build	build di sviluppo
 	Diagonal Dots	Puntini diagonali
@@ -1239,7 +1238,6 @@ template	Letter	Lettera
 	Mark Entry…	Segna voce…
 	Mark grammar errors as you type	Segna gli errori grammaticali durante la digitazione
 	Mark Index Entry	Segna voce di indice
-	Mark selected text as:	Contrassegna il testo selezionato come:
 	Mark\nCitation	Segna\ncitazione
 	Mark\nEntry	Segna\nvoce
 	Markdown (*.md)	Markdown (*.md)
@@ -1843,7 +1841,6 @@ template	Letter	Lettera
 	Serbian (Latin)	Serbo (latino)
 	Series name	Nome serie
 	Series {n}	Serie {n}
-	Set As Default	Imposta come predefinito
 	Set Caret	Imposta cursore
 	Set Character Formatting	Imposta formattazione carattere
 	Set Date	Imposta data
@@ -1976,6 +1973,8 @@ template	Letter	Lettera
 	Space before: {pt} pt	Spazio prima: {pt} pt
 	Spacing (pt):	Spaziatura (pt):
 	Spanish (Mexico)	Spagnolo (Messico)
+	Spanish (Latin America)	Spagnolo (America Latina)
+	Spanish (Uruguay)	Spagnolo (Uruguay)
 	Spanish (Spain)	Spagnolo (Spagna)
 	Sparse Matrices	Matrici sparse
 	Special Characters	Caratteri speciali
@@ -2360,7 +2359,6 @@ preview	Title	Esempio
 	{key}+Click to follow link	{key}+clic per seguire il collegamento
 	{kind}, {columns} × {rows}, {size} ({paper})	{kind}, {columns} × {rows}, {size} ({paper})
 	{language} (no dictionary)	{language} (nessun dizionario)
-	{language} is now the document's default language.	{language} è ora la lingua predefinita del documento.
 	{language}: no dictionary found	{language}: nessun dizionario trovato
 	{language}: Local Writer doesn't check spelling or grammar in this language yet.	{language}: Local Writer non controlla ancora ortografia e grammatica in questa lingua.
 	{language}: {file}	{language}: {file}
@@ -2414,3 +2412,16 @@ preview	Title	Esempio
 	To choose the graphics by hand, set the environment variable WGPU_BACKEND to one of {backends} and open {app} again.	Per scegliere la grafica a mano, imposta la variabile d'ambiente WGPU_BACKEND su uno dei valori {backends} e riapri {app}.
 	The environment variable WGPU_BACKEND chose these graphics, so nothing else was tried. Remove it and open {app} again.	Questa grafica è stata scelta dalla variabile d'ambiente WGPU_BACKEND, quindi non è stato provato altro. Rimuovila e riapri {app}.
 	The details are in this file:	I dettagli sono in questo file:
+	The whole document	Tutto il documento
+	The selected text	Testo selezionato
+	The text in {language}	Testo in {language}
+	Applies to: {scope}	Si applica a: {scope}
+	{scope}: {change}	{scope}: {change}
+	{language} (not checked)	{language} (non controllato)
+	{language} is checked with this dictionary: {dictionary}.	{language}: controllo con questo dizionario: {dictionary}.
+	New documents: {language} (your choice)	Nuovi documenti: {language} (scelta da te)
+	New documents: {language} (follows the interface language)	Nuovi documenti: {language} (segue la lingua dell’interfaccia)
+	New documents: {language}. This document changed too.	Nuovi documenti: {language}. Anche questo documento è cambiato.
+	Follow the Interface Language	Segui la lingua dell’interfaccia
+	Set As Default for New Documents	Imposta come predefinita per i nuovi documenti
+	Setting the default changes this document too.	Impostare la lingua predefinita cambia anche questo documento.
