@@ -4271,14 +4271,22 @@ fn swallow_shortcut_text(swallow: &mut bool, e: &egui::Event) -> bool {
     }
 }
 
-/// Search's filter: every word of the query is in the command's label, location or id, in English
-/// or in the interface language, so "insert table" finds Insert › Tables › Table (#819).
+/// What the menus call a command whose own label says less: Review › Language opens on Set
+/// Proofing Language….
+const SEARCH_NAMES: [(&str, &str); 1] = [("review.language", "Set Proofing Language…")];
+
+/// Search's filter: every word of the query is in the command's label, its name in the menus,
+/// location or id, in English or in the interface language, so "insert table" finds Insert ›
+/// Tables › Table (#819).
 fn command_matches(c: &localwriter_engine::CommandSpec, query: &str) -> bool {
     if query.trim().is_empty() {
         return false;
     }
+    let name = SEARCH_NAMES.iter().find(|(id, _)| *id == c.id).map_or("", |(_, name)| *name);
     let hay = format!(
-        "{} {} {} {} {}",
+        "{} {} {} {} {} {} {}",
+        name.to_lowercase(),
+        crate::i18n::lowercase(tl!(name)),
         c.label.to_lowercase(),
         c.location.to_lowercase(),
         c.id.to_lowercase(),

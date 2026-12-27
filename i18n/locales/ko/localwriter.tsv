@@ -2325,3 +2325,6 @@ preview	Title	제목
 	Follow the Interface Language	인터페이스 언어 따르기
 	Set As Default for New Documents	새 문서의 기본값으로 설정
 	Setting the default changes this document too.	기본값으로 설정하면 이 문서도 변경됩니다.
+	Find “{text}” in the document	문서에서 “{text}” 찾기
+	Set Proofing Language…	교정 언어 설정…
+	Language Preferences…	언어 기본 설정…

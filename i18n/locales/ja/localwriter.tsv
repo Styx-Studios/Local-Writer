@@ -2165,3 +2165,4 @@
 	Follow the Interface Language	インターフェイスの言語に従う
 	Set As Default for New Documents	新しい文書の既定に設定
 	Setting the default changes this document too.	既定に設定すると、この文書も変更されます。
+	Find “{text}” in the document	文書内で「{text}」を検索

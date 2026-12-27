@@ -2395,3 +2395,4 @@ preview	Title	Пример
 	Follow the Interface Language	Использовать язык интерфейса
 	Set As Default for New Documents	Использовать по умолчанию для новых документов
 	Setting the default changes this document too.	Выбор языка по умолчанию меняет и этот документ.
+	Find “{text}” in the document	Найти «{text}» в документе

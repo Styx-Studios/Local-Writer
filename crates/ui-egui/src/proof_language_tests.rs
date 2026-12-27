@@ -486,6 +486,35 @@ fn escape_closes_the_dialog_and_leaves_settings_open() {
     assert!(!h.state().ui.backstage);
 }
 
+/// Command search finds the proofing language by the name the menus give it, in every language.
+#[test]
+fn command_search_finds_the_proofing_language() {
+    let mut h = small("One line");
+    let found = |h: &mut Window, query: &str| {
+        h.state_mut().dialog = Some(crate::dialogs::Dialog::Commands { query: query.into(), swallow: false });
+        h.run_steps(3);
+        let label = format!("{}   —   {}", crate::i18n::t("Language"), crate::i18n::location("Review › Language"));
+        h.query(By::new().role(Role::Button).label_contains(&label)).is_some()
+    };
+    assert!(found(&mut h, "proofing language"));
+    if !crate::i18n::catalogs_embedded() {
+        return;
+    }
+    for lang in crate::i18n::Lang::all() {
+        for text in ["Set Proofing Language…", "Find “{text}” in the document"] {
+            assert!(lang == crate::i18n::Lang::EN || crate::i18n::has(lang, text), "{}: {text}", lang.code());
+        }
+        h.state_mut().ui.language = lang.code().into();
+        h.run_steps(3);
+        let name = crate::i18n::tr(lang, "Set Proofing Language…").trim_end_matches('…').to_string();
+        assert!(found(&mut h, &name), "{}: {name}", lang.code());
+    }
+    h.state_mut().ui.language = "pt-BR".into();
+    h.run_steps(3);
+    assert!(found(&mut h, "idioma de rev"));
+    assert!(h.query_by_label("Localizar “idioma de rev” no documento").is_some(), "in Portuguese too");
+}
+
 fn undo_in_field(h: &mut Window) {
     h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
     h.run_steps(3);
