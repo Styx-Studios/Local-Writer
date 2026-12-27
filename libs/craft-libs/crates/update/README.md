@@ -14,9 +14,9 @@ if the user had asked, so its own "save before closing?" still runs; `Action::Op
   does. `show(ctx)` is `show_if(ctx, true)`: with it the update is scheduled first, and a close the
   user then cancels leaves the helper waiting for an app that stays open.
 - The offer and the result of a check are `egui::Modal`: the widgets behind them get no click and no
-  focus. Raw input (`ctx.input(|i| i.key_pressed(..))`) still reaches the app, as with any modal: an
-  app doesn't act on raw keys while `ctx.memory(|m| m.top_modal_layer())` is some layer that isn't
-  the one it draws in.
+  focus, and the crate keeps the keyboard from the app too (see "The keyboard and the cards").
+- An offer nobody asked for waits until the person pauses, and `tick` shows it then: `prompt_open()`
+  is false while it waits, and `dismiss_offer()` drops it.
 - When the user closes the app's window, both step aside (the offer as with LATER), so the app's "save
   before closing?" comes on a clear screen. It takes the app drawing the card in the pass that sees
   the close request. One that doesn't (it discards that pass, or skips `show` while its window is
@@ -32,7 +32,40 @@ if the user had asked, so its own "save before closing?" still runs; `Action::Op
 - Only questions and results are cards. An update that downloads and installs, or that waits for the
   app to close, is the strip in the corner (see "The strip"): the app stays usable, and the
   strip never covers a window in its middle. If the installation fails, the card comes back with the
-  reason: a modal, which does cover a dialog the app has open until the user answers it.
+  reason once the person pauses: a modal, which does cover a dialog the app has open until the user
+  answers it.
+
+## The keyboard and the cards
+
+What the crate guarantees, with nothing for the app to call:
+
+- While a card is the top modal of a window, no key press, text, paste, copy, cut or input method
+  event of that window reaches the app, in `App::logic` or `App::ui`, whether it draws the card before
+  or after its own content. Tab and the arrows walk the card; Enter, Space and Esc act on it alone, and
+  the key that closed it stays with it until it goes up. Other windows keep their keyboard.
+- A key that was already down when the card came up answers nothing on it.
+- An offer nobody asked for (the check at start, `offer()`, an update that failed) waits for 2 seconds
+  without a key, text, an open composition or a mouse button, in any window. A requested check answers
+  at once, and so does `offer()` while the result dialog is up. If the card of a failed update is
+  dropped before it shows, the next offer of a check says why it failed.
+
+What is still the app's:
+
+- Let go of a focus it takes back in every frame (`request_focus` on a canvas) while
+  `ctx.memory(|m| m.top_modal_layer())` is some layer, or Tab can't walk the card.
+- Count `top_modal_layer()` as an open dialog in its own guards, next to its own dialogs: the pass
+  that first draws a card still had its keys, and other modals get no help from this crate.
+- `key_down`, a key that goes up and a change of modifiers do pass, so nothing stays held behind the
+  card: don't start anything on them while a card is up. An empty preedit passes too.
+- What reads keys before egui's pass begins (`raw_input_hook`, a plugin's `input_hook` or a begin-pass
+  callback) comes before the crate.
+- Zoom and quit by the keyboard stop under a card too, egui's own included: they read the same input.
+- The first pass after a card is gone still delivers no keys, since egui only then learns that the modal
+  is gone. A test that closes a card and types runs one more step in between.
+- A test that clicks or types and then calls `offer()` meets the pause: it offers first, or calls
+  `offer_without_a_pause()`, which is there for apps' tests only.
+- Put the focus back when the card closes, if that matters: the crate doesn't, because the widget may be
+  gone by then.
 
 ## Restart arguments
 

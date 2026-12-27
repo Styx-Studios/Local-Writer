@@ -3,6 +3,7 @@
 use egui::{Align, Align2, Color32, Layout, RichText, Vec2};
 
 use crate::app::App;
+use crate::card_keys::{offer_card, result_card, with_keys};
 use crate::release::Release;
 use crate::updater::Status;
 
@@ -65,7 +66,8 @@ impl StartupPrompt {
 
     /// Renders the prompt on the given egui context. The offer is a modal card, and steps aside
     /// ([`StartupPromptResponse::Later`]) when the user closes the app's window: what the app asks
-    /// then must not be born under it. While an update installs or waits nothing is asked, so the
+    /// then must not be born under it. The keyboard is the card's alone while it is the top modal: from
+    /// the pass after the first it is drawn in, no key pressed, text or paste reaches the app. While an update installs or waits nothing is asked, so the
     /// prompt is a strip in the corner and the app stays usable.
     pub fn show(&mut self, ctx: &egui::Context) -> StartupPromptResponse {
         if !self.open {
@@ -187,8 +189,8 @@ impl StartupPrompt {
         };
 
         // A click outside the card is no answer: the backdrop's response is left alone.
-        let card = modal_card(egui::Id::unique("craft_update.startup_prompt"), &pal).show(ctx, content);
-        if card.is_top_modal && take_escape(ctx) {
+        let escaped = with_keys(ctx, offer_card(), || modal_card(offer_card(), &pal).show(ctx, content).is_top_modal && take_escape(ctx));
+        if escaped {
             response = StartupPromptResponse::Later;
         }
 
@@ -308,7 +310,7 @@ impl Palette {
 }
 
 /// The dimmed window and the card on it. A modal: pointer, keyboard focus and screen readers' focus
-/// stay out of the app behind.
+/// stay out of the app behind (and the keys themselves: [`crate::card_keys`]).
 fn modal_card(id: egui::Id, pal: &Palette) -> egui::Modal {
     egui::Modal::new(id).backdrop_color(Color32::from_black_alpha(150)).frame(
         egui::Frame::new()
@@ -323,7 +325,7 @@ fn modal_card(id: egui::Id, pal: &Palette) -> egui::Modal {
 /// request, so it doesn't matter whether the app handles the close before or after it draws the
 /// card; but for that pass only: an app that discards it, or draws no card in it, never shows it
 /// to the card, and calls [`crate::updater::Updater::dismiss_offer`] itself.
-fn window_closing(ctx: &egui::Context) -> bool {
+pub(crate) fn window_closing(ctx: &egui::Context) -> bool {
     ctx.input(|i| i.viewport().close_requested())
 }
 
@@ -442,7 +444,8 @@ impl CheckResultDialog {
     }
 
     /// Draws the modal card for `status` and returns what the user chose. [`Status::Idle`] draws
-    /// nothing and returns [`CheckResultResponse::None`].
+    /// nothing and returns [`CheckResultResponse::None`]. The keyboard is the card's alone, as with
+    /// [`StartupPrompt::show`].
     pub fn show(&self, ctx: &egui::Context, status: &Status) -> CheckResultResponse {
         if matches!(status, Status::Idle) {
             return CheckResultResponse::None;
@@ -454,7 +457,7 @@ impl CheckResultDialog {
 
         let pal = Palette::new(ctx, self.app);
         let Palette { border_color, text_primary, text_muted, fill, on_fill, .. } = pal;
-        let card = modal_card(egui::Id::unique("craft_update.check_result"), &pal).show(ctx, |ui| {
+        let content = |ui: &mut egui::Ui| {
             ui.set_width(card_width(ctx));
             style_card(ui, &pal);
             if card_header(ui, self.app, &pal, None, &format!("v{}", self.running_version)) {
@@ -512,8 +515,12 @@ impl CheckResultDialog {
                     }
                 });
             }
+        };
+        let closed = with_keys(ctx, result_card(), || {
+            let card = modal_card(result_card(), &pal).show(ctx, content);
+            card.backdrop_response.clicked() || (card.is_top_modal && take_escape(ctx))
         });
-        if card.backdrop_response.clicked() || (card.is_top_modal && take_escape(ctx)) {
+        if closed {
             response = CheckResultResponse::Close;
         }
         response

@@ -37,6 +37,8 @@ pub mod tls;
 pub mod version;
 
 #[cfg(feature = "egui")]
+mod card_keys;
+#[cfg(feature = "egui")]
 pub mod dialog;
 #[cfg(feature = "egui")]
 pub mod updater;
