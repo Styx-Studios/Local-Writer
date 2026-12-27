@@ -160,7 +160,8 @@ word count and the language for a few seconds.
 document. The list is one stop of Tab: the arrows, Home and End choose in it.
 **Set As Default for New Documents** there changes this document and every new one;
 **Follow the Interface Language**, there and in Settings › Language, forgets that choice. *Do not
-check spelling or grammar* reaches as far as a language does, and is turned off in the same place.
+check spelling or grammar* reaches as far as a language does, and is turned off in the same place;
+with the caret in such text the status bar shows the language with **(not checked)**.
 
 The language and *do not check* are saved in `.docx` and `.odt`. OpenDocument has one property for
 both, so in an `.odt` a piece of text that isn't checked loses its language: when it is checked again

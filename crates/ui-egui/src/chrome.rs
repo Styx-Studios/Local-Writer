@@ -608,8 +608,8 @@ pub fn status_bar(app: &mut WordApp, ui: &mut Ui) {
                 let tag = tag.as_deref().unwrap_or(localwriter_engine::cmd::language::FALLBACK);
                 let mut menu = false;
                 if !covers {
-                    let shown = crate::proof_language::marked_name(tag);
-                    let resp = st(ui, &shown).on_hover_text(crate::proof_language::checking_note(tag));
+                    let (shown, note) = crate::proof_language::at_caret(tag, crate::ribbon::caret_no_proof(app));
+                    let resp = st(ui, &shown).on_hover_text(note);
                     menu = egui::Popup::menu(&resp)
                         .show(|ui| {
                             ui.set_min_width(200.0);

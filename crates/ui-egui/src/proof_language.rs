@@ -47,6 +47,16 @@ pub(crate) fn checking_note(tag: &str) -> String {
     }
 }
 
+/// The language on the status bar and its tip, for text in `tag`: text marked Do not check isn't
+/// checked, whatever its language has.
+pub(crate) fn at_caret(tag: &str, no_proof: bool) -> (String, String) {
+    if no_proof {
+        let name = fmt(tl!("{language} (not checked)"), &[("language", &shown_name(tag))]);
+        return (name, tl!("Do not check spelling or grammar").to_string());
+    }
+    (marked_name(tag), checking_note(tag))
+}
+
 /// What a language called `name` lacks to be checked: the dictionary `file`, and where it goes.
 pub(crate) fn missing_note(name: &str, file: &str) -> String {
     let folder = proof::hunspell::folder().map_or_else(|| "dictionaries".into(), |f| f.to_string_lossy().into_owned());

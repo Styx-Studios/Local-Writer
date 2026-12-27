@@ -123,7 +123,7 @@ fn the_status_bar_changes_the_document_and_says_so() {
     press(&mut h, "Do Not Check Spelling or Grammar");
     assert!(langs(&h).iter().all(|(_, _, off)| *off));
     assert_eq!(said(&h), "The whole document: Do not check spelling or grammar");
-    button(&mut h, &named("es-ES"));
+    button(&mut h, "Spanish (Spain) (not checked)");
     press(&mut h, "Do Not Check Spelling or Grammar");
     assert!(langs(&h).iter().all(|(_, _, off)| !*off));
     assert_eq!(said(&h), format!("The whole document: {}", crate::proof_language::checking_note("es-ES")));
@@ -413,6 +413,26 @@ fn tab_goes_round_inside_find_and_the_page_keeps_its_own() {
     assert_eq!(langs(&h)[0].0, "\tOne line here");
 }
 
+/// Text marked Do not check says so on the status bar, before and after the file is opened again.
+#[test]
+fn the_status_bar_says_when_the_text_is_not_checked() {
+    let mut h = small("One line");
+    run(&mut h, "review.language", json!({"noProof": true, "scope": "document"}));
+    let shown = "English (United States) (not checked)";
+    let label = h.get(By::new().role(Role::Button).label(shown));
+    label.hover();
+    h.run_steps(60);
+    assert!(h.query_all_by_label_contains("Do not check spelling or grammar").next().is_some(), "the tip says why");
+    let doc = h.state().session.doc.clone();
+    let a = WordApp::new(Session::new(doc), Services::default());
+    *h.state_mut() = a;
+    h.state_mut().ui.language = "en".into();
+    h.run_steps(6);
+    button(&mut h, shown);
+    press(&mut h, "Do Not Check Spelling or Grammar");
+    assert!(h.query(By::new().role(Role::Button).label("English (United States)")).is_some(), "checked again");
+}
+
 fn undo_in_field(h: &mut Window) {
     h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
     h.run_steps(3);
@@ -542,12 +562,17 @@ fn shots() {
                     "mudou" => {
                         crate::proof_language::change(h.state_mut(), localwriter_engine::cmd::language::Scope::Document, Some("fr-FR"), None);
                     }
+                    "nao-verificar" => run(&mut h, "review.language", json!({"noProof": true, "scope": "document"})),
+                    "dialogo-fim" => {
+                        run(&mut h, "review.language", json!({}));
+                        tap(&mut h, Modifiers::NONE, Key::End);
+                    }
                     _ => run(&mut h, "file.options", json!({"pane": "language"})),
                 }
                 h.run_steps(4);
                 h
             };
-            for what in ["menu", "menu-pedacos", "dialogo", "dialogo-selecao", "mudou", "ja-esta", "configuracoes"] {
+            for what in ["menu", "menu-pedacos", "dialogo", "dialogo-selecao", "dialogo-fim", "mudou", "ja-esta", "nao-verificar", "configuracoes"] {
                 let mut h = open(what);
                 let image = h.render().expect("render");
                 image.save(dir.join(format!("{what}-{theme_name}-{}.png", size.x as u32))).expect("save");
