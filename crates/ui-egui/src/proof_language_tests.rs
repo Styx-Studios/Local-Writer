@@ -433,6 +433,42 @@ fn the_status_bar_says_when_the_text_is_not_checked() {
     assert!(h.query(By::new().role(Role::Button).label("English (United States)")).is_some(), "checked again");
 }
 
+/// Follow the Interface Language changes a blank document: the dialog shows what it is in now,
+/// and OK has nothing left to change.
+#[test]
+fn the_dialog_shows_what_follows_the_interface() {
+    let mut a = WordApp::new(Session::new(Document::new()), Services::default());
+    a.ui.language = "en".into();
+    a.session.prefs.default_language = Some("es-ES".into());
+    let mut h = Harness::builder().with_size(vec2(1100.0, 760.0)).build_ui_state(
+        |ui, app: &mut WordApp| {
+            app.logic(&ui.ctx().clone());
+            app.ui(ui);
+        },
+        a,
+    );
+    h.run_steps(4);
+    run(&mut h, "review.language", json!({}));
+    assert_eq!(focused(&h), Some(named("es-ES")));
+    let form = |h: &Window| match &h.state().dialog {
+        Some(crate::dialogs::Dialog::Layout(d)) => match d.as_ref() {
+            crate::dialogs_layout::LayoutDialog::Language(f) => f.lang.clone(),
+            d => panic!("{d:?}"),
+        },
+        d => panic!("{d:?}"),
+    };
+    // Something chosen and not confirmed doesn't outlive the button either.
+    tap(&mut h, Modifiers::NONE, Key::End);
+    button(&mut h, "Follow the Interface Language");
+    assert_eq!(form(&h), "en-US");
+    assert!(h.query_by_label("Spelling and grammar are checked in English (United States).").is_some(), "the note too");
+    let before = h.state().session.doc.clone();
+    button(&mut h, "OK");
+    assert!(h.state().dialog.is_none());
+    assert_eq!(h.state().session.doc, before);
+    assert!(!h.state().session.can_undo(), "nothing was left to change");
+}
+
 fn undo_in_field(h: &mut Window) {
     h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
     h.run_steps(3);

@@ -614,7 +614,13 @@ fn language_ui(app: &mut WordApp, ui: &mut Ui, f: &mut LanguageForm) -> bool {
             f.shown.0.clone_from(&f.lang);
             f.picked = false;
         }
-        pl::follow_interface_button(ui, app);
+        if pl::follow_interface_button(ui, app) {
+            // A blank document changed with it: the list shows what the text is in now.
+            let now = pl::reach_now(ui, app);
+            f.lang = if f.scope() == Scope::Document { now.main } else { now.here };
+            f.shown.0.clone_from(&f.lang);
+            f.picked = false;
+        }
     });
     ui.label(egui::RichText::new(tl!("Setting the default changes this document too.")).small().weak());
     let (ok, cancel) = buttons(ui, "OK", true);

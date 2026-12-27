@@ -243,10 +243,12 @@ pub(crate) fn follow_interface(app: &mut WordApp) {
 }
 
 /// The button of [`follow_interface`], off while nothing was chosen. It works in a protected
-/// document too: the choice is about new ones.
-pub(crate) fn follow_interface_button(ui: &mut Ui, app: &mut WordApp) {
+/// document too: the choice is about new ones. True when it was used.
+pub(crate) fn follow_interface_button(ui: &mut Ui, app: &mut WordApp) -> bool {
     let on = new_documents(app).1 && app.has_document();
-    if ui.add_enabled(on, egui::Button::new(tl!("Follow the Interface Language"))).clicked() {
+    let used = ui.add_enabled(on, egui::Button::new(tl!("Follow the Interface Language"))).clicked();
+    if used {
         follow_interface(app);
     }
+    used
 }
