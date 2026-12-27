@@ -2,8 +2,6 @@
 # Written by Local Writer contributors (MIT OR Apache-2.0); see ATTRIBUTION.md.
 # One lowercase base form per line, sorted. Plurals, -ed, -ing, -er, -ly… come from the
 # inflection rules in crates/proof/src/lib.rs, so list "desktop", not "desktops".
-# A form is listed too where the rules would take it for a misspelling because the Moby list has
-# only the other spelling ("ricochetted").
 airbag
 airfare
 autocomplete
@@ -12,21 +10,16 @@ autofill
 autoformat
 autosave
 backend
-benefitted
-benefitting
 bitcoin
 bitmap
 blockchain
 blog
 blogger
 bluetooth
-bussed
-bussing
 captcha
 caregiver
 carpool
 cellphone
-chagrined
 chatbot
 chatroom
 checkbox
@@ -91,8 +84,6 @@ hackathon
 hardcode
 hashtag
 healthcare
-hiccuped
-hiccuping
 homepage
 homeschool
 honour
@@ -165,8 +156,6 @@ prioritize
 privatise
 ransomware
 recyclable
-ricocheted
-ricocheting
 rigour
 ringtone
 roadmap

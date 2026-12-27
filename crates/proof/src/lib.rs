@@ -360,7 +360,12 @@ const EXTRA_EN: &str = include_str!("../../../assets/spelling/en-extra.txt");
 
 fn extra_words() -> &'static HashSet<&'static str> {
     static E: OnceLock<HashSet<&str>> = OnceLock::new();
-    E.get_or_init(|| EXTRA_EN.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).collect())
+    E.get_or_init(|| word_lines(EXTRA_EN).collect())
+}
+
+/// The words of a list with one on each line and `#` comments.
+fn word_lines(list: &'static str) -> impl Iterator<Item = &'static str> {
+    list.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#'))
 }
 
 /// A base form in the dictionary or the supplement.
@@ -368,17 +373,14 @@ fn base_known(d: &dict::Dictionary, w: &str) -> bool {
     d.get(w).is_some() || extra_words().contains(w)
 }
 
-/// The consonant `stem` doubles before a vowel, when it may: it ends in one vowel and one consonant.
-fn doubling(stem: &str) -> Option<char> {
-    let mut end = stem.chars().rev();
-    let last = end.next().filter(|c| c.is_ascii_lowercase() && !"aeiouwxy".contains(*c))?;
-    let vowel = |c: char| "aeiou".contains(c);
-    (end.next().is_some_and(vowel) && !end.next().is_some_and(vowel)).then_some(last)
-}
+/// Misspellings the inflection rules of [`known_core`] would take for a form of a word they know
+/// (`occured`, `hopeing`). A list and not a rule: whether a consonant doubles depends on the
+/// stress, which the word list doesn't have, and a rule that guessed it marked right words.
+const MISSPELLED_EN: &str = include_str!("../../../assets/spelling/en-misspelled.txt");
 
-/// `stem` without the `e` it loses before `-ing`: not that of `seeing`, `dyeing`, `ageing`, `queueing`.
-fn silent_e(stem: &str) -> Option<&str> {
-    stem.strip_suffix('e').filter(|s| s.len() >= 2 && !s.ends_with(['e', 'o', 'y', 'u', 'g']))
+fn misspelled_words() -> &'static HashSet<&'static str> {
+    static M: OnceLock<HashSet<&str>> = OnceLock::new();
+    M.get_or_init(|| word_lines(MISSPELLED_EN).collect())
 }
 
 fn known_core(w: &str) -> bool {
@@ -388,6 +390,9 @@ fn known_core(w: &str) -> bool {
     }
     if in_user_dictionary(w) {
         return true;
+    }
+    if misspelled_words().contains(w) {
+        return false;
     }
     // Inflections.
     let stems: [(&str, &[&str]); 13] = [
@@ -410,30 +415,19 @@ fn known_core(w: &str) -> bool {
         if let Some(stem) = w.strip_suffix(suf)
             && stem.len() >= 2
         {
-            let vowel_ending = matches!(suf, "ing" | "ed" | "er" | "est");
             for a in adds {
-                // `begining`, `occured`: the list has the form with the consonant doubled.
-                if a.is_empty() && vowel_ending && doubling(stem).is_some_and(|c| base_known(d, &format!("{stem}{c}{suf}"))) {
-                    continue;
-                }
-                // `hopeing`: the list has the form without the `e`.
-                if a.is_empty() && suf == "ing" && silent_e(stem).is_some_and(|s| base_known(d, &format!("{s}{suf}"))) {
-                    continue;
-                }
                 let s = format!("{stem}{a}");
                 if base_known(d, &s) {
                     return true;
                 }
             }
             // Doubled consonant: running → run, stopped → stop.
-            // Not `writting`: the list has `writing`. (`l` doubles either way: `modelling`.)
             let b = stem.as_bytes();
-            if vowel_ending
+            if (suf == "ing" || suf == "ed" || suf == "er" || suf == "est")
                 && b.len() >= 3
                 && b.last() == b.get(b.len() - 2)
                 && let Some(s) = stem.get(..stem.len() - 1)
                 && base_known(d, s)
-                && (s.ends_with('l') || !base_known(d, &format!("{s}{suf}")))
             {
                 return true;
             }
@@ -1127,6 +1121,23 @@ fn starts_consonant_sound(w: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    /// The list of misspellings is short and says what the rules alone can't: each is marked, none
+    /// is a word of ours, and one the user added is theirs.
+    #[test]
+    fn listed_misspellings_are_marked() {
+        let d = dict::Dictionary::en_us();
+        let list: Vec<&str> = word_lines(MISSPELLED_EN).collect();
+        assert!(list.is_sorted(), "sorted");
+        for w in &list {
+            assert!(!base_known(d, w), "{w} is on the word list");
+            assert!(!is_correct(w), "{w} is marked");
+        }
+        add_word("judgeing");
+        let own = is_correct("judgeing");
+        remove_word("judgeing");
+        assert!(own);
+    }
+
     #[test]
     fn missing_dictionary_is_named_only_for_hunspell_languages_without_one() {
         assert_eq!(dictionary_needed(ProofLang::Pl, false), Some("pl_PL"));

@@ -362,10 +362,11 @@ fn english_words() {
 /// A form with the consonant doubled wrongly, or not doubled, isn't what the rules made of it.
 #[test]
 fn english_doubled_consonants() {
-    let wrong = ["begining", "occured", "writting", "refered", "stoped", "planed out", "commited", "runing", "hopeing"];
+    let wrong =
+        ["begining", "occured", "writting", "refered", "stoped", "planed out", "commited", "runing", "hopeing", "droped", "prefered", "geting"];
     let missed: Vec<_> = wrong.iter().filter(|w| marked(w, ProofLang::En).is_empty()).collect();
-    // `planed` is a word; the others the rules make of `stope` and `rune`.
-    assert_eq!(missed, [&"stoped", &"planed out", &"runing"]);
+    // Words too: of the plane, and of the stope of a mine.
+    assert_eq!(missed, [&"stoped", &"planed out"]);
     let right = [
         "beginning",
         "occurred",
@@ -406,6 +407,21 @@ fn english_doubled_consonants() {
         "canceled",
         "modeling",
     ];
+    assert_eq!(wrongly_marked(&right, ProofLang::En), [""; 0]);
+}
+
+/// Right words whose undoubled, or doubled, twin the list has too: a rule that takes one of a pair
+/// for the misspelling of the other marks these. Marking a right word is the worse mistake.
+#[test]
+fn english_right_words_with_a_twin() {
+    let right = "planner stripped stripping mopped mopper jarred jarring gagged gagging lobbed scarred scarring ridding snipping \
+        snipped shamming shammed gridded unplanned rimmer snipper sparrer lammed reffed funner funnest bused busing gossiper gossiped \
+        rappeled rappeling rappelled tinseled tinselled lapeled lapelled kidnaped kidnapped hopped hoping hopping robbed canned pinned \
+        starred starring barring tapped matted ratted planed planned dined dinning bidding winning whined spinning biased focused \
+        focussed targeted budgeted worshiper worshipper traveler traveller canceled cancelled programed programmed benefited benefitted \
+        combated bussed bussing hiccuped hiccupped ricocheted ricochetted chagrined abetted abhorred admitting deferred writer wrapping \
+        gapped rapped capped taping tapping caning canning staring striped stripped sloping slopping baring moping mopping toping topping";
+    let right: Vec<&str> = right.split_whitespace().collect();
     assert_eq!(wrongly_marked(&right, ProofLang::En), [""; 0]);
 }
 
