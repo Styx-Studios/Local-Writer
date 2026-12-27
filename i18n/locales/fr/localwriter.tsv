@@ -1368,7 +1368,7 @@ template	Letter	Lettre
 	No Soft Edges	Sans bords adoucis
 	No sources yet.	Aucune source pour le moment.
 	No Spacing	Sans interligne
-	No spelling dictionary for {language} is installed, so it isn't checked. Local Writer looks for the Hunspell dictionary {name} in the LOCALWRITER_DICTIONARIES folder and in the usual system locations.	Aucun dictionnaire orthographique pour {language} n'est installé, la langue n'est donc pas vérifiée. Local Writer cherche le dictionnaire Hunspell {name} dans le dossier LOCALWRITER_DICTIONARIES et aux emplacements système habituels.
+	No spelling dictionary for {language} is installed, so it isn't checked. Local Writer looks for the Hunspell dictionary {name} in the folder {folder} and in the usual system locations.	Aucun dictionnaire orthographique pour {language} n'est installé, la langue n'est donc pas vérifiée. Local Writer cherche le dictionnaire Hunspell {name} dans le dossier {folder} et aux emplacements système habituels.
 	No templates match your search.	Aucun modèle ne correspond à votre recherche.
 	No Transform	Aucune transformation
 	No words yet. Add to Dictionary on a misspelled word puts it here.	Aucun mot pour l’instant. Utilisez Ajouter au dictionnaire sur un mot mal orthographié pour l’ajouter ici.
@@ -2436,6 +2436,8 @@ preview	Title	Titre
 	The whole document	Tout le document
 	The selected text	Texte sélectionné
 	The text in {language}	Texte en {language}
+	Use {language} in the whole document	Utiliser {language} dans tout le document
+	The text is already in {language}.	Le texte est déjà en {language}.
 	Applies to: {scope}	S’applique à : {scope}
 	{scope}: {change}	{scope} : {change}
 	{language} (not checked)	{language} (non vérifié)

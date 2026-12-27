@@ -1592,7 +1592,7 @@ template	Letter	Scrisoare
 	No Soft Edges	Fără margini estompate
 	No sources yet.	Nicio sursă încă.
 	No Spacing	Fără spațiere
-	No spelling dictionary for {language} is installed, so it isn't checked. Local Writer looks for the Hunspell dictionary {name} in the LOCALWRITER_DICTIONARIES folder and in the usual system locations.	Nu este instalat niciun dicționar ortografic pentru {language}, așa că nu se verifică. Local Writer caută dicționarul Hunspell {name} în folderul LOCALWRITER_DICTIONARIES și în locurile uzuale ale sistemului.
+	No spelling dictionary for {language} is installed, so it isn't checked. Local Writer looks for the Hunspell dictionary {name} in the folder {folder} and in the usual system locations.	Nu este instalat niciun dicționar ortografic pentru {language}, așa că nu se verifică. Local Writer caută dicționarul Hunspell {name} în folderul {folder} și în locurile uzuale ale sistemului.
 	No templates match your search.	Niciun șablon nu se potrivește căutării.
 	No Transform	Fără transformare
 	No words yet. Add to Dictionary on a misspelled word puts it here.	Niciun cuvânt încă. „Adăugați în dicționar” pe un cuvânt scris greșit îl pune aici.
@@ -2821,6 +2821,8 @@ preview	Title	Titlu
 	The whole document	Tot documentul
 	The selected text	Textul selectat
 	The text in {language}	Text în limba: {language}
+	Use {language} in the whole document	Folosește în tot documentul: {language}
+	The text is already in {language}.	Textul este deja în limba: {language}.
 	Applies to: {scope}	Se aplică la: {scope}
 	{scope}: {change}	{scope}: {change}
 	{language} (not checked)	{language} (neverificată)

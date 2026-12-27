@@ -1329,7 +1329,7 @@
 	No Soft Edges	Без сглаживания
 	No sources yet.	Источников пока нет.
 	No Spacing	Без интервала
-	No spelling dictionary for {language} is installed, so it isn't checked. Local Writer looks for the Hunspell dictionary {name} in the LOCALWRITER_DICTIONARIES folder and in the usual system locations.	Орфографический словарь для языка «{language}» не установлен, поэтому текст не проверяется. Local Writer ищет словарь Hunspell {name} в папке LOCALWRITER_DICTIONARIES и в обычных системных расположениях.
+	No spelling dictionary for {language} is installed, so it isn't checked. Local Writer looks for the Hunspell dictionary {name} in the folder {folder} and in the usual system locations.	Орфографический словарь для языка «{language}» не установлен, поэтому текст не проверяется. Local Writer ищет словарь Hunspell {name} в папке {folder} и в обычных системных расположениях.
 	No templates match your search.	Нет шаблонов, подходящих под запрос.
 	No Transform	Без трансформации
 	No words yet. Add to Dictionary on a misspelled word puts it here.	Слов пока нет. Команда «Добавить в словарь» для слова с ошибкой помещает его сюда.
@@ -2383,6 +2383,8 @@ preview	Title	Пример
 	The whole document	Весь документ
 	The selected text	Выделенный текст
 	The text in {language}	Текст на языке: {language}
+	Use {language} in the whole document	Использовать во всём документе: {language}
+	The text is already in {language}.	Текст уже на языке: {language}.
 	Applies to: {scope}	Область применения: {scope}
 	{scope}: {change}	{scope}: {change}
 	{language} (not checked)	{language} (не проверяется)

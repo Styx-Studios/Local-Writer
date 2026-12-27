@@ -168,7 +168,7 @@ fn extract_pair(dir: &Path, name: &str, aff: &[u8], dic: &[u8]) -> Result<bool, 
 /// Extract the bundled dictionaries into `dir` (see [`bundled_dir`]): each pair is written when
 /// it isn't there yet and mended when a write of ours was cut short, so anything the user or
 /// their system put there stays. One that fails doesn't keep the others from being written.
-fn extract_bundled_into(dir: &Path) -> Result<(), String> {
+pub fn extract_bundled_into(dir: &Path) -> Result<(), String> {
     let mut errors = Vec::new();
     let mut note = |r: Result<bool, String>| {
         r.unwrap_or_else(|e| {
@@ -278,6 +278,12 @@ fn chosen_dirs() -> Vec<PathBuf> {
         dirs.push(PathBuf::from(d));
     }
     dirs
+}
+
+/// The folder to name to somebody who is missing a dictionary: the one chosen, or Local Writer's
+/// own, where the bundled ones are.
+pub fn folder() -> Option<PathBuf> {
+    chosen_dirs().into_iter().next().or_else(bundled_dir)
 }
 
 /// The usual places of the system and of the person's own folders ([`search_dirs`]).

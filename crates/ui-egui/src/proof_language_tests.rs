@@ -67,27 +67,33 @@ fn said(h: &Window) -> String {
 
 const FRENCH: &str = "French (France) (not checked)";
 
+/// A language as the screen names it, with or without a dictionary on the machine that runs this.
+fn named(tag: &str) -> String {
+    crate::proof_language::marked_name(tag)
+}
+
 #[test]
 fn the_status_bar_changes_the_document_and_says_so() {
     let mut h = small("One line\nAnother line");
     button(&mut h, "English (United States)");
     assert!(h.query_by_label("Applies to: The whole document").is_some(), "the menu says where it goes");
-    press(&mut h, "Spanish (Spain) (no dictionary)");
+    press(&mut h, &named("es-ES"));
     assert!(langs(&h).iter().all(|(_, l, _)| l == "es-ES"), "{:?}", langs(&h));
-    assert_eq!(said(&h), "The whole document: Spanish (Spain) (no dictionary)");
-    assert!(h.query_by_label("The whole document: Spanish (Spain) (no dictionary)").is_some(), "on the status bar, whole for a screen reader");
+    let done = format!("The whole document: {}", named("es-ES"));
+    assert_eq!(said(&h), done);
+    assert!(h.query_by_label(&done).is_some(), "on the status bar, whole for a screen reader");
     // Moving the caret doesn't take it back, which is what was reported.
     run(&mut h, "caret.docEnd", json!({}));
-    button(&mut h, "Spanish (Spain) (no dictionary)");
+    button(&mut h, &named("es-ES"));
 
     // Do not check, and check again, from the same menu.
     press(&mut h, "Do Not Check Spelling or Grammar");
     assert!(langs(&h).iter().all(|(_, _, off)| *off));
     assert_eq!(said(&h), "The whole document: Do not check spelling or grammar");
-    button(&mut h, "Spanish (Spain) (no dictionary)");
+    button(&mut h, &named("es-ES"));
     press(&mut h, "Do Not Check Spelling or Grammar");
     assert!(langs(&h).iter().all(|(_, _, off)| !*off));
-    assert!(said(&h).starts_with("The whole document: No spelling dictionary for Spanish (Spain)"), "{}", said(&h));
+    assert_eq!(said(&h), format!("The whole document: {}", crate::proof_language::checking_note("es-ES")));
 }
 
 #[test]
@@ -96,11 +102,78 @@ fn the_status_bar_changes_a_selection_alone() {
     run(&mut h, "select.text", json!({"text": "line"}));
     button(&mut h, "English (United States)");
     assert!(h.query_by_label("Applies to: The selected text").is_some());
-    press(&mut h, "Portuguese (Brazil) (no dictionary)");
+    press(&mut h, &named("pt-BR"));
     let tags: Vec<_> = langs(&h).into_iter().map(|(t, l, _)| (t, l)).collect();
     let want = [("One ", "en-US"), ("line", "pt-BR"), (" here", "en-US")];
     assert_eq!(tags, want.map(|(t, l)| (t.to_string(), l.to_string())));
-    assert_eq!(said(&h), "The selected text: Portuguese (Brazil) (no dictionary)");
+    assert_eq!(said(&h), format!("The selected text: {}", named("pt-BR")));
+}
+
+/// A document older versions marked a word at a time: from one of those words the menu offers the
+/// whole document, and choosing what is already there says so.
+#[test]
+fn a_document_in_pieces_is_put_in_one_language() {
+    let mut h = small("Uma frase muito longa\nOutra linha");
+    run(&mut h, "select.text", json!({"text": "frase"}));
+    run(&mut h, "review.language", json!({"lang": "pt-BR"}));
+    run(&mut h, "caret.docStart", json!({}));
+    let whole = "Use Portuguese (Brazil) in the whole document";
+    button(&mut h, "English (United States)");
+    assert!(h.query_by_label_contains("in the whole document").is_none(), "the menu reaches it all already");
+    h.key_press(Key::Escape);
+    h.run_steps(3);
+    run(&mut h, "caret.set", json!({"pos": serde_json::to_value(localwriter_doc::Pos::body(0, 6)).unwrap()}));
+    button(&mut h, &named("pt-BR"));
+    assert!(h.query_by_label("Applies to: The text in Portuguese (Brazil)").is_some());
+    // The status bar has the name too: the menu's is the last one.
+    h.get_all_by_label(&named("pt-BR")).last().unwrap().click();
+    h.run_steps(3);
+    assert_eq!(said(&h), format!("The text is already in {}.", named("pt-BR")));
+
+    button(&mut h, &named("pt-BR"));
+    press(&mut h, whole);
+    assert!(langs(&h).iter().all(|(_, l, _)| l == "pt-BR"), "{:?}", langs(&h));
+    assert_eq!(said(&h), format!("The whole document: {}", named("pt-BR")));
+}
+
+/// In a narrow window the message takes the place of the word count and the language for a while,
+/// instead of not showing at all.
+#[test]
+fn a_narrow_window_confirms_the_change_too() {
+    let mut h = window("One line", vec2(760.0, 480.0));
+    let french = named("fr-FR");
+    let scope = localwriter_engine::cmd::language::reach(&h.state().session).scope;
+    assert!(crate::proof_language::change(h.state_mut(), scope, Some("fr-FR"), None));
+    h.run_steps(4);
+    let msg = h.ctx.read_response(crate::chrome::status_message_id()).expect("the message is drawn");
+    assert!(msg.rect.width() > 200.0, "enough of it to read: {:?}", msg.rect);
+    assert!(h.query(By::new().role(Role::Button).label(&french)).is_none(), "in the place of the language");
+    // It gives the place back.
+    if let Some((_, at)) = &mut h.state_mut().status_msg {
+        *at -= 10_000.0;
+    }
+    h.run_steps(3);
+    assert!(h.query(By::new().role(Role::Button).label(&french)).is_some());
+}
+
+/// Set As Default names a language that isn't checked as one, and the way back works in a
+/// document that can't be edited: it is about the new ones.
+#[test]
+fn the_default_is_marked_and_forgotten_in_a_protected_document() {
+    let mut h = small("One line");
+    assert!(crate::proof_language::set_default(h.state_mut(), "fr-FR"));
+    assert!(said(&h).contains(FRENCH), "{}", said(&h));
+    run(&mut h, "review.restrict", json!({"mode": "readOnly"}));
+    run(&mut h, "file.options", json!({"pane": "language"}));
+    button(&mut h, "Follow the Interface Language");
+    assert_eq!(h.state().session.prefs.default_language, None, "{}", said(&h));
+}
+
+/// What to do about a missing dictionary is said with a folder, not with a variable's name.
+#[test]
+fn a_missing_dictionary_names_the_folder() {
+    let note = crate::proof_language::missing_note("Turkish", "tr_TR");
+    assert!(!note.contains("LOCALWRITER_DICTIONARIES") && note.contains("dictionaries"), "{note}");
 }
 
 #[test]
@@ -188,7 +261,7 @@ fn settings_show_the_default_and_forget_it() {
     let mut h = small("One line");
     run(&mut h, "review.language", json!({"lang": "es-ES", "default": true, "scope": "document"}));
     run(&mut h, "file.options", json!({"pane": "language"}));
-    assert!(h.query_by_label("New documents: Spanish (Spain) (no dictionary) (your choice)").is_some());
+    assert!(h.query_by_label(&format!("New documents: {} (your choice)", named("es-ES"))).is_some());
     button(&mut h, "Follow the Interface Language");
     assert_eq!(h.state().session.prefs.default_language, None);
     assert!(h.query_by_label("New documents: English (United States) (follows the interface language)").is_some());
@@ -291,6 +364,11 @@ fn shots() {
     let Some(dir) = std::env::var_os("LOCALWRITER_LANGUAGE_SHOTS").map(std::path::PathBuf::from) else { return };
     let _gpu = crate::gpu_lock::gpu_lock();
     std::fs::create_dir_all(&dir).unwrap();
+    // The dictionaries the app comes with, as it puts them in place.
+    let dictionaries = std::env::temp_dir().join(format!("localwriter-shots-{}", std::process::id()));
+    std::fs::create_dir_all(&dictionaries).unwrap();
+    localwriter_engine::proof::hunspell::extract_bundled_into(&dictionaries).unwrap();
+    localwriter_engine::proof::set_dictionaries_folder(Some(dictionaries.clone()));
     for (theme, theme_name) in [("light", "claro"), ("dark", "escuro")] {
         for size in [vec2(760.0, 480.0), vec2(1100.0, 760.0)] {
             let open = |what: &str| {
@@ -308,6 +386,16 @@ fn shots() {
                         run(&mut h, "review.language", json!({"lang": "fr-FR"}));
                         run(&mut h, "review.language", json!({}));
                     }
+                    "menu-pedacos" | "ja-esta" => {
+                        run(&mut h, "select.text", json!({"text": "primeira linha"}));
+                        run(&mut h, "review.language", json!({"lang": "es-MX"}));
+                        run(&mut h, "caret.set", json!({"pos": serde_json::to_value(localwriter_doc::Pos::body(0, 6)).unwrap()}));
+                        if what == "ja-esta" {
+                            crate::proof_language::change(h.state_mut(), localwriter_engine::cmd::language::Scope::SameLanguage, Some("es-MX"), None);
+                        } else {
+                            h.get(By::new().role(Role::Button).label_contains("Espanhol (México)")).click();
+                        }
+                    }
                     "mudou" => {
                         crate::proof_language::change(h.state_mut(), localwriter_engine::cmd::language::Scope::Document, Some("fr-FR"), None);
                     }
@@ -316,11 +404,12 @@ fn shots() {
                 h.run_steps(4);
                 h
             };
-            for what in ["menu", "dialogo", "dialogo-selecao", "mudou", "configuracoes"] {
+            for what in ["menu", "menu-pedacos", "dialogo", "dialogo-selecao", "mudou", "ja-esta", "configuracoes"] {
                 let mut h = open(what);
                 let image = h.render().expect("render");
                 image.save(dir.join(format!("{what}-{theme_name}-{}.png", size.x as u32))).expect("save");
             }
         }
     }
+    std::fs::remove_dir_all(&dictionaries).unwrap();
 }

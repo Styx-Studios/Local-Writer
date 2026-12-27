@@ -1118,7 +1118,7 @@
 	No Shadow	Sem sombra
 	No Soft Edges	Sem bordas suaves
 	No sources yet.	Ainda não há fontes.
-	No spelling dictionary for {language} is installed, so it isn't checked. Local Writer looks for the Hunspell dictionary {name} in the LOCALWRITER_DICTIONARIES folder and in the usual system locations.	Não há dicionário ortográfico instalado para {language}, então o texto não é verificado. O Local Writer procura o dicionário Hunspell {name} na pasta LOCALWRITER_DICTIONARIES e nos locais habituais do sistema.
+	No spelling dictionary for {language} is installed, so it isn't checked. Local Writer looks for the Hunspell dictionary {name} in the folder {folder} and in the usual system locations.	Não há dicionário ortográfico instalado para {language}, então o texto não é verificado. O Local Writer procura o dicionário Hunspell {name} na pasta {folder} e nos locais habituais do sistema.
 	No templates match your search.	Nenhum modelo corresponde à pesquisa.
 	No Transform	Sem transformação
 	No words yet. Add to Dictionary on a misspelled word puts it here.	Ainda não há palavras. Adicionar ao dicionário em uma palavra com erro a coloca aqui.
@@ -2092,6 +2092,8 @@
 	The whole document	Documento inteiro
 	The selected text	Texto selecionado
 	The text in {language}	Texto em {language}
+	Use {language} in the whole document	Usar {language} no documento inteiro
+	The text is already in {language}.	O texto já está em {language}.
 	Applies to: {scope}	Aplica-se a: {scope}
 	{scope}: {change}	{scope}: {change}
 	{language} (not checked)	{language} (não verificado)

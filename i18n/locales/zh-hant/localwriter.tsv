@@ -1133,7 +1133,7 @@
 	No Shadow	無陰影
 	No Soft Edges	無柔化邊緣
 	No sources yet.	尚無來源。
-	No spelling dictionary for {language} is installed, so it isn't checked. Local Writer looks for the Hunspell dictionary {name} in the LOCALWRITER_DICTIONARIES folder and in the usual system locations.	未安裝{language}的拼字字典，因此不會檢查該語言。Local Writer 會在 LOCALWRITER_DICTIONARIES 資料夾和常見的系統位置尋找 Hunspell 字典 {name}。
+	No spelling dictionary for {language} is installed, so it isn't checked. Local Writer looks for the Hunspell dictionary {name} in the folder {folder} and in the usual system locations.	未安裝{language}的拼字字典，因此不會檢查該語言。Local Writer 會在 {folder} 資料夾和常見的系統位置尋找 Hunspell 字典 {name}。
 	No templates match your search.	沒有符合搜尋的範本。
 	No Transform	無轉換
 	No words yet. Add to Dictionary on a misspelled word puts it here.	還沒有單字。對拼字錯誤的單字選擇「新增至字典」會將它放在這裡。
@@ -2075,6 +2075,8 @@
 	The whole document	整份文件
 	The selected text	選取的文字
 	The text in {language}	{language}文字
+	Use {language} in the whole document	在整份文件中使用{language}
+	The text is already in {language}.	文字已是{language}。
 	Applies to: {scope}	套用至：{scope}
 	{scope}: {change}	{scope}：{change}
 	{language} (not checked)	{language}（不檢查）

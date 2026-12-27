@@ -1355,7 +1355,7 @@ template	Letter	Lettera
 	No Soft Edges	Nessun bordo sfumato
 	No sources yet.	Ancora nessuna fonte.
 	No Spacing	Nessuna spaziatura
-	No spelling dictionary for {language} is installed, so it isn't checked. Local Writer looks for the Hunspell dictionary {name} in the LOCALWRITER_DICTIONARIES folder and in the usual system locations.	Non è installato alcun dizionario ortografico per {language}, quindi non viene controllata. Local Writer cerca il dizionario Hunspell {name} nella cartella LOCALWRITER_DICTIONARIES e nelle posizioni di sistema abituali.
+	No spelling dictionary for {language} is installed, so it isn't checked. Local Writer looks for the Hunspell dictionary {name} in the folder {folder} and in the usual system locations.	Non è installato alcun dizionario ortografico per {language}, quindi non viene controllata. Local Writer cerca il dizionario Hunspell {name} nella cartella {folder} e nelle posizioni di sistema abituali.
 	No templates match your search.	Nessun modello corrisponde alla ricerca.
 	No Transform	Nessuna trasformazione
 	No words yet. Add to Dictionary on a misspelled word puts it here.	Ancora nessuna parola. Usa Aggiungi al dizionario su una parola errata per inserirla qui.
@@ -2415,6 +2415,8 @@ preview	Title	Esempio
 	The whole document	Tutto il documento
 	The selected text	Testo selezionato
 	The text in {language}	Testo in {language}
+	Use {language} in the whole document	Usa {language} in tutto il documento
+	The text is already in {language}.	Il testo è già in {language}.
 	Applies to: {scope}	Si applica a: {scope}
 	{scope}: {change}	{scope}: {change}
 	{language} (not checked)	{language} (non controllato)

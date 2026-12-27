@@ -1318,7 +1318,7 @@
 	No Soft Edges	Yumuşak Kenar Yok
 	No sources yet.	Henüz kaynak yok.
 	No Spacing	Aralık Yok
-	No spelling dictionary for {language} is installed, so it isn't checked. Local Writer looks for the Hunspell dictionary {name} in the LOCALWRITER_DICTIONARIES folder and in the usual system locations.	{language} için yüklü bir yazım sözlüğü yok, bu yüzden denetlenmiyor. Local Writer, {name} Hunspell sözlüğünü LOCALWRITER_DICTIONARIES klasöründe ve olağan sistem konumlarında arar.
+	No spelling dictionary for {language} is installed, so it isn't checked. Local Writer looks for the Hunspell dictionary {name} in the folder {folder} and in the usual system locations.	{language} için yüklü bir yazım sözlüğü yok, bu yüzden denetlenmiyor. Local Writer, {name} Hunspell sözlüğünü {folder} klasöründe ve olağan sistem konumlarında arar.
 	No templates match your search.	Aramanızla eşleşen şablon yok.
 	No Transform	Dönüşüm Yok
 	No words yet. Add to Dictionary on a misspelled word puts it here.	Henüz sözcük yok. Yanlış yazılmış bir sözcükte «Sözlüğe ekle» onu buraya koyar.
@@ -2367,6 +2367,8 @@ preview	Title	Örnek
 	The whole document	Tüm belge
 	The selected text	Seçili metin
 	The text in {language}	Şu dildeki metin: {language}
+	Use {language} in the whole document	Tüm belgede kullan: {language}
+	The text is already in {language}.	Metin zaten şu dilde: {language}.
 	Applies to: {scope}	Uygulanacağı yer: {scope}
 	{scope}: {change}	{scope}: {change}
 	{language} (not checked)	{language} (denetlenmiyor)

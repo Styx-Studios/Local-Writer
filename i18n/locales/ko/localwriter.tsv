@@ -2311,7 +2311,10 @@ preview	Title	제목
 	The details are in this file:	자세한 내용은 이 파일에 있습니다:
 	The whole document	문서 전체
 	The selected text	선택한 텍스트
+	No spelling dictionary for {language} is installed, so it isn't checked. Local Writer looks for the Hunspell dictionary {name} in the folder {folder} and in the usual system locations.	{language} 맞춤법 사전이 설치되어 있지 않아 검사하지 않습니다. Local Writer는 {folder} 폴더와 일반적인 시스템 위치에서 Hunspell 사전 {name}을(를) 찾습니다.
 	The text in {language}	{language} 텍스트
+	Use {language} in the whole document	문서 전체에 {language} 사용
+	The text is already in {language}.	텍스트가 이미 {language}입니다.
 	Applies to: {scope}	적용 대상: {scope}
 	{scope}: {change}	{scope}: {change}
 	{language} (not checked)	{language}(검사 안 함)

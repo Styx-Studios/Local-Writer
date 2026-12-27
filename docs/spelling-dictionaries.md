@@ -62,7 +62,7 @@ A folder you chose (1 and 2) wins, whichever of the names it has. In the system'
 first name of the table found in any of them wins, so an installed `es_MX` is preferred to the
 generic `es` that comes with Local Writer:
 
-1. The folder set in **File › Options › Proofing › Dictionaries folder**. This is the easiest
+1. The folder set in **File › Settings › Proofing › Dictionaries folder**. This is the easiest
    way on every system, and it works for an app started from the Start menu, Finder or the Dock.
    The same pane lists the dictionary file each language found.
 2. The folder in the `LOCALWRITER_DICTIONARIES` environment variable.
@@ -131,7 +131,7 @@ the repository (for example `pl_PL/pl_PL.aff`; the Spanish ones are all in `es/`
 
 - Restart Local Writer. The status bar no longer says **(no dictionary)**, and a misspelled word is
   underlined, with its correction among the suggestions.
-- **File › Options › Proofing** lists the file each language found.
+- **File › Settings › Proofing** lists the file each language found.
 - From the command line:
 
   ```sh
@@ -150,13 +150,20 @@ made, and the status bar confirms it afterwards:
 - With text selected, the selected text.
 - With only a caret, the whole document: its text, headers, notes, comments and text boxes, and what
   is typed next. Text marked in another language (a French quote in a Portuguese letter) keeps it.
-- With the caret in such a quote, the text in that language.
+- With the caret in such a quote, the text in that language. The menu then also offers that language
+  for the whole document, which puts together a document older versions marked a word at a time.
+
+A choice that changes nothing says so. In a narrow window the confirmation takes the place of the
+word count and the language for a few seconds.
 
 *Set Proofing Language…* has every language, and the choice between the selection and the whole
 document. **Set As Default for New Documents** there changes this document and every new one;
 **Follow the Interface Language**, there and in Settings › Language, forgets that choice. *Do not
 check spelling or grammar* reaches as far as a language does, and is turned off in the same place.
-The language is saved in `.docx` and `.odt`.
+
+The language and *do not check* are saved in `.docx` and `.odt`. OpenDocument has one property for
+both, so in an `.odt` a piece of text that isn't checked loses its language: when it is checked again
+it is in the document's. The document's own language is kept, in the file's metadata.
 
 Dictionary files other than the two bundled ones stay out of this repository: they are large, and
 several are GPL or LGPL.

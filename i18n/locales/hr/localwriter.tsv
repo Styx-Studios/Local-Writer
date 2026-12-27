@@ -1332,7 +1332,7 @@ template	Letter	Pismo
 	No Soft Edges	Bez mekih rubova
 	No sources yet.	Još nema izvora.
 	No Spacing	Bez proreda
-	No spelling dictionary for {language} is installed, so it isn't checked. Local Writer looks for the Hunspell dictionary {name} in the LOCALWRITER_DICTIONARIES folder and in the usual system locations.	Pravopisni rječnik za {language} nije instaliran pa se taj jezik ne provjerava. Local Writer traži Hunspell rječnik {name} u mapi LOCALWRITER_DICTIONARIES i na uobičajenim mjestima u sustavu.
+	No spelling dictionary for {language} is installed, so it isn't checked. Local Writer looks for the Hunspell dictionary {name} in the folder {folder} and in the usual system locations.	Pravopisni rječnik za {language} nije instaliran pa se taj jezik ne provjerava. Local Writer traži Hunspell rječnik {name} u mapi {folder} i na uobičajenim mjestima u sustavu.
 	No templates match your search.	Nijedan predložak ne odgovara pretrazi.
 	No Transform	Bez transformacije
 	No words yet. Add to Dictionary on a misspelled word puts it here.	Još nema riječi. Naredba Dodaj u rječnik na pogrešno napisanoj riječi stavlja je ovamo.
@@ -2379,6 +2379,8 @@ preview	Title	Naslov
 	The whole document	Cijeli dokument
 	The selected text	Odabrani tekst
 	The text in {language}	Tekst na jeziku: {language}
+	Use {language} in the whole document	Koristi u cijelom dokumentu: {language}
+	The text is already in {language}.	Tekst je već na jeziku: {language}.
 	Applies to: {scope}	Odnosi se na: {scope}
 	{scope}: {change}	{scope}: {change}
 	{language} (not checked)	{language} (ne provjerava se)

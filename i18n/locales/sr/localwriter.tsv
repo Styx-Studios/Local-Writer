@@ -1084,7 +1084,7 @@
 	No Shadow	Без сенке
 	No Soft Edges	Без меких ивица
 	No sources yet.	Још нема извора.
-	No spelling dictionary for {language} is installed, so it isn't checked. Local Writer looks for the Hunspell dictionary {name} in the LOCALWRITER_DICTIONARIES folder and in the usual system locations.	Правописни речник за {language} није инсталиран, па се текст не проверава. Local Writer тражи Hunspell речник {name} у фасцикли LOCALWRITER_DICTIONARIES и на уобичајеним системским локацијама.
+	No spelling dictionary for {language} is installed, so it isn't checked. Local Writer looks for the Hunspell dictionary {name} in the folder {folder} and in the usual system locations.	Правописни речник за {language} није инсталиран, па се текст не проверава. Local Writer тражи Hunspell речник {name} у фасцикли {folder} и на уобичајеним системским локацијама.
 	No templates match your search.	Ниједан шаблон не одговара претрази.
 	No Transform	Без трансформације
 	No words yet. Add to Dictionary on a misspelled word puts it here.	Још нема речи. Додај у речник на погрешно написаној речи ставља је овде.
@@ -1990,6 +1990,8 @@
 	The whole document	Цео документ
 	The selected text	Изабрани текст
 	The text in {language}	Текст на језику: {language}
+	Use {language} in the whole document	Користи у целом документу: {language}
+	The text is already in {language}.	Текст је већ на језику: {language}.
 	Applies to: {scope}	Односи се на: {scope}
 	{scope}: {change}	{scope}: {change}
 	{language} (not checked)	{language} (не проверава се)

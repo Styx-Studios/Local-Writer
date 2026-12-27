@@ -1096,7 +1096,7 @@
 	No Soft Edges	Pehmete servadeta
 	No sources yet.	Allikaid veel pole.
 	No Spacing	Vahedeta
-	No spelling dictionary for {language} is installed, so it isn't checked. Local Writer looks for the Hunspell dictionary {name} in the LOCALWRITER_DICTIONARIES folder and in the usual system locations.	Keele {language} õigekirjasõnastikku pole paigaldatud, seega seda ei kontrollita. Local Writer otsib Hunspelli sõnastikku {name} kaustast LOCALWRITER_DICTIONARIES ja tavalistest süsteemikohtadest.
+	No spelling dictionary for {language} is installed, so it isn't checked. Local Writer looks for the Hunspell dictionary {name} in the folder {folder} and in the usual system locations.	Keele {language} õigekirjasõnastikku pole paigaldatud, seega seda ei kontrollita. Local Writer otsib Hunspelli sõnastikku {name} kaustast {folder} ja tavalistest süsteemikohtadest.
 	No templates match your search.	Otsingule vastavaid malle pole.
 	No Transform	Teisenduseta
 	No words yet. Add to Dictionary on a misspelled word puts it here.	Sõnu veel pole. Valik „Lisa sõnastikku“ valesti kirjutatud sõnal lisab selle siia.
@@ -2010,6 +2010,8 @@
 	The whole document	Kogu dokument
 	The selected text	Valitud tekst
 	The text in {language}	Tekst keeles: {language}
+	Use {language} in the whole document	Kasuta kogu dokumendis: {language}
+	The text is already in {language}.	Tekst on juba selles keeles: {language}.
 	Applies to: {scope}	Kehtib: {scope}
 	{scope}: {change}	{scope}: {change}
 	{language} (not checked)	{language} (ei kontrollita)

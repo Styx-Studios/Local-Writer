@@ -1339,7 +1339,7 @@
 	No Soft Edges	Без меки ръбове
 	No sources yet.	Все още няма източници.
 	No Spacing	Без разредка
-	No spelling dictionary for {language} is installed, so it isn't checked. Local Writer looks for the Hunspell dictionary {name} in the LOCALWRITER_DICTIONARIES folder and in the usual system locations.	Не е инсталиран правописен речник за {language}, затова текстът не се проверява. Local Writer търси речника Hunspell {name} в папката LOCALWRITER_DICTIONARIES и на обичайните места в системата.
+	No spelling dictionary for {language} is installed, so it isn't checked. Local Writer looks for the Hunspell dictionary {name} in the folder {folder} and in the usual system locations.	Не е инсталиран правописен речник за {language}, затова текстът не се проверява. Local Writer търси речника Hunspell {name} в папката {folder} и на обичайните места в системата.
 	No templates match your search.	Няма шаблони, отговарящи на търсенето.
 	No Transform	Без трансформиране
 	No words yet. Add to Dictionary on a misspelled word puts it here.	Все още няма думи. „Добавяне в речника“ върху сгрешена дума я добавя тук.
@@ -2395,6 +2395,8 @@
 	The whole document	Целият документ
 	The selected text	Избраният текст
 	The text in {language}	Текст на езика: {language}
+	Use {language} in the whole document	Използване в целия документ: {language}
+	The text is already in {language}.	Текстът вече е на езика: {language}.
 	Applies to: {scope}	Отнася се за: {scope}
 	{scope}: {change}	{scope}: {change}
 	{language} (not checked)	{language} (не се проверява)

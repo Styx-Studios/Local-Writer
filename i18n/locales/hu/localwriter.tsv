@@ -1349,7 +1349,7 @@
 	No Soft Edges	Nincsenek lágy szélek
 	No sources yet.	Még nincs forrás.
 	No Spacing	Nincs térköz
-	No spelling dictionary for {language} is installed, so it isn't checked. Local Writer looks for the Hunspell dictionary {name} in the LOCALWRITER_DICTIONARIES folder and in the usual system locations.	A(z) {language} nyelvhez nincs telepítve helyesírási szótár, ezért nem ellenőrzi. A Local Writer a(z) {name} Hunspell-szótárat a LOCALWRITER_DICTIONARIES mappában és a szokásos rendszerhelyeken keresi.
+	No spelling dictionary for {language} is installed, so it isn't checked. Local Writer looks for the Hunspell dictionary {name} in the folder {folder} and in the usual system locations.	A(z) {language} nyelvhez nincs telepítve helyesírási szótár, ezért nem ellenőrzi. A Local Writer a(z) {name} Hunspell-szótárat a {folder} mappában és a szokásos rendszerhelyeken keresi.
 	No templates match your search.	Egy sablon sem felel meg a keresésnek.
 	No Transform	Nincs átalakítás
 	No words yet. Add to Dictionary on a misspelled word puts it here.	Még nincs szó. Ha egy hibás szón a Felvétel a szótárba parancsot választod, ide kerül.
@@ -2399,6 +2399,8 @@
 	The whole document	A teljes dokumentum
 	The selected text	A kijelölt szöveg
 	The text in {language}	Szöveg ezen a nyelven: {language}
+	Use {language} in the whole document	Használat a teljes dokumentumban: {language}
+	The text is already in {language}.	A szöveg már ezen a nyelven van: {language}.
 	Applies to: {scope}	Hatókör: {scope}
 	{scope}: {change}	{scope}: {change}
 	{language} (not checked)	{language} (nincs ellenőrzés)

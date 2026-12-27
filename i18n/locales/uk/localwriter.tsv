@@ -1150,7 +1150,7 @@
 	No Shadow	Без тіні
 	No Soft Edges	Без м'яких країв
 	No sources yet.	Джерел ще немає.
-	No spelling dictionary for {language} is installed, so it isn't checked. Local Writer looks for the Hunspell dictionary {name} in the LOCALWRITER_DICTIONARIES folder and in the usual system locations.	Орфографічний словник для мови «{language}» не встановлено, тому текст не перевіряється. Local Writer шукає словник Hunspell {name} у теці LOCALWRITER_DICTIONARIES та в звичайних системних розташуваннях.
+	No spelling dictionary for {language} is installed, so it isn't checked. Local Writer looks for the Hunspell dictionary {name} in the folder {folder} and in the usual system locations.	Орфографічний словник для мови «{language}» не встановлено, тому текст не перевіряється. Local Writer шукає словник Hunspell {name} у теці {folder} та в звичайних системних розташуваннях.
 	No templates match your search.	Немає шаблонів, що відповідають пошуку.
 	No Transform	Без перетворення
 	No words yet. Add to Dictionary on a misspelled word puts it here.	Слів ще немає. «Додати до словника» для слова з помилкою додає його сюди.
@@ -2090,6 +2090,8 @@
 	The whole document	Увесь документ
 	The selected text	Виділений текст
 	The text in {language}	Текст мовою: {language}
+	Use {language} in the whole document	Використати в усьому документі: {language}
+	The text is already in {language}.	Текст уже мовою: {language}.
 	Applies to: {scope}	Застосовується до: {scope}
 	{scope}: {change}	{scope}: {change}
 	{language} (not checked)	{language} (не перевіряється)

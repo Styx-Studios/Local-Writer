@@ -1593,7 +1593,7 @@ template	Letter	წერილი
 	No Soft Edges	რბილი კიდეების გარეშე
 	No sources yet.	წყაროები ჯერ არ არის.
 	No Spacing	უინტერვალოდ
-	No spelling dictionary for {language} is installed, so it isn't checked. Local Writer looks for the Hunspell dictionary {name} in the LOCALWRITER_DICTIONARIES folder and in the usual system locations.	მართლწერის ლექსიკონი ({language}) დაყენებული არ არის, ამიტომ ტექსტი არ მოწმდება. Local Writer Hunspell-ის ლექსიკონს {name} ეძებს LOCALWRITER_DICTIONARIES საქაღალდეში და სისტემის ჩვეულებრივ მდებარეობებში.
+	No spelling dictionary for {language} is installed, so it isn't checked. Local Writer looks for the Hunspell dictionary {name} in the folder {folder} and in the usual system locations.	მართლწერის ლექსიკონი ({language}) დაყენებული არ არის, ამიტომ ტექსტი არ მოწმდება. Local Writer Hunspell-ის ლექსიკონს {name} ეძებს {folder} საქაღალდეში და სისტემის ჩვეულებრივ მდებარეობებში.
 	No templates match your search.	ძიების შესაბამისი შაბლონი არ მოიძებნა.
 	No Transform	გარდაქმნის გარეშე
 	No words yet. Add to Dictionary on a misspelled word puts it here.	სიტყვები ჯერ არ არის. შეცდომით დაწერილ სიტყვაზე „ლექსიკონში დამატება“ მას აქ დაამატებს.
@@ -2824,6 +2824,8 @@ preview	Title	სათაური
 	The whole document	მთელი დოკუმენტი
 	The selected text	მონიშნული ტექსტი
 	The text in {language}	ტექსტი ენაზე: {language}
+	Use {language} in the whole document	გამოყენება მთელ დოკუმენტში: {language}
+	The text is already in {language}.	ტექსტი უკვე ამ ენაზეა: {language}.
 	Applies to: {scope}	ვრცელდება: {scope}
 	{scope}: {change}	{scope}: {change}
 	{language} (not checked)	{language} (არ მოწმდება)

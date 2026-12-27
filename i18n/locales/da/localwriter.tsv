@@ -1377,7 +1377,7 @@
 	No Soft Edges	Ingen bløde kanter
 	No sources yet.	Ingen kilder endnu.
 	No Spacing	Uden afstand
-	No spelling dictionary for {language} is installed, so it isn't checked. Local Writer looks for the Hunspell dictionary {name} in the LOCALWRITER_DICTIONARIES folder and in the usual system locations.	Der er ikke installeret nogen staveordbog til {language}, så den bliver ikke kontrolleret. Local Writer leder efter Hunspell-ordbogen {name} i mappen LOCALWRITER_DICTIONARIES og på de sædvanlige systemplaceringer.
+	No spelling dictionary for {language} is installed, so it isn't checked. Local Writer looks for the Hunspell dictionary {name} in the folder {folder} and in the usual system locations.	Der er ikke installeret nogen staveordbog til {language}, så den bliver ikke kontrolleret. Local Writer leder efter Hunspell-ordbogen {name} i mappen {folder} og på de sædvanlige systemplaceringer.
 	No templates match your search.	Ingen skabeloner matcher din søgning.
 	No Transform	Ingen transformation
 	No words yet. Add to Dictionary on a misspelled word puts it here.	Ingen ord endnu. Tilføj til ordbog på et ord med fejl, så lægges det her ind.
@@ -2469,6 +2469,8 @@ preview	Title	Titel
 	The whole document	Hele dokumentet
 	The selected text	Den markerede tekst
 	The text in {language}	Tekst på sproget {language}
+	Use {language} in the whole document	Brug {language} i hele dokumentet
+	The text is already in {language}.	Teksten er allerede på sproget {language}.
 	Applies to: {scope}	Gælder for: {scope}
 	{scope}: {change}	{scope}: {change}
 	{language} (not checked)	{language} (kontrolleres ikke)

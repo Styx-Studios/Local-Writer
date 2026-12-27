@@ -1373,7 +1373,7 @@
 	No Soft Edges	Geen zachte randen
 	No sources yet.	Nog geen bronnen.
 	No Spacing	Geen spatiëring
-	No spelling dictionary for {language} is installed, so it isn't checked. Local Writer looks for the Hunspell dictionary {name} in the LOCALWRITER_DICTIONARIES folder and in the usual system locations.	Er is geen spellingwoordenboek voor {language} geïnstalleerd, dus de spelling wordt niet gecontroleerd. Local Writer zoekt het Hunspell-woordenboek {name} in de map LOCALWRITER_DICTIONARIES en op de gebruikelijke systeemlocaties.
+	No spelling dictionary for {language} is installed, so it isn't checked. Local Writer looks for the Hunspell dictionary {name} in the folder {folder} and in the usual system locations.	Er is geen spellingwoordenboek voor {language} geïnstalleerd, dus de spelling wordt niet gecontroleerd. Local Writer zoekt het Hunspell-woordenboek {name} in de map {folder} en op de gebruikelijke systeemlocaties.
 	No templates match your search.	Er zijn geen sjablonen die overeenkomen met je zoekopdracht.
 	No Transform	Geen transformatie
 	No words yet. Add to Dictionary on a misspelled word puts it here.	Nog geen woorden. Met Toevoegen aan woordenboek wordt een foutspeld woord hier geplaatst.
@@ -2457,6 +2457,8 @@ preview	Title	Titel
 	The whole document	Het hele document
 	The selected text	De geselecteerde tekst
 	The text in {language}	Tekst in de taal {language}
+	Use {language} in the whole document	{language} in het hele document gebruiken
+	The text is already in {language}.	De tekst is al in de taal {language}.
 	Applies to: {scope}	Van toepassing op: {scope}
 	{scope}: {change}	{scope}: {change}
 	{language} (not checked)	{language} (niet gecontroleerd)

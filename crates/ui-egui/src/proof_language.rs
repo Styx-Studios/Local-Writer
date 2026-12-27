@@ -35,12 +35,7 @@ pub(crate) fn checking_note(tag: &str) -> String {
     let name = shown_name(tag);
     match proof::checking(Some(tag)) {
         Checking::Unsupported => fmt(tl!("{language}: Local Writer doesn't check spelling or grammar in this language yet."), &[("language", &name)]),
-        Checking::NoDictionary(file) => fmt(
-            tl!(
-                "No spelling dictionary for {language} is installed, so it isn't checked. Local Writer looks for the Hunspell dictionary {name} in the LOCALWRITER_DICTIONARIES folder and in the usual system locations."
-            ),
-            &[("language", &name), ("name", file)],
-        ),
+        Checking::NoDictionary(file) => missing_note(&name, file),
         Checking::Unreadable(file, reason) => fmt(
             tl!("The spelling dictionary for {language} couldn't be read, so it isn't checked. File: {file}. Reason: {reason}"),
             &[("language", &name), ("file", &file.to_string_lossy()), ("reason", &reason)],
@@ -50,6 +45,17 @@ pub(crate) fn checking_note(tag: &str) -> String {
             None => fmt(tl!("Spelling and grammar are checked in {language}."), &[("language", &name)]),
         },
     }
+}
+
+/// What a language called `name` lacks to be checked: the dictionary `file`, and where it goes.
+pub(crate) fn missing_note(name: &str, file: &str) -> String {
+    let folder = proof::hunspell::folder().map_or_else(|| "dictionaries".into(), |f| f.to_string_lossy().into_owned());
+    fmt(
+        tl!(
+            "No spelling dictionary for {language} is installed, so it isn't checked. Local Writer looks for the Hunspell dictionary {name} in the folder {folder} and in the usual system locations."
+        ),
+        &[("language", name), ("name", file), ("folder", &folder)],
+    )
 }
 
 /// The name of the language whose dictionary checks `tag`, when it isn't its own.
@@ -85,7 +91,8 @@ pub(crate) fn reach_now(ui: &Ui, app: &WordApp) -> Reach {
 }
 
 /// Run `review.language` for `scope` and confirm on the status bar what changed and where. A
-/// language that isn't checked says so, or its missing marks would read as correct text.
+/// language that isn't checked says so, or its missing marks would read as correct text; and so
+/// does a choice that changed nothing, or it would look like one that didn't work.
 pub(crate) fn change(app: &mut WordApp, scope: Scope, lang: Option<&str>, no_proof: Option<bool>) -> bool {
     let before = reach(&app.session);
     let place = scope_name(&before, scope);
@@ -98,9 +105,15 @@ pub(crate) fn change(app: &mut WordApp, scope: Scope, lang: Option<&str>, no_pro
             o.insert("noProof".into(), json!(np));
         }
     }
+    let rev = app.session.rev();
     if let Err(e) = app.run("review.language", params) {
         app.status(e);
         return false;
+    }
+    if let (Some(l), None, true) = (lang, no_proof, app.session.rev() == rev) {
+        app.status(fmt(tl!("The text is already in {language}."), &[("language", &marked_name(l))]));
+        app.canvas.want_focus = true;
+        return true;
     }
     // The status bar cuts a long message off at the end, so where it went comes first.
     let done = match (lang, no_proof) {
@@ -116,6 +129,9 @@ pub(crate) fn change(app: &mut WordApp, scope: Scope, lang: Option<&str>, no_pro
 
 /// What the language menu draws outside its list, with the status bar under it, in points.
 const MENU_OUTSIDE: f32 = 230.0;
+
+/// What the choice for the whole document adds to it.
+const MENU_WHOLE: f32 = 30.0;
 
 /// Review › Language and the status bar's language: what a choice applies to, the short list with
 /// the current language checked (one outside the list shows above it), Do Not Check, and the ways
@@ -134,6 +150,15 @@ pub(crate) fn language_menu(ui: &mut Ui, app: &mut WordApp) {
         Scope::Selection => st.get("noProof").and_then(Value::as_bool).unwrap_or(false),
         _ => crate::ribbon::caret_no_proof(app),
     };
+    // Documents of older versions are in pieces, marked a word at a time: from one of them the
+    // choices below reach the pieces only, and the piece's language may be the right one.
+    if reach.scope == Scope::SameLanguage {
+        let all = fmt(tl!("Use {language} in the whole document"), &[("language", &shown_name(&reach.here))]);
+        if crate::ribbon::check_item(ui, app, &all, false, "review.language") {
+            change(app, Scope::Document, Some(&reach.here), None);
+        }
+        ui.separator();
+    }
     ui.label(RichText::new(fmt(tl!("Applies to: {scope}"), &[("scope", &scope_name(&reach, reach.scope))])).small().weak());
     ui.separator();
     let checks = crate::ribbon::menu_checks(&current);
@@ -141,7 +166,8 @@ pub(crate) fn language_menu(ui: &mut Ui, app: &mut WordApp) {
         change(app, reach.scope, Some(&current), None);
     }
     // The rows below the list stay in view in a short window: the list scrolls instead.
-    let room = (ui.ctx().content_rect().height() - MENU_OUTSIDE).max(100.0);
+    let above = if reach.scope == Scope::SameLanguage { MENU_WHOLE } else { 0.0 };
+    let room = (ui.ctx().content_rect().height() - MENU_OUTSIDE - above).max(100.0);
     egui::ScrollArea::vertical().max_height(room).show(ui, |ui| {
         for ((tag, _), on) in PROOFING_LANGUAGES.iter().zip(checks.listed) {
             if crate::ribbon::check_item(ui, app, &marked_name(tag), on, "review.language") {
@@ -177,9 +203,15 @@ pub(crate) fn new_documents_line(app: &WordApp) -> String {
 
 /// Set As Default: `lang` for new documents, and for the text of this one.
 pub(crate) fn set_default(app: &mut WordApp, lang: &str) -> bool {
+    let rev = app.session.rev();
     match app.run("review.language", json!({"lang": lang, "default": true, "scope": "document"})) {
         Ok(_) => {
-            app.status(fmt(tl!("New documents: {language}. This document changed too."), &[("language", &shown_name(lang))]));
+            let said = if app.session.rev() == rev {
+                new_documents_line(app)
+            } else {
+                fmt(tl!("New documents: {language}. This document changed too."), &[("language", &marked_name(lang))])
+            };
+            app.status(said);
             true
         }
         Err(e) => {
@@ -200,9 +232,10 @@ pub(crate) fn follow_interface(app: &mut WordApp) {
     }
 }
 
-/// The button of [`follow_interface`], off while nothing was chosen.
+/// The button of [`follow_interface`], off while nothing was chosen. It works in a protected
+/// document too: the choice is about new ones.
 pub(crate) fn follow_interface_button(ui: &mut Ui, app: &mut WordApp) {
-    let on = new_documents(app).1 && crate::widgets::enabled(app, "review.language");
+    let on = new_documents(app).1 && app.has_document();
     if ui.add_enabled(on, egui::Button::new(tl!("Follow the Interface Language"))).clicked() {
         follow_interface(app);
     }

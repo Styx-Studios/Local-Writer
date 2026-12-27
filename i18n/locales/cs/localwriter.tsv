@@ -1330,7 +1330,7 @@
 	No Soft Edges	Bez měkkých okrajů
 	No sources yet.	Zatím žádné prameny.
 	No Spacing	Bez mezer
-	No spelling dictionary for {language} is installed, so it isn't checked. Local Writer looks for the Hunspell dictionary {name} in the LOCALWRITER_DICTIONARIES folder and in the usual system locations.	Pro jazyk {language} není nainstalován žádný pravopisný slovník, proto se nekontroluje. Local Writer hledá slovník Hunspell {name} ve složce LOCALWRITER_DICTIONARIES a na obvyklých místech v systému.
+	No spelling dictionary for {language} is installed, so it isn't checked. Local Writer looks for the Hunspell dictionary {name} in the folder {folder} and in the usual system locations.	Pro jazyk {language} není nainstalován žádný pravopisný slovník, proto se nekontroluje. Local Writer hledá slovník Hunspell {name} ve složce {folder} a na obvyklých místech v systému.
 	No templates match your search.	Hledání neodpovídají žádné šablony.
 	No Transform	Bez transformace
 	No words yet. Add to Dictionary on a misspelled word puts it here.	Zatím žádná slova. Sem se ukládají slova přidaná příkazem Přidat do slovníku u chybně napsaného slova.
@@ -2382,6 +2382,8 @@ preview	Title	Ukázka
 	The whole document	Celý dokument
 	The selected text	Vybraný text
 	The text in {language}	Text v jazyce: {language}
+	Use {language} in the whole document	Použít v celém dokumentu: {language}
+	The text is already in {language}.	Text už je v jazyce: {language}.
 	Applies to: {scope}	Platí pro: {scope}
 	{scope}: {change}	{scope}: {change}
 	{language} (not checked)	{language} (nekontroluje se)

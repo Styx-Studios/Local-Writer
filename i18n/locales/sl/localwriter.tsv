@@ -1492,7 +1492,7 @@
 	No Soft Edges	Brez mehkih robov
 	No sources yet.	Virov še ni.
 	No Spacing	Brez razmika
-	No spelling dictionary for {language} is installed, so it isn't checked. Local Writer looks for the Hunspell dictionary {name} in the LOCALWRITER_DICTIONARIES folder and in the usual system locations.	Za jezik {language} ni nameščenega slovarja za črkovanje, zato se ne preverja. Local Writer poišče slovar Hunspell {name} v mapi LOCALWRITER_DICTIONARIES in na običajnih sistemskih mestih.
+	No spelling dictionary for {language} is installed, so it isn't checked. Local Writer looks for the Hunspell dictionary {name} in the folder {folder} and in the usual system locations.	Za jezik {language} ni nameščenega slovarja za črkovanje, zato se ne preverja. Local Writer poišče slovar Hunspell {name} v mapi {folder} in na običajnih sistemskih mestih.
 	No templates match your search.	Nobena predloga se ne ujema z iskanjem.
 	No Transform	Brez preoblikovanja
 	No words yet. Add to Dictionary on a misspelled word puts it here.	Besed še ni. Ukaz Dodaj v slovar na napačno črkovani besedi jo doda sem.
@@ -2651,6 +2651,8 @@ preview	Title	Naslov
 	The whole document	Celoten dokument
 	The selected text	Izbrano besedilo
 	The text in {language}	Besedilo v jeziku: {language}
+	Use {language} in the whole document	Uporabi v celotnem dokumentu: {language}
+	The text is already in {language}.	Besedilo je že v jeziku: {language}.
 	Applies to: {scope}	Velja za: {scope}
 	{scope}: {change}	{scope}: {change}
 	{language} (not checked)	{language} (brez preverjanja)

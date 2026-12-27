@@ -1163,7 +1163,7 @@
 	No Shadow	影なし
 	No Soft Edges	ぼかしなし
 	No sources yet.	資料文献はまだありません。
-	No spelling dictionary for {language} is installed, so it isn't checked. Local Writer looks for the Hunspell dictionary {name} in the LOCALWRITER_DICTIONARIES folder and in the usual system locations.	{language}のスペルチェック辞書がインストールされていないため、チェックされません。Local Writer は Hunspell 辞書 {name} を LOCALWRITER_DICTIONARIES フォルダーと通常のシステムの場所から探します。
+	No spelling dictionary for {language} is installed, so it isn't checked. Local Writer looks for the Hunspell dictionary {name} in the folder {folder} and in the usual system locations.	{language}のスペルチェック辞書がインストールされていないため、チェックされません。Local Writer は Hunspell 辞書 {name} を {folder} フォルダーと通常のシステムの場所から探します。
 	No templates match your search.	検索に一致するテンプレートはありません。
 	No Transform	変形なし
 	No words yet. Add to Dictionary on a misspelled word puts it here.	まだ単語はありません。スペルミスの単語で [辞書に追加] を選ぶと、ここに追加されます。
@@ -2153,6 +2153,8 @@
 	The whole document	文書全体
 	The selected text	選択したテキスト
 	The text in {language}	{language}のテキスト
+	Use {language} in the whole document	文書全体で{language}を使用
+	The text is already in {language}.	テキストはすでに{language}です。
 	Applies to: {scope}	適用先: {scope}
 	{scope}: {change}	{scope}：{change}
 	{language} (not checked)	{language}（チェックなし）

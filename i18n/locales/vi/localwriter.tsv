@@ -1393,7 +1393,7 @@ template	Letter	Thư
 	No Soft Edges	Không cạnh mềm
 	No sources yet.	Chưa có nguồn nào.
 	No Spacing	Không giãn cách
-	No spelling dictionary for {language} is installed, so it isn't checked. Local Writer looks for the Hunspell dictionary {name} in the LOCALWRITER_DICTIONARIES folder and in the usual system locations.	Chưa cài từ điển chính tả cho {language}, nên ngôn ngữ này không được kiểm tra. Local Writer tìm từ điển Hunspell {name} trong thư mục LOCALWRITER_DICTIONARIES và ở các vị trí thông thường của hệ thống.
+	No spelling dictionary for {language} is installed, so it isn't checked. Local Writer looks for the Hunspell dictionary {name} in the folder {folder} and in the usual system locations.	Chưa cài từ điển chính tả cho {language}, nên ngôn ngữ này không được kiểm tra. Local Writer tìm từ điển Hunspell {name} trong thư mục {folder} và ở các vị trí thông thường của hệ thống.
 	No templates match your search.	Không có mẫu nào khớp với tìm kiếm của bạn.
 	No Transform	Không biến đổi
 	No words yet. Add to Dictionary on a misspelled word puts it here.	Chưa có từ nào. “Thêm vào từ điển” trên từ sai chính tả sẽ đưa từ đó vào đây.
@@ -2475,6 +2475,8 @@ template	Letter	Thư
 	The whole document	Toàn bộ tài liệu
 	The selected text	Văn bản đã chọn
 	The text in {language}	Văn bản bằng {language}
+	Use {language} in the whole document	Dùng {language} trong toàn bộ tài liệu
+	The text is already in {language}.	Văn bản đã là {language}.
 	Applies to: {scope}	Áp dụng cho: {scope}
 	{scope}: {change}	{scope}: {change}
 	{language} (not checked)	{language} (không kiểm tra)

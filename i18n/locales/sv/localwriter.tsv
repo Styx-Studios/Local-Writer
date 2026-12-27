@@ -1334,7 +1334,7 @@ template	Letter	Brev
 	No Soft Edges	Inga mjuka kanter
 	No sources yet.	Inga källor än.
 	No Spacing	Inget avstånd
-	No spelling dictionary for {language} is installed, so it isn't checked. Local Writer looks for the Hunspell dictionary {name} in the LOCALWRITER_DICTIONARIES folder and in the usual system locations.	Ingen stavningsordlista för {language} är installerad, så språket kontrolleras inte. Local Writer letar efter Hunspell-ordlistan {name} i mappen LOCALWRITER_DICTIONARIES och på systemets vanliga platser.
+	No spelling dictionary for {language} is installed, so it isn't checked. Local Writer looks for the Hunspell dictionary {name} in the folder {folder} and in the usual system locations.	Ingen stavningsordlista för {language} är installerad, så språket kontrolleras inte. Local Writer letar efter Hunspell-ordlistan {name} i mappen {folder} och på systemets vanliga platser.
 	No templates match your search.	Inga mallar matchar sökningen.
 	No Transform	Ingen omformning
 	No words yet. Add to Dictionary on a misspelled word puts it here.	Inga ord än. Välj Lägg till i ordlistan på ett felstavat ord, så hamnar det här.
@@ -2382,6 +2382,8 @@ preview	Title	Titel
 	The whole document	Hela dokumentet
 	The selected text	Den markerade texten
 	The text in {language}	Text på språket {language}
+	Use {language} in the whole document	Använd {language} i hela dokumentet
+	The text is already in {language}.	Texten är redan på språket {language}.
 	Applies to: {scope}	Gäller för: {scope}
 	{scope}: {change}	{scope}: {change}
 	{language} (not checked)	{language} (kontrolleras inte)
