@@ -171,6 +171,14 @@ fn keytip_badge(ui: &Ui, rect: Rect, id: &str, name: &str) {
     }
 }
 
+/// Put `piece` at the end of the text of the field `id`, for a button or a list next to it. The
+/// field hasn't the focus then, so its Undo is told of the edit.
+pub fn append_to_field(ctx: &egui::Context, id: egui::Id, text: &mut String, piece: &str) {
+    let before = text.clone();
+    text.push_str(piece);
+    egui::text_edit::TextEditState::record_edit(ctx, id, &before, text);
+}
+
 /// Whether a command exists and is enabled.
 pub fn enabled(app: &WordApp, id: &str) -> bool {
     // No document open (#1129): only what opens one, Help and the settings.

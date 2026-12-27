@@ -310,7 +310,7 @@ fn the_update_card_of_the_frame_refuses_over_an_unsaved_document() {
     app.updates_rt.updater = updates_ui::updater_in(&folder.0);
     let mut h = harness(app);
     h.run_steps(2);
-    h.state_mut().updates_rt.updater.offer(a_release());
+    h.state_mut().updates_rt.updater.offer_without_a_pause(a_release());
     h.run_steps(3);
     h.get_by_label("UPDATE AND RESTART").click();
     h.run_steps(3);
@@ -335,14 +335,14 @@ fn the_offer_of_an_update_leaves_before_the_question_about_saving() {
         ("Exit", |app| assert!(!app.quit())),
         ("the window, with the document in another", |app| {
             another_window(app);
-            app.updates_rt.updater.offer(a_release());
+            app.updates_rt.updater.offer_without_a_pause(a_release());
             assert!(!app.close_requested());
         }),
     ];
     for (way, close) in ways {
         let mut app = app();
         change(&mut app);
-        app.updates_rt.updater.offer(a_release());
+        app.updates_rt.updater.offer_without_a_pause(a_release());
         assert!(app.updates_rt.updater.prompt_open());
         close(&mut app);
         assert!(matches!(app.dialog, Some(Dialog::SaveChanges { .. })), "{way}: nothing asked");

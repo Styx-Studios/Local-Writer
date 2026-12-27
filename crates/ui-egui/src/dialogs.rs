@@ -2282,7 +2282,11 @@ fn body(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
             if replace_mode {
                 ui.horizontal(|ui| {
                     let replace_label = ui.label(tl!("Replace with:"));
-                    if ui.add(egui::TextEdit::singleline(replace).desired_width(228.0)).labelled_by(replace_label.id).gained_focus() {
+                    if ui
+                        .add(egui::TextEdit::singleline(replace).id(egui::Id::unique("replace_with")).desired_width(228.0))
+                        .labelled_by(replace_label.id)
+                        .gained_focus()
+                    {
                         extra.to_replace = true;
                     }
                 });
@@ -2312,7 +2316,8 @@ fn body(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
                 ui.horizontal(|ui| {
                     ui.checkbox(regex, tl!("Regular expressions"));
                     if let Some(code) = special_menu(ui, extra) {
-                        if extra.to_replace { replace.push_str(code) } else { query.push_str(code) }
+                        let (field, id) = if extra.to_replace { (&mut *replace, "replace_with") } else { (&mut *query, "find_what") };
+                        crate::widgets::append_to_field(ui.ctx(), egui::Id::unique(id), field, code);
                     }
                 });
             }

@@ -195,7 +195,7 @@ pub fn define_list(app: &mut WordApp, ui: &mut Ui, f: &mut ListForm) -> bool {
         heading(ui, "Number format");
         egui::Grid::new("mll_number").num_columns(2).spacing(vec2(10.0, 6.0)).show(ui, |ui| {
             let text_label = ui.label(tl!("Enter formatting for number:"));
-            ui.text_edit_singleline(&mut l.text).labelled_by(text_label.id);
+            let field = ui.text_edit_singleline(&mut l.text).labelled_by(text_label.id).id;
             ui.end_row();
             let style_label_text = ui.label(tl!("Number style for this level:"));
             let current = STYLES.iter().find(|(k, _)| *k == l.format).map(|(_, s)| *s).unwrap_or("");
@@ -206,10 +206,14 @@ pub fn define_list(app: &mut WordApp, ui: &mut Ui, f: &mut ListForm) -> bool {
                         if ui.selectable_label(l.format == k, style_label(s)).clicked() {
                             // A new style puts this level's number in the text if it had none (a bullet
                             // its character).
+                            let before = l.text.clone();
                             if k == "bullet" {
                                 l.text = "•".into();
                             } else if l.format == "bullet" || !l.text.contains('%') {
                                 l.text = format!("%{}.", i + 1);
+                            }
+                            if l.text != before {
+                                egui::text_edit::TextEditState::record_edit(ui.ctx(), field, &before, &l.text);
                             }
                             l.format = k.to_string();
                         }
@@ -225,7 +229,7 @@ pub fn define_list(app: &mut WordApp, ui: &mut Ui, f: &mut ListForm) -> bool {
                     .show_ui(ui, |ui| {
                         for k in 0..i {
                             if ui.selectable_label(false, crate::i18n::fmt(tl!("Level {n}"), &[("n", &(k + 1).to_string())])).clicked() {
-                                l.text.push_str(&format!("%{}", k + 1));
+                                crate::widgets::append_to_field(ui.ctx(), field, &mut l.text, &format!("%{}", k + 1));
                             }
                         }
                     })
