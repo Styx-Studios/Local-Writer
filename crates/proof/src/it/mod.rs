@@ -34,13 +34,20 @@ const NAMES: &[&str] = &["it_IT", "it_CH", "it-IT", "it"];
 /// [`install_dictionary`], or an empty one when none is available (Italian spelling is off
 /// then; see [`has_dictionary`]).
 pub fn dictionary() -> Arc<AffixDict> {
-    if let Some(d) = DICT.read().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref() {
-        return d.clone();
-    }
-    let loaded = Arc::new(load_installed());
-    let mut slot = DICT.write().unwrap_or_else(std::sync::PoisonError::into_inner);
     // Another thread (or an install) may have filled it meanwhile: that one wins.
-    slot.get_or_insert(loaded).clone()
+    crate::loading::dictionary(NAMES[0], kept, load_installed, |loaded| {
+        DICT.write().unwrap_or_else(std::sync::PoisonError::into_inner).get_or_insert(loaded).clone()
+    })
+}
+
+/// The dictionary read or given so far.
+fn kept() -> Option<Arc<AffixDict>> {
+    DICT.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
+}
+
+/// Whether the dictionary read so far has words; `None` before the first use. Reads nothing.
+pub(crate) fn loaded() -> Option<bool> {
+    kept().map(|d| !d.is_empty())
 }
 
 fn load_installed() -> AffixDict {
@@ -129,7 +136,7 @@ fn check(d: &AffixDict, word: &str, opts: &crate::Options) -> bool {
         return true; // no Italian dictionary installed: no spelling marks
     }
     let w = word.trim_matches(|c: char| !c.is_alphanumeric() && c != '\'' && c != '’');
-    let w = w.trim_matches(['\'', '’']);
+    let w = &*crate::straight(w.trim_matches(['\'', '’']));
     let n = w.chars().count();
     if n <= 1 || (opts.ignore_numbers && w.chars().any(|c| c.is_ascii_digit())) || !w.chars().any(char::is_alphabetic) {
         return true;

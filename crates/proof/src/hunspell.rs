@@ -45,23 +45,143 @@ fn bundled_dir() -> Option<PathBuf> {
     }
 }
 
-/// Extract the bundled dictionaries into `dir` (see [`bundled_dir`]): each pair is written when
-/// its files aren't there yet, so anything the user or their system put in first stays.
-fn extract_bundled_into(dir: &Path) -> Result<(), String> {
-    let write = |name: &str, bytes: &[u8]| -> Result<(), String> {
-        let path = dir.join(name);
-        if path.is_file() {
-            return Ok(());
-        }
-        std::fs::write(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))
+/// What a dictionary file is, next to the bundled one of its name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Found {
+    Missing,
+    /// Byte for byte the bundled one.
+    Ours,
+    /// The start of the bundled one and nothing else (at most zeros after it): a write of ours
+    /// that never ended. Without this an interrupted first start left a language half checked
+    /// for good, because the file was there. A few bytes alike prove nothing (many dictionaries
+    /// start with `SET UTF-8`), so a short start is the user's; an empty file is nobody's.
+    CutShort,
+    /// Anything else: the user's, or their system's.
+    Theirs,
+}
+
+/// Compare the file at `path` with the bundled `ours`. The usual case, a whole file, is told by
+/// its size and its last bytes, so a start doesn't read megabytes.
+fn compare(path: &Path, ours: &[u8]) -> std::io::Result<Found> {
+    use std::io::{Read, Seek, SeekFrom};
+    const TAIL: usize = 4096;
+    let mut f = match std::fs::File::open(path) {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Found::Missing),
+        Err(e) => return Err(e),
     };
-    write("pt_BR.aff", PT_BR_AFF)?;
-    write("pt_BR.dic", PT_BR_DIC)?;
-    write("es_ES.aff", ES_AFF)?;
-    write("es_ES.dic", ES_DIC)?;
-    write("es.aff", ES_AFF)?;
-    write("es.dic", ES_DIC)?;
-    Ok(())
+    let len = f.metadata()?.len();
+    if len > ours.len() as u64 {
+        return Ok(Found::Theirs);
+    }
+    if len == ours.len() as u64 {
+        let tail = ours.get(ours.len().saturating_sub(TAIL)..).unwrap_or(ours);
+        f.seek(SeekFrom::End(-(tail.len() as i64)))?;
+        let mut end = Vec::new();
+        f.read_to_end(&mut end)?;
+        if end == tail {
+            return Ok(Found::Ours);
+        }
+        f.seek(SeekFrom::Start(0))?;
+    }
+    let mut bytes = Vec::new();
+    f.take(ours.len() as u64).read_to_end(&mut bytes)?;
+    let same = bytes.iter().zip(ours).take_while(|(a, b)| a == b).count();
+    let only_ours = bytes.iter().skip(same).all(|b| *b == 0) && (same >= TAIL || same == 0);
+    Ok(if only_ours { Found::CutShort } else { Found::Theirs })
+}
+
+/// The name a dictionary is written under until it is whole.
+fn unfinished(name: &str) -> String {
+    format!(".{name}.{}.tmp", std::process::id())
+}
+
+/// Write `bytes` as `dir/name`, whole or not at all: a file of its own first, on the disk before
+/// it takes the name.
+fn write_whole(dir: &Path, name: &str, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let tmp = dir.join(unfinished(name));
+    let written = std::fs::File::create(&tmp)
+        .and_then(|mut f| f.write_all(bytes).and_then(|()| f.sync_all()))
+        .and_then(|()| std::fs::rename(&tmp, dir.join(name)));
+    if written.is_err() {
+        // Best effort: the error that matters is the one above.
+        let _ = std::fs::remove_file(&tmp);
+    }
+    written
+}
+
+/// Remove what an interrupted [`write_whole`] of `name` left. A recent one may be another
+/// window's, still writing.
+fn remove_leftovers(dir: &Path, name: &str) {
+    const OLD: std::time::Duration = std::time::Duration::from_secs(60 * 60);
+    let start = format!(".{name}.");
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for e in entries.flatten() {
+        let file = e.file_name();
+        let ours = file.to_str().is_some_and(|f| f.starts_with(&start) && f.ends_with(".tmp"));
+        let old = || e.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|age| age > OLD));
+        if ours && old() {
+            // Best effort: a leftover is only a waste of space.
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+}
+
+/// Put the bundled pair in `dir` as `name.aff` and `name.dic`. Says whether `dir` has a whole
+/// pair under that name now, ours or the user's.
+///
+/// The two files of a pair number the same affix rules, so ours never completes a file that is
+/// the user's: a lone one stays alone, and the pair isn't written.
+fn extract_pair(dir: &Path, name: &str, aff: &[u8], dic: &[u8]) -> Result<bool, String> {
+    let files = [(format!("{name}.aff"), aff), (format!("{name}.dic"), dic)];
+    let mut found = [Found::Missing; 2];
+    for (slot, (file, ours)) in found.iter_mut().zip(&files) {
+        *slot = compare(&dir.join(file), ours).map_err(|e| format!("{}: {e}", dir.join(file).display()))?;
+    }
+    if found == [Found::Ours; 2] || found == [Found::Theirs; 2] {
+        return Ok(true);
+    }
+    if found.contains(&Found::Theirs) {
+        // A whole file of ours next to one of theirs was there when they put theirs in: their
+        // choice. The start of one is no dictionary for anybody.
+        for ((file, _), what) in files.iter().zip(found) {
+            if what == Found::CutShort {
+                std::fs::remove_file(dir.join(file)).map_err(|e| format!("{}: {e}", dir.join(file).display()))?;
+            }
+        }
+        return Ok(found.contains(&Found::Ours));
+    }
+    for ((file, bytes), what) in files.iter().zip(found) {
+        if what != Found::Ours {
+            remove_leftovers(dir, file);
+            let path = dir.join(file);
+            // Another window may have written it meanwhile.
+            write_whole(dir, file, bytes)
+                .or_else(|e| if matches!(compare(&path, bytes), Ok(Found::Ours)) { Ok(()) } else { Err(e) })
+                .map_err(|e| format!("{}: {e}", path.display()))?;
+        }
+    }
+    Ok(true)
+}
+
+/// Extract the bundled dictionaries into `dir` (see [`bundled_dir`]): each pair is written when
+/// it isn't there yet and mended when a write of ours was cut short, so anything the user or
+/// their system put there stays. One that fails doesn't keep the others from being written.
+fn extract_bundled_into(dir: &Path) -> Result<(), String> {
+    let mut errors = Vec::new();
+    let mut note = |r: Result<bool, String>| r.unwrap_or_else(|e| {
+        errors.push(e);
+        true
+    });
+    // With a lone `pt_BR` file of the user's in the way, ours goes under the last name Portuguese
+    // is looked for.
+    if !note(extract_pair(dir, "pt_BR", PT_BR_AFF, PT_BR_DIC)) {
+        note(extract_pair(dir, "pt", PT_BR_AFF, PT_BR_DIC));
+    }
+    note(extract_pair(dir, "es_ES", ES_AFF, ES_DIC));
+    note(extract_pair(dir, "es", ES_AFF, ES_DIC));
+    if errors.is_empty() { Ok(()) } else { Err(errors.join("; ")) }
 }
 
 /// Extract the suite's bundled dictionaries (Brazilian Portuguese and Spanish) into the
@@ -73,6 +193,18 @@ pub fn ensure_bundled() -> Result<(), String> {
     let Some(dir) = bundled_dir() else { return Ok(()) };
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     extract_bundled_into(&dir)
+}
+
+/// Whether the dictionaries of the system and of the person's own folders are looked for. Off
+/// until a program turns it on ([`use_system_dictionaries`]), so a test's result never depends on
+/// what the machine it runs on has installed.
+static SYSTEM: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Look for dictionaries in the usual places of the system too, from now on. The programs call
+/// it when they start; before that only the dictionaries folder and the
+/// `LOCALWRITER_DICTIONARIES` one are searched.
+pub fn use_system_dictionaries() {
+    SYSTEM.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// An extra directory searched first (a setting), set by the front end.
@@ -123,7 +255,17 @@ fn lo_ext_dirs(name: &str) -> Vec<String> {
 
 /// Directories that may hold Hunspell dictionaries, most specific first. `lo_exts`, when a
 /// language is being searched for, adds LibreOffice's extension folders for it (`dict-pt-BR`).
+/// The system's own places come only after [`use_system_dictionaries`].
 pub fn search_dirs(lo_exts: Option<&[String]>) -> Vec<PathBuf> {
+    let mut dirs = chosen_dirs();
+    if SYSTEM.load(std::sync::atomic::Ordering::Relaxed) {
+        system_dirs(lo_exts, &mut dirs);
+    }
+    dirs
+}
+
+/// The folders somebody chose: the setting, then `LOCALWRITER_DICTIONARIES`.
+fn chosen_dirs() -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = Vec::new();
     if let Some(d) = EXTRA_DIR.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone() {
         dirs.push(d);
@@ -131,6 +273,11 @@ pub fn search_dirs(lo_exts: Option<&[String]>) -> Vec<PathBuf> {
     if let Some(d) = std::env::var_os("LOCALWRITER_DICTIONARIES").or_else(|| std::env::var_os("LOCALOFFICE_DICTIONARIES")).filter(|v| !v.is_empty()) {
         dirs.push(PathBuf::from(d));
     }
+    dirs
+}
+
+/// The usual places of the system and of the person's own folders ([`search_dirs`]).
+fn system_dirs(lo_exts: Option<&[String]>, dirs: &mut Vec<PathBuf>) {
     // LibreOffice keeps each language under `…/share/extensions/<dict-xx>`.
     let lo_dirs =
         |prefix: &str| -> Vec<PathBuf> { lo_exts.map_or_else(Vec::new, |exts| exts.iter().map(|e| PathBuf::from(prefix).join(e)).collect()) };
@@ -176,14 +323,24 @@ pub fn search_dirs(lo_exts: Option<&[String]>) -> Vec<PathBuf> {
             dirs.extend(lo_dirs(d));
         }
     }
-    dirs
 }
 
 /// The first `<name>.aff`/`<name>.dic` pair found for any of `names` (`pl_PL`, `pl`), searching
-/// [`search_dirs`] (including LibreOffice's extension folder for the first name).
+/// [`search_dirs`] (including LibreOffice's extension folder for the first name). A folder
+/// somebody chose wins whichever of the names it has; in the usual places the better name wins,
+/// so the generic Spanish that comes with the app doesn't hide a Mexican one that was installed.
 pub fn find(names: &[&str]) -> Option<(PathBuf, PathBuf)> {
     let lo = names.first().copied().map(lo_ext_dirs);
-    search_dirs(lo.as_deref()).into_iter().find_map(|dir| find_in(&dir, names))
+    let mut usual = Vec::new();
+    if SYSTEM.load(std::sync::atomic::Ordering::Relaxed) {
+        system_dirs(lo.as_deref(), &mut usual);
+    }
+    chosen_dirs().iter().find_map(|dir| find_in(dir, names)).or_else(|| find_best(&usual, names))
+}
+
+/// The pair with the first of `names` any of `dirs` has.
+fn find_best(dirs: &[PathBuf], names: &[&str]) -> Option<(PathBuf, PathBuf)> {
+    names.iter().find_map(|name| dirs.iter().find_map(|dir| find_in(dir, &[*name])))
 }
 
 /// The first `<name>.aff`/`<name>.dic` pair for any of `names` in `dir`.
@@ -321,6 +478,100 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A folder of the test's own, gone at the end.
+    struct Folder(PathBuf);
+    impl Folder {
+        fn new(name: &str) -> Folder {
+            let dir = std::env::temp_dir().join(format!("localwriter-hunspell-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            Folder(dir)
+        }
+        fn put(&self, name: &str, bytes: &[u8]) {
+            std::fs::write(self.0.join(name), bytes).unwrap();
+        }
+        fn read(&self, name: &str) -> Vec<u8> {
+            std::fs::read(self.0.join(name)).unwrap()
+        }
+        fn has(&self, name: &str) -> bool {
+            self.0.join(name).exists()
+        }
+        fn files(&self) -> Vec<String> {
+            let mut v: Vec<String> = std::fs::read_dir(&self.0).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+            v.sort();
+            v
+        }
+    }
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// A first start that was cut short (the power went, the disk filled) is mended by the next
+    /// one, whatever part of our files it left: nothing, a piece, or a piece and zeros.
+    #[test]
+    fn a_bundled_dictionary_cut_short_is_written_again() {
+        let dir = Folder::new("cut");
+        let half = |b: &'static [u8]| b.get(..b.len() / 2).unwrap();
+        let mut zeros = half(ES_DIC).to_vec();
+        zeros.resize(ES_DIC.len(), 0);
+        dir.put("pt_BR.aff", PT_BR_AFF);
+        dir.put("pt_BR.dic", half(PT_BR_DIC));
+        dir.put("es_ES.aff", b"");
+        dir.put("es_ES.dic", &zeros);
+        extract_bundled_into(&dir.0).unwrap();
+        assert!(dir.read("pt_BR.dic") == PT_BR_DIC, "the half file is whole again");
+        assert!(dir.read("es_ES.aff") == ES_AFF && dir.read("es_ES.dic") == ES_DIC);
+        assert_eq!(dir.files(), ["es.aff", "es.dic", "es_ES.aff", "es_ES.dic", "pt_BR.aff", "pt_BR.dic"], "nothing else is left behind");
+    }
+
+    /// A start with everything in place writes nothing.
+    #[test]
+    fn whole_dictionaries_are_not_written_again() {
+        let dir = Folder::new("whole");
+        extract_bundled_into(&dir.0).unwrap();
+        let when = |n: &str| std::fs::metadata(dir.0.join(n)).unwrap().modified().unwrap();
+        let before: Vec<_> = dir.files().iter().map(|f| when(f)).collect();
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        extract_bundled_into(&dir.0).unwrap();
+        assert_eq!(dir.files().iter().map(|f| when(f)).collect::<Vec<_>>(), before);
+    }
+
+    /// What the user put there is never touched, and ours never completes a lone file of
+    /// theirs: the `.dic` numbers the rules of its own `.aff`. Ours then goes under another name
+    /// Portuguese is looked for, so the language is still checked.
+    #[test]
+    fn a_users_file_is_kept_and_never_paired_with_ours() {
+        let dir = Folder::new("theirs");
+        dir.put("pt_BR.aff", b"SET UTF-8\n");
+        dir.put("es_ES.aff", b"SET UTF-8\n");
+        dir.put("es_ES.dic", b"1\nhola\n");
+        // The start of ours next to the user's own file is no dictionary.
+        dir.put("es.aff", b"SET UTF-8\n");
+        dir.put("es.dic", ES_DIC.get(..100_000).unwrap());
+        extract_bundled_into(&dir.0).unwrap();
+        assert_eq!(dir.read("pt_BR.aff"), b"SET UTF-8\n");
+        assert!(!dir.has("pt_BR.dic"), "no pair of two origins");
+        assert_eq!((dir.read("es_ES.aff"), dir.read("es_ES.dic")), (b"SET UTF-8\n".to_vec(), b"1\nhola\n".to_vec()));
+        assert!(dir.has("es.aff") && !dir.has("es.dic"));
+        let (aff, dic) = find_in(&dir.0, &["pt_BR", "pt-BR", "pt"]).unwrap();
+        assert!(dic.ends_with("pt.dic"));
+        assert!(load(&aff, &dic).unwrap().check("coração"));
+    }
+
+    /// One dictionary that can't be written doesn't cost the other language its own.
+    #[test]
+    fn a_failed_dictionary_does_not_stop_the_others() {
+        let dir = Folder::new("failed");
+        // A folder in the way: neither read nor replaced.
+        std::fs::create_dir_all(dir.0.join("pt_BR.dic").join("inside")).unwrap();
+        let e = extract_bundled_into(&dir.0).unwrap_err();
+        assert!(e.contains("pt_BR"), "{e}");
+        assert!(find_in(&dir.0, &["es_ES"]).is_some());
+        assert!(!dir.files().iter().any(|f| f.ends_with(".tmp")), "{:?}", dir.files());
+    }
+
     #[test]
     fn decodes_latin2_and_utf8() {
         let aff = b"SET ISO8859-2\nTRY a\n";
@@ -382,9 +633,30 @@ mod tests {
         assert_eq!(super::lo_ext_dirs("pl_PL"), ["dict-pl", "dict-pl-PL"]);
         assert_eq!(super::lo_ext_dirs("pt_BR"), ["dict-pt", "dict-pt-BR"]);
         assert_eq!(super::lo_ext_dirs("de-DE"), ["dict-de", "dict-de-DE"]);
-        let dirs = search_dirs(Some(&super::lo_ext_dirs("pt_BR")));
+        let system = |exts: Option<&[String]>| {
+            let mut dirs = Vec::new();
+            super::system_dirs(exts, &mut dirs);
+            dirs
+        };
+        let dirs = system(Some(&super::lo_ext_dirs("pt_BR")));
         assert!(dirs.iter().any(|d| d.ends_with("dict-pt-BR")), "{dirs:?}");
-        assert!(search_dirs(None).iter().all(|d| !d.to_string_lossy().contains("dict-")), "no language: no LibreOffice guess");
+        assert!(system(None).iter().all(|d| !d.to_string_lossy().contains("dict-")), "no language: no LibreOffice guess");
+    }
+
+    #[test]
+    fn a_regional_dictionary_wins_over_the_bundled_generic_one() {
+        let root = std::env::temp_dir().join(format!("localwriter-hunspell-best-{}", std::process::id()));
+        let dirs = [root.join("ours"), root.join("installed")];
+        for (dir, name) in [(&dirs[0], "es"), (&dirs[0], "es_ES"), (&dirs[1], "es_MX")] {
+            std::fs::create_dir_all(dir).unwrap();
+            std::fs::write(dir.join(format!("{name}.aff")), "SET UTF-8\n").unwrap();
+            std::fs::write(dir.join(format!("{name}.dic")), "1\nx\n").unwrap();
+        }
+        let found = |names: &[&str]| find_best(&dirs, names).map(|(_, dic)| dic);
+        assert_eq!(found(&["es_MX", "es"]), Some(dirs[1].join("es_MX.dic")));
+        assert_eq!(found(&["es_UY", "es"]), Some(dirs[0].join("es.dic")));
+        assert_eq!(found(&["pl_PL"]), None);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

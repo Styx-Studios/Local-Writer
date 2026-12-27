@@ -30,12 +30,20 @@ const NAMES: &[&str] = &["tr_TR", "tr-TR", "tr"];
 /// The Turkish dictionary: the installed Hunspell `tr_TR` (read on first use), one given with
 /// [`install_dictionary`], or an empty one when none is available.
 pub fn dictionary() -> Arc<TrDict> {
-    if let Some(d) = DICT.read().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref() {
-        return d.clone();
-    }
-    let loaded = Arc::new(load_installed());
-    let mut slot = DICT.write().unwrap_or_else(std::sync::PoisonError::into_inner);
-    slot.get_or_insert(loaded).clone()
+    // Another thread (or an install) may have filled it meanwhile: that one wins.
+    crate::loading::dictionary(NAMES[0], kept, load_installed, |loaded| {
+        DICT.write().unwrap_or_else(std::sync::PoisonError::into_inner).get_or_insert(loaded).clone()
+    })
+}
+
+/// The dictionary read or given so far.
+fn kept() -> Option<Arc<TrDict>> {
+    DICT.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
+}
+
+/// Whether the dictionary read so far has words; `None` before the first use. Reads nothing.
+pub(crate) fn loaded() -> Option<bool> {
+    kept().map(|d| !d.is_empty())
 }
 
 fn load_installed() -> TrDict {

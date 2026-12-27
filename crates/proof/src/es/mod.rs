@@ -1,5 +1,6 @@
-//! Spanish proofing (#3360, #3553) using the installed Hunspell dictionaries (never bundled;
-//! LibreOffice ships them as its `dict-es` extension, Debian and Ubuntu as `hunspell-es`). Each
+//! Spanish proofing (#3360, #3553) using Hunspell dictionaries: Spain's comes with the app
+//! ([`crate::hunspell`]), others are installed (LibreOffice ships them as its `dict-es`
+//! extension, Debian and Ubuntu as `hunspell-es`). Each
 //! variety reads its own dictionary: Spain ([`ProofLang::Es`]) `es_ES`, Mexico
 //! ([`ProofLang::EsMx`]) `es_MX`, Latin America ([`ProofLang::Es419`]) `es_419` and Uruguay
 //! ([`ProofLang::EsUy`]) `es_UY`, each falling back to a nearby or generic one. Uruguayan Spanish
@@ -30,7 +31,8 @@ static DICTS: [RwLock<Option<Arc<AffixDict>>>; 4] = [const { RwLock::new(None) }
 /// File names of a Spanish Hunspell dictionary for Spain, most specific first (`es_ANY` is the
 /// generic one RLA-ES publishes).
 const SPAIN: &[&str] = &["es_ES", "es-ES", "es_ANY", "es"];
-/// For Mexico: its own, then a Latin American or generic one.
+/// For Mexico: its own, then a Latin American or generic one (the app puts the Spanish it
+/// comes with there as `es`, so these are checked too).
 const MEXICO: &[&str] = &["es_MX", "es-MX", "es_419", "es-419", "es_ANY", "es"];
 /// For Latin America: its own or a generic one, then the United States' and Mexico's, which
 /// LibreOffice ships (it has no `es_419`) and which use Latin American spelling, then
@@ -62,13 +64,24 @@ pub fn dictionary_name(lang: ProofLang) -> &'static str {
 /// see [`has_dictionary`]).
 pub fn dictionary(lang: ProofLang) -> Arc<AffixDict> {
     let Some(slot) = DICTS.get(variety(lang).0) else { return Arc::new(AffixDict::default()) };
-    if let Some(d) = slot.read().unwrap_or_else(PoisonError::into_inner).as_ref() {
-        return d.clone();
-    }
-    let loaded = Arc::new(load_installed(lang));
-    let mut slot = slot.write().unwrap_or_else(PoisonError::into_inner);
     // Another thread (or an install) may have filled it meanwhile: that one wins.
-    slot.get_or_insert(loaded).clone()
+    crate::loading::dictionary(
+        dictionary_name(lang),
+        move || kept(lang),
+        move || load_installed(lang),
+        |loaded| slot.write().unwrap_or_else(PoisonError::into_inner).get_or_insert(loaded).clone(),
+    )
+}
+
+/// The dictionary of `lang`'s variety read or given so far.
+fn kept(lang: ProofLang) -> Option<Arc<AffixDict>> {
+    DICTS.get(variety(lang).0)?.read().unwrap_or_else(PoisonError::into_inner).clone()
+}
+
+/// Whether the dictionary of `lang`'s variety read so far has words; `None` before the first
+/// use. Reads nothing.
+pub(crate) fn loaded(lang: ProofLang) -> Option<bool> {
+    kept(lang).map(|d| !d.is_empty())
 }
 
 fn load_installed(lang: ProofLang) -> AffixDict {
@@ -147,7 +160,7 @@ fn check(d: &AffixDict, word: &str, lang: ProofLang, opts: &crate::Options) -> b
         return true; // no Spanish dictionary installed: no spelling marks
     }
     let w = word.trim_matches(|c: char| !c.is_alphanumeric() && c != '\'' && c != '’');
-    let w = w.trim_matches(['\'', '’']);
+    let w = &*crate::straight(w.trim_matches(['\'', '’']));
     let n = w.chars().count();
     if n <= 1 || (opts.ignore_numbers && w.chars().any(|c| c.is_ascii_digit())) || !w.chars().any(char::is_alphabetic) {
         return true;

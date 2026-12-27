@@ -1,9 +1,9 @@
 //! Portuguese proofing.
 //!
-//! - **Spelling** against the Hunspell `pt_BR` dictionary installed on the system
-//!   ([`dictionary`], found by [`crate::hunspell`]: `pt_BR.aff`/`pt_BR.dic` — VERO and its
-//!   derivatives — from the OS, a package manager or LibreOffice; it isn't bundled). Without it
-//!   Portuguese text gets no spelling marks. Capitalized stems are names (`Brasília`); a sentence
+//! - **Spelling** against the Hunspell `pt_BR` dictionary ([`dictionary`], found by
+//!   [`crate::hunspell`]: `pt_BR.aff`/`pt_BR.dic`). VERO comes with the app; one from the OS, a
+//!   package manager or LibreOffice may take its place. Without any Portuguese text gets no
+//!   spelling marks. Capitalized stems are names (`Brasília`); a sentence
 //!   may start with any word and headings may be in capitals. Hyphenated compounds are checked
 //!   part by part (`guarda-roupa`, `ex-marido`), and the user dictionary applies as in English.
 //! - **Suggestions** tuned for Portuguese ([`suggest`]): missing accents first (`coraçao` →
@@ -32,13 +32,20 @@ const NAMES: &[&str] = &["pt_BR", "pt-BR", "pt"];
 /// [`install_dictionary`], or an empty one when none is available (Portuguese spelling is off
 /// then; see [`has_dictionary`]).
 pub fn dictionary() -> Arc<AffixDict> {
-    if let Some(d) = DICT.read().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref() {
-        return d.clone();
-    }
-    let loaded = Arc::new(load_installed());
-    let mut slot = DICT.write().unwrap_or_else(std::sync::PoisonError::into_inner);
     // Another thread (or an install) may have filled it meanwhile: that one wins.
-    slot.get_or_insert(loaded).clone()
+    crate::loading::dictionary(NAMES[0], kept, load_installed, |loaded| {
+        DICT.write().unwrap_or_else(std::sync::PoisonError::into_inner).get_or_insert(loaded).clone()
+    })
+}
+
+/// The dictionary read or given so far.
+fn kept() -> Option<Arc<AffixDict>> {
+    DICT.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
+}
+
+/// Whether the dictionary read so far has words; `None` before the first use. Reads nothing.
+pub(crate) fn loaded() -> Option<bool> {
+    kept().map(|d| !d.is_empty())
 }
 
 fn load_installed() -> AffixDict {
@@ -109,7 +116,7 @@ fn check(d: &AffixDict, word: &str, opts: &crate::Options) -> bool {
         return true; // no Portuguese dictionary installed: no spelling marks
     }
     let w = word.trim_matches(|c: char| !c.is_alphanumeric() && c != '\'' && c != '’');
-    let w = w.trim_matches(['\'', '’']);
+    let w = &*crate::straight(w.trim_matches(['\'', '’']));
     let n = w.chars().count();
     if n <= 1 || (opts.ignore_numbers && w.chars().any(|c| c.is_ascii_digit())) || !w.chars().any(char::is_alphabetic) {
         return true;
@@ -121,12 +128,29 @@ fn check(d: &AffixDict, word: &str, opts: &crate::Options) -> bool {
         return true; // other scripts: no dictionary
     }
     if w.contains('-') {
-        return w.split('-').all(|p| p.chars().count() <= 1 || known(d, p));
+        // `pau-d'arco` is a word of the dictionary; `d'arco` isn't.
+        return known(d, w) || w.split('-').all(|p| p.chars().count() <= 1 || known(d, p)) || mesoclisis(d, w);
     }
     known(d, w)
 }
 
-/// Is one word (no hyphens) in the dictionary or the user dictionary?
+/// The endings of the future and the conditional, which a pronoun may stand before.
+const FUTURE: [&str; 11] = ["ei", "ás", "á", "emos", "eis", "ão", "ia", "ias", "íamos", "íeis", "iam"];
+/// The pronouns that stand there after a verb that keeps its `r` (`o` takes it away: `fá-lo-ei`,
+/// whose parts are words).
+const PRONOUNS: [&str; 19] =
+    ["me", "te", "se", "nos", "vos", "lhe", "lhes", "mo", "ma", "mos", "mas", "to", "ta", "tos", "tas", "lho", "lha", "lhos", "lhas"];
+
+/// A pronoun inside a future or a conditional: `dir-se-ia` is `diria` with `se` in it. The verb is
+/// checked put back together, for its first part (`dir`, `far`, `trar`) isn't a word.
+fn mesoclisis(d: &AffixDict, w: &str) -> bool {
+    let lower = w.to_lowercase();
+    let mut parts = lower.split('-');
+    let (Some(verb), Some(pronoun), Some(ending), None) = (parts.next(), parts.next(), parts.next(), parts.next()) else { return false };
+    verb.ends_with('r') && PRONOUNS.contains(&pronoun) && FUTURE.contains(&ending) && d.check(&format!("{verb}{ending}"))
+}
+
+/// Is one word in the dictionary or the user dictionary?
 fn known(d: &AffixDict, w: &str) -> bool {
     d.check(w) || crate::in_user_dictionary(&w.to_lowercase())
 }

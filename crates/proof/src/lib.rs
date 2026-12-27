@@ -15,7 +15,7 @@
 //! - **Bulgarian** ([`ProofLang::Bg`], module [`bg`]): hyphenation by the Bulgarian syllable
 //!   rules; no spelling or grammar marks yet.
 //! - **Portuguese** ([`ProofLang::Pt`], module [`pt`]): spelling against the Hunspell `pt_BR`
-//!   dictionary installed on the system (VERO and friends; not bundled), suggestions tuned for
+//!   dictionary (VERO, bundled; one installed on the system may take its place), suggestions tuned for
 //!   Portuguese (missing accents, `seje`/`seja` confusions, missing spaces), conservative
 //!   grammar rules with Portuguese messages, and `hyph-utf8`'s Portuguese patterns.
 //! - **Italian** ([`ProofLang::It`], module [`it`]): spelling against the Hunspell `it_IT`
@@ -35,8 +35,8 @@
 //!   dictionary (not bundled), dictionary-driven suggestions and generic checks with Indonesian
 //!   messages. Hyphenation uses the existing English fallback.
 //! - **Spanish** ([`ProofLang::Es`], [`ProofLang::EsMx`], [`ProofLang::Es419`], [`ProofLang::EsUy`],
-//!   module [`es`]): each variety's installed Hunspell dictionary (`es_ES`, `es_MX`, `es_419`,
-//!   `es_UY`, with fallbacks; not bundled), dictionary-driven suggestions, Uruguayan `vos` forms,
+//!   module [`es`]): each variety's Hunspell dictionary (`es_ES`, bundled; `es_MX`, `es_419`,
+//!   `es_UY` when installed, else Spain's), dictionary-driven suggestions, Uruguayan `vos` forms,
 //!   and generic checks plus the opening `¿`/`¡` with Spanish messages. Hyphenation uses the
 //!   existing English fallback.
 //! - **German** ([`ProofLang::De`]): hyphenation by `hyph-utf8`'s German patterns (reformed
@@ -61,6 +61,7 @@ pub mod hyphen;
 pub mod id;
 pub mod it;
 pub mod lang;
+mod loading;
 pub mod patterns;
 pub mod pl;
 pub mod pt;
@@ -91,6 +92,7 @@ impl Default for Options {
 }
 
 pub use lang::ProofLang;
+pub use loading::{load_in_background, without_waiting};
 
 /// A problem found in text: byte range, kind, message and suggestions.
 #[derive(Clone, Debug, PartialEq)]
@@ -123,9 +125,10 @@ static DICTIONARY_GENERATION: AtomicU64 = AtomicU64::new(0);
 /// The key a word has in the user dictionary and the Ignore All list: lower case and composed
 /// (NFC), as spelling looks words up ([`composed`]). A word added, ignored, removed or loaded
 /// decomposed (`zqprue\u{301}ba`) is then the same entry as its composed form (`zqpruéba`), and
-/// the other way round (#3562 review).
+/// the other way round (#3562 review). So are the two apostrophes: `d'Ávila` added from a text
+/// typed with one is `d’Ávila` in the next.
 fn dictionary_key(w: &str) -> String {
-    composed(&w.to_lowercase()).into_owned()
+    composed(&w.to_lowercase()).replace('’', "'")
 }
 
 /// Add a word to the user dictionary ("Add to Dictionary"). It applies to every language.
@@ -162,6 +165,7 @@ pub fn ignore_word(w: &str) {
 /// the new search path, and text is checked again.
 pub fn set_dictionaries_folder(dir: Option<std::path::PathBuf>) {
     hunspell::set_dictionary_dir(dir);
+    loading::path_changed();
     pl::reload_dictionary();
     pt::reload_dictionary();
     it::reload_dictionary();
@@ -171,6 +175,11 @@ pub fn set_dictionaries_folder(dir: Option<std::path::PathBuf>) {
     cs::reload_dictionary();
     id::reload_dictionary();
     es::reload_dictionary();
+    dictionaries_changed();
+}
+
+/// What was found misspelled may not be any more: cached results are dropped.
+pub(crate) fn dictionaries_changed() {
     DICTIONARY_GENERATION.fetch_add(1, Ordering::Relaxed);
 }
 
@@ -203,6 +212,8 @@ pub fn dictionary_load_error(lang: ProofLang) -> Option<String> {
         ProofLang::It => "it_IT",
         ProofLang::Hr => "hr_HR",
         ProofLang::Tr => "tr_TR",
+        ProofLang::Ru => "ru_RU",
+        ProofLang::Cs => "cs_CZ",
         ProofLang::Id => "id_ID",
         ProofLang::Es | ProofLang::EsMx | ProofLang::Es419 | ProofLang::EsUy => es::dictionary_name(lang),
         _ => return None,
@@ -210,16 +221,22 @@ pub fn dictionary_load_error(lang: ProofLang) -> Option<String> {
     hunspell::load_error(key).map(|(_, reason)| reason)
 }
 
-/// A number that changes whenever a word is added to or removed from the user dictionary, or the
-/// dictionaries folder changes.
+/// A number that changes whenever a word is added to or removed from the user dictionary, the
+/// dictionaries folder changes, or a dictionary read in the background is ready.
 pub fn dictionary_generation() -> u64 {
     DICTIONARY_GENERATION.load(Ordering::Relaxed)
+}
+
+/// `w` with the typewriter apostrophe, the one dictionaries are written with: `d’água` → `d'água`.
+pub(crate) fn straight(w: &str) -> std::borrow::Cow<'_, str> {
+    if w.contains('’') { w.replace('’', "'").into() } else { w.into() }
 }
 
 /// Is `lower` (a lower-case word) in the user dictionary or ignored? It is looked up composed, as
 /// the entries are kept ([`dictionary_key`]).
 pub(crate) fn in_user_dictionary(lower: &str) -> bool {
     let key = composed(lower);
+    let key = straight(&key);
     user_words().read().unwrap_or_else(std::sync::PoisonError::into_inner).contains(&*key)
         || ignored_words().read().unwrap_or_else(std::sync::PoisonError::into_inner).contains(&*key)
 }
@@ -351,6 +368,19 @@ fn base_known(d: &dict::Dictionary, w: &str) -> bool {
     d.get(w).is_some() || extra_words().contains(w)
 }
 
+/// The consonant `stem` doubles before a vowel, when it may: it ends in one vowel and one consonant.
+fn doubling(stem: &str) -> Option<char> {
+    let mut end = stem.chars().rev();
+    let last = end.next().filter(|c| c.is_ascii_lowercase() && !"aeiouwxy".contains(*c))?;
+    let vowel = |c: char| "aeiou".contains(c);
+    (end.next().is_some_and(vowel) && !end.next().is_some_and(vowel)).then_some(last)
+}
+
+/// `stem` without the `e` it loses before `-ing`: not that of `seeing`, `dyeing`, `ageing`, `queueing`.
+fn silent_e(stem: &str) -> Option<&str> {
+    stem.strip_suffix('e').filter(|s| s.len() >= 2 && !s.ends_with(['e', 'o', 'y', 'u', 'g']))
+}
+
 fn known_core(w: &str) -> bool {
     let d = dict::Dictionary::en_us();
     if base_known(d, w) || COMMON.split(' ').any(|c| c == w) {
@@ -380,19 +410,30 @@ fn known_core(w: &str) -> bool {
         if let Some(stem) = w.strip_suffix(suf)
             && stem.len() >= 2
         {
+            let vowel_ending = matches!(suf, "ing" | "ed" | "er" | "est");
             for a in adds {
+                // `begining`, `occured`: the list has the form with the consonant doubled.
+                if a.is_empty() && vowel_ending && doubling(stem).is_some_and(|c| base_known(d, &format!("{stem}{c}{suf}"))) {
+                    continue;
+                }
+                // `hopeing`: the list has the form without the `e`.
+                if a.is_empty() && suf == "ing" && silent_e(stem).is_some_and(|s| base_known(d, &format!("{s}{suf}"))) {
+                    continue;
+                }
                 let s = format!("{stem}{a}");
                 if base_known(d, &s) {
                     return true;
                 }
             }
             // Doubled consonant: running → run, stopped → stop.
+            // Not `writting`: the list has `writing`. (`l` doubles either way: `modelling`.)
             let b = stem.as_bytes();
-            if (suf == "ing" || suf == "ed" || suf == "er" || suf == "est")
+            if vowel_ending
                 && b.len() >= 3
                 && b.last() == b.get(b.len() - 2)
                 && let Some(s) = stem.get(..stem.len() - 1)
                 && base_known(d, s)
+                && (s.ends_with('l') || !base_known(d, &format!("{s}{suf}")))
             {
                 return true;
             }
@@ -434,6 +475,74 @@ pub fn unreadable_dictionary(lang: Option<&str>) -> Option<(&'static str, std::p
     let lang = ProofLang::from_tag(lang);
     let name = dictionary_needed(lang, dictionary_loaded(lang)?)?;
     hunspell::load_error(name).map(|(file, reason)| (name, file, reason))
+}
+
+/// Whether text in a language is checked, and why not.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Checking {
+    Checked,
+    /// It could be, with the Hunspell dictionary of this name (`pl_PL`), which isn't installed.
+    NoDictionary(&'static str),
+    /// The dictionary is there and couldn't be read: its `.dic` file and the reason.
+    Unreadable(std::path::PathBuf, String),
+    /// There is no proofing for the language.
+    Unsupported,
+}
+
+/// How text tagged `lang` is checked. Cheap enough to ask for a list of languages while drawing
+/// it: a dictionary nobody has used yet is looked for, once, and not read.
+pub fn checking(lang: Option<&str>) -> Checking {
+    let l = ProofLang::from_tag(lang);
+    let Some(name) = dictionary_needed(l, false) else {
+        return if l.is_proofed() { Checking::Checked } else { Checking::Unsupported };
+    };
+    match loaded(l) {
+        Some(true) => Checking::Checked,
+        Some(false) => match hunspell::load_error(name) {
+            Some((file, reason)) => Checking::Unreadable(file, reason),
+            None => Checking::NoDictionary(name),
+        },
+        None if found_file(l).is_some() => Checking::Checked,
+        None => Checking::NoDictionary(name),
+    }
+}
+
+/// The `.dic` file text tagged `lang` is checked with; `None` for languages without one.
+pub fn dictionary_file(lang: Option<&str>) -> Option<std::path::PathBuf> {
+    let l = ProofLang::from_tag(lang);
+    dictionary_needed(l, false)?;
+    found_file(l)
+}
+
+/// The dictionary file found for `lang`, looked for once: finding it goes through many folders.
+fn found_file(lang: ProofLang) -> Option<std::path::PathBuf> {
+    type Files = Vec<(ProofLang, Option<std::path::PathBuf>)>;
+    static FOUND: RwLock<Option<(u64, Files)>> = RwLock::new(None);
+    let now = dictionary_generation();
+    let of = |f: &Files| f.iter().find(|(l, _)| *l == lang).and_then(|(_, p)| p.clone());
+    if let Some((_, files)) = FOUND.read().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref().filter(|(g, _)| *g == now) {
+        return of(files);
+    }
+    let files = installed_dictionaries();
+    let file = of(&files);
+    *FOUND.write().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((now, files));
+    file
+}
+
+/// Whether the dictionary of `lang` read so far has words; `None` when none was read.
+fn loaded(lang: ProofLang) -> Option<bool> {
+    match lang {
+        ProofLang::Pl => pl::loaded(),
+        ProofLang::Pt => pt::loaded(),
+        ProofLang::It => it::loaded(),
+        ProofLang::Hr => hr::loaded(),
+        ProofLang::Tr => tr::loaded(),
+        ProofLang::Ru => ru::loaded(),
+        ProofLang::Cs => cs::loaded(),
+        ProofLang::Id => id::loaded(),
+        l if l.is_spanish() => es::loaded(l),
+        _ => None,
+    }
 }
 
 /// Did the Hunspell dictionary of `lang` load? `None` for languages that use none (English).

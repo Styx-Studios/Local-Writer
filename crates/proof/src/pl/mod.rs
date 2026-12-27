@@ -33,13 +33,20 @@ const NAMES: &[&str] = &["pl_PL", "pl-PL", "pl"];
 /// [`install_dictionary`], or an empty one when none is available (Polish spelling is off then;
 /// see [`has_dictionary`]).
 pub fn dictionary() -> Arc<AffixDict> {
-    if let Some(d) = DICT.read().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref() {
-        return d.clone();
-    }
-    let loaded = Arc::new(load_installed());
-    let mut slot = DICT.write().unwrap_or_else(std::sync::PoisonError::into_inner);
     // Another thread (or an install) may have filled it meanwhile: that one wins.
-    slot.get_or_insert(loaded).clone()
+    crate::loading::dictionary(NAMES[0], kept, load_installed, |loaded| {
+        DICT.write().unwrap_or_else(std::sync::PoisonError::into_inner).get_or_insert(loaded).clone()
+    })
+}
+
+/// The dictionary read or given so far.
+fn kept() -> Option<Arc<AffixDict>> {
+    DICT.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
+}
+
+/// Whether the dictionary read so far has words; `None` before the first use. Reads nothing.
+pub(crate) fn loaded() -> Option<bool> {
+    kept().map(|d| !d.is_empty())
 }
 
 fn load_installed() -> AffixDict {
