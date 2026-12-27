@@ -939,7 +939,8 @@ fn region_name(code: &str) -> String {
     REGIONS.iter().find(|(c, _)| c.eq_ignore_ascii_case(code)).map_or_else(|| code.to_ascii_uppercase(), |(_, n)| (*n).to_string())
 }
 
-/// The language at the caret (resolved through the styles), translated, for the status bar.
+/// The language at the caret (resolved through the styles), translated.
+#[cfg(test)]
 pub(crate) fn caret_language(app: &WordApp) -> String {
     tl!(&language_name(caret_lang_tag(app).as_deref())).to_string()
 }
