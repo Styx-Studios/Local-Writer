@@ -67,8 +67,8 @@ const REACHES: [(&str, &[&str]); 43] = [
     // The app's real folders. The dictionaries and the fonts the person installed are only read.
     ("storage_dir", &[]),
     ("settings_dir", &[MAIN, LEGACY, CONTROL_KEY, MCP]),
-    ("\"APPDATA\"", &[CONTROL_KEY, HUNSPELL, RUN]),
-    ("\"LOCALAPPDATA\"", &[HUNSPELL, RUN, "crates/fonts/src/fontdb.rs"]),
+    ("\"APPDATA\"", &[CONTROL_KEY, HUNSPELL, RUN, CLI_TESTS]),
+    ("\"LOCALAPPDATA\"", &[HUNSPELL, RUN, CLI_TESTS, "crates/fonts/src/fontdb.rs"]),
     ("migrate_all", &[MAIN, LEGACY, RUN]),
     ("ensure_bundled", &[MAIN, HUNSPELL, RUN]),
     ("Paths::for_app", &[LEGACY]),
@@ -84,6 +84,9 @@ const REACHES: [(&str, &[&str]); 43] = [
     // The desktop app is started by this one alone, with arguments that end before any window.
     ("env!(\"CARGO_BIN_EXE_localwriter\")", &[RUN]),
 ];
+
+/// Where the command line's tests give the program folders of their own instead of the person's.
+const CLI_TESTS: &str = "apps/localwriter-cli/tests/common/mod.rs";
 
 /// The programs that any file, test or not, may start.
 const STARTS: [&str; 9] = [

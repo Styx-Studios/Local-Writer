@@ -1,10 +1,6 @@
 //! #866: `localwriter-cli text` omits tracked deletions (it does not go through `document.text`).
 
-use std::process::Command;
-
-fn cli() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_localwriter-cli"))
-}
+use crate::common::cli;
 
 #[test]
 fn text_omits_tracked_deletions() {

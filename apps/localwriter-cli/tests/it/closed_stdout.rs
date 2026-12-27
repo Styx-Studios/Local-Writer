@@ -2,11 +2,9 @@
 //! quietly with exit 0, never with a panic (#508).
 
 use std::io::{Read, Write};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
-fn cli() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_localwriter-cli"))
-}
+use crate::common::cli;
 
 #[test]
 fn commands_json_into_a_closed_pipe_exits_quietly() {

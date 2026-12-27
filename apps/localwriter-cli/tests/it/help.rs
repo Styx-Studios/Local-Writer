@@ -1,13 +1,13 @@
 //! `--help` or `-h` after any subcommand prints the usage and exits 0, before options are checked
 //! or files and folders opened (#968).
 
-use std::process::{Command, Output};
+use std::process::Output;
 
 const SUBCOMMANDS: [&str; 10] = ["convert", "info", "text", "inspect", "render", "run", "commands", "parity", "mcp", "zotero"];
 
 fn cli(args: &[&str]) -> Output {
     // `output()` gives the child no stdin, so `mcp` can't wait for a client.
-    Command::new(env!("CARGO_BIN_EXE_localwriter-cli")).args(args).output().unwrap()
+    crate::common::cli().args(args).output().unwrap()
 }
 
 fn assert_prints_usage(args: &[&str]) {

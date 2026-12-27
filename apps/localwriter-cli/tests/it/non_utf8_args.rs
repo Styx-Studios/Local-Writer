@@ -5,10 +5,10 @@
 use std::ffi::OsString;
 use std::os::unix::ffi::OsStringExt;
 use std::path::PathBuf;
-use std::process::{Command, Output};
+use std::process::Output;
 
 fn cli(args: &[OsString]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_localwriter-cli")).args(args).output().unwrap()
+    crate::common::cli().args(args).output().unwrap()
 }
 
 /// A temp folder holding `caf\xe9.txt`, whose text is "Bonjour".

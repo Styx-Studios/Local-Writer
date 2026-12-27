@@ -1,7 +1,7 @@
 //! `localwriter-cli convert page.html out.docx` puts an HTML file, which gives no page size, on the
 //! system region's paper, as the app does: A4 in Italy, Letter in the US (#1381).
 
-use std::process::Command;
+use crate::common::cli;
 
 const HTML: &str = "<html><body><h2>Premessa</h2><table border=1><thead><tr><th>Indicatore</th><th>Valore</th></tr></thead>\
 <tbody><tr><td>Audit</td><td style=\"text-align:right;\">4</td></tr></tbody></table></body></html>";
@@ -14,8 +14,7 @@ fn page_size_of(region: &str, args: &[&str]) -> (f64, f64) {
     let (src, out) = (dir.join("page.html"), dir.join("out.json"));
     std::fs::write(&src, HTML).unwrap();
     let args: Vec<String> = args.iter().map(|a| a.replace("{src}", &src.to_string_lossy()).replace("{out}", &out.to_string_lossy())).collect();
-    let run =
-        Command::new(env!("CARGO_BIN_EXE_localwriter-cli")).args(&args).env("LOCALWRITER_REGION", region).env_remove("LC_ALL").output().unwrap();
+    let run = cli().args(&args).env("LOCALWRITER_REGION", region).env_remove("LC_ALL").output().unwrap();
     assert!(run.status.success(), "{args:?}: {}", String::from_utf8_lossy(&run.stderr));
     let doc: serde_json::Value = serde_json::from_slice(&std::fs::read(&out).unwrap()).unwrap();
     let _ = std::fs::remove_dir_all(&dir);
