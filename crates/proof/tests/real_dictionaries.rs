@@ -410,6 +410,20 @@ fn english_doubled_consonants() {
     assert_eq!(wrongly_marked(&right, ProofLang::En), [""; 0]);
 }
 
+/// The same misspellings behind a prefix, where the rules start from the prefixed word (`reset`).
+#[test]
+fn english_misspellings_with_a_prefix() {
+    let wrong = "reseting reoccured reopenned resubmited overwriteing misjudgeing unwraped unpluged unziped uncoverred discoverred \
+        rewriteing overtakeing forgiveing exchangeing outputing typeseting handwritting overruning sidesteped involveing upgradeing";
+    let wrong: Vec<&str> = wrong.split_whitespace().collect();
+    assert_eq!(wrongly_marked(&wrong, ProofLang::En), wrong);
+    let right = "resetting reoccurred reopened resubmitted overwriting misjudging unwrapped unplugged unzipped uncovered discovered \
+        rewriting overtaking forgiving exchanging outputting typesetting handwriting overrunning sidestepped involving upgrading \
+        reediting reentering remarketing undercover";
+    let right: Vec<&str> = right.split_whitespace().collect();
+    assert_eq!(wrongly_marked(&right, ProofLang::En), [""; 0]);
+}
+
 /// Right words whose undoubled, or doubled, twin the list has too: a rule that takes one of a pair
 /// for the misspelling of the other marks these. Marking a right word is the worse mistake.
 #[test]

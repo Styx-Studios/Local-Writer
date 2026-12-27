@@ -1151,7 +1151,7 @@ fn starts_consonant_sound(w: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    /// The list of misspellings is short and says what the rules alone can't: each is marked, none
+    /// The list of misspellings says what the rules alone can't: each is marked, none
     /// is a word of ours, and one the user added is theirs.
     #[test]
     fn listed_misspellings_are_marked() {
