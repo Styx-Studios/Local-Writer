@@ -125,7 +125,8 @@ struct Writer {
 
 /// `fo:language` and its kin for a BCP 47 tag (ODF 1.3 §20.195, §20.187, §20.202), or for text
 /// that isn't checked: ODF has no property for that, and "no linguistic content" (`zxx`) is what
-/// LibreOffice writes for its language "None". Text that isn't checked loses its language.
+/// LibreOffice writes for its language "None". Text that isn't checked loses its language; the
+/// document's own is kept in its metadata ([`meta_xml`]).
 fn language_props(lang: Option<&str>, no_proof: bool) -> String {
     if no_proof {
         return " fo:language=\"zxx\" fo:country=\"none\"".into();
@@ -916,6 +917,9 @@ fn meta_xml(m: &Meta) -> String {
     if !m.created.is_empty() {
         s.push_str(&format!("<meta:creation-date>{}</meta:creation-date>", x(m.created.trim_end_matches('Z'))));
     }
+    if !m.language.is_empty() {
+        s.push_str(&format!("<dc:language>{}</dc:language>", x(&m.language)));
+    }
     s.push_str("</office:meta></office:document-meta>\n");
     s
 }
@@ -1000,7 +1004,11 @@ pub fn export(doc: &Document) -> Result<Vec<u8>, String> {
     let body_font = doc.styles.default_chr.font.clone().unwrap_or_else(|| localwriter_doc::styles::BODY_FONT.to_string());
     let own = doc.styles.resolve_char(None, &localwriter_doc::CharProps::default());
     let styles = styles_xml(&pages, &body_font, &language_props(own.lang.as_deref(), own.no_proof));
-    let meta = meta_xml(&flow.meta);
+    let mut meta = flow.meta.clone();
+    if own.no_proof {
+        meta.language = own.lang.unwrap_or_default();
+    }
+    let meta = meta_xml(&meta);
     let mut manifest = String::from(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<manifest:manifest xmlns:manifest=\"urn:oasis:names:tc:opendocument:xmlns:manifest:1.0\" manifest:version=\"1.3\">\n<manifest:file-entry manifest:full-path=\"/\" manifest:version=\"1.3\" manifest:media-type=\"application/vnd.oasis.opendocument.text\"/>\n<manifest:file-entry manifest:full-path=\"content.xml\" manifest:media-type=\"text/xml\"/>\n<manifest:file-entry manifest:full-path=\"styles.xml\" manifest:media-type=\"text/xml\"/>\n<manifest:file-entry manifest:full-path=\"meta.xml\" manifest:media-type=\"text/xml\"/>\n",
     );
@@ -1076,10 +1084,13 @@ impl Language {
                 .collect::<Vec<_>>()
                 .join("-"),
         };
-        // It ends up in other files: nothing but what a tag is made of.
-        let sound = tag.len() <= 35 && tag.split('-').all(|p| (1..=8).contains(&p.len()) && p.chars().all(|c| c.is_ascii_alphanumeric()));
-        sound.then(|| Language::Tag(tag.into()))
+        sound_tag(&tag).then(|| Language::Tag(tag.into()))
     }
+}
+
+/// Whether `tag` can be a language tag. It ends up in other files: nothing but what one is made of.
+fn sound_tag(tag: &str) -> bool {
+    tag.len() <= 35 && tag.split('-').all(|p| (1..=8).contains(&p.len()) && p.chars().all(|c| c.is_ascii_alphanumeric()))
 }
 
 impl FmtDelta {
@@ -2603,6 +2614,7 @@ fn read_meta(xml: &[u8]) -> Meta {
             Some("dc:creator") => creator.push_str(&t),
             Some("meta:keyword") => keywords.push(t),
             Some("meta:creation-date") => m.created.push_str(&t),
+            Some("dc:language") => m.language.push_str(&t),
             Some("dc:date") => mod_date.push_str(&t),
             _ => {}
         },
@@ -2732,7 +2744,13 @@ pub fn import(bytes: &[u8]) -> Result<Document, String> {
     }
     match &defaults.language {
         Some(Language::Tag(t)) => doc.styles.default_chr.lang = Some(t.to_string()),
-        Some(Language::None) => doc.styles.default_chr.no_proof = Some(true),
+        Some(Language::None) => {
+            doc.styles.default_chr.no_proof = Some(true);
+            let tag = flow.meta.language.trim();
+            if sound_tag(tag) && !tag.eq_ignore_ascii_case("zxx") && !tag.eq_ignore_ascii_case("none") {
+                doc.styles.default_chr.lang = Some(tag.to_string());
+            }
+        }
         None => {}
     }
     doc.last_section = last;
@@ -4034,6 +4052,22 @@ mod tests {
         assert_eq!(back.styles.default_chr.no_proof, Some(true));
         let l = languages(&back);
         assert!(l.contains(&"bonjour fr-FR".to_string()) && l.iter().filter(|x| x.ends_with('!')).count() + 1 == l.len(), "{l:?}");
+    }
+
+    /// A document that isn't checked still knows its language, for when it is again, and a piece
+    /// that is checked in that language comes back checked.
+    #[test]
+    fn an_unchecked_document_keeps_its_language() {
+        let mut doc = Document::from_text("olacasacode");
+        doc.styles.default_chr.lang = Some("pt-BR".into());
+        doc.styles.default_chr.no_proof = Some(true);
+        let at = |o| localwriter_doc::Pos::body(0, o);
+        doc.format_range(&at(3), &at(7), &|c| c.no_proof = Some(false)).unwrap();
+        let want = ["ola pt-BR!", "casa pt-BR", "code pt-BR!"];
+        assert_eq!(languages(&doc), want);
+        let back = import(&export(&doc).unwrap()).unwrap();
+        assert_eq!((back.styles.default_chr.lang.as_deref(), back.styles.default_chr.no_proof), (Some("pt-BR"), Some(true)));
+        assert_eq!(languages(&back), want);
     }
 
     /// As LibreOffice writes them: the language on the default style and again on automatic ones,

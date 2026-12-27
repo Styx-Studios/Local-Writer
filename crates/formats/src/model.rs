@@ -453,6 +453,8 @@ pub struct Meta {
     pub keywords: String,
     pub description: String,
     pub created: String,
+    /// The document's language, for a format that can't say it where the text isn't checked.
+    pub language: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1077,7 +1079,9 @@ struct Keep {
 fn proofing_of(doc: &Document, style: Option<&str>, cp: &CharProps) -> (Option<Arc<str>>, Option<bool>) {
     let own = doc.styles.resolve_char(None, &CharProps::default());
     let r = doc.styles.resolve_char(style, cp);
-    let lang = r.lang.filter(|l| own.lang.as_ref() != Some(l)).map(Arc::from);
+    // Naming the language is also how ODF says that a piece of an unchecked document is checked.
+    let checked_again = own.no_proof && !r.no_proof;
+    let lang = if checked_again { r.lang.or_else(|| Some("en-US".into())) } else { r.lang.filter(|l| own.lang.as_ref() != Some(l)) }.map(Arc::from);
     // A language of its own reads as checked text (ODF says both in one property).
     let told = r.no_proof != own.no_proof || (r.no_proof && lang.is_some());
     (lang, told.then_some(r.no_proof))
@@ -1308,6 +1312,7 @@ fn flow_of(doc: &Document, keep: Keep) -> Flow {
     Flow {
         blocks: flow_blocks(doc, &doc.body, 0, keep),
         meta: Meta {
+            language: String::new(),
             title: c.title.clone(),
             author: c.creator.clone(),
             subject: c.subject.clone(),
