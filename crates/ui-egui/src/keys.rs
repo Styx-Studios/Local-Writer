@@ -193,7 +193,12 @@ fn dispatch(app: &mut WordApp, key: Key, m: Modifiers, repeat: bool) -> bool {
         }
         return true;
     }
+    // The File page covers the document: only what is about files, or needs no document, runs from there.
+    let covered = |app: &WordApp, id: &str| app.ui.backstage && !id.starts_with("file.") && !crate::works_without_document(id);
     if let Some(spec) = bound {
+        if covered(app, spec.id) {
+            return true;
+        }
         // Option+Shift+- types an em dash on macOS; Word's Alt+Shift+- (Collapse) only works in
         // Outline view, so elsewhere the key stays typing (#1933).
         if m.alt && !crate::widgets::enabled(app, spec.id) {
@@ -209,6 +214,7 @@ fn dispatch(app: &mut WordApp, key: Key, m: Modifiers, repeat: bool) -> bool {
     if m.shift
         && let Some(spec) = app.session.keymap.resolve(&reg, &combo(m, name, false))
         && let Some(params) = shift_variant_params(spec.id)
+        && !covered(app, spec.id)
     {
         let _ = app.run(spec.id, params);
         return true;

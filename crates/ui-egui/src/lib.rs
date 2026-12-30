@@ -2895,6 +2895,10 @@ impl WordApp {
     fn paint_window(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, t: theme::Tokens) {
         let window = self.windows.shown();
         let moved = |app: &WordApp| app.windows.shown() != window;
+        if self.ui.backstage || !self.has_document() {
+            // No page is drawn, so none has the keyboard: the shortcuts are the window's (Ctrl+O did nothing here).
+            self.canvas.focused = false;
+        }
         if self.ui.backstage {
             backstage::show(self, ui);
         } else if !self.has_document() {

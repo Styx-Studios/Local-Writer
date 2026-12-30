@@ -474,6 +474,52 @@ fn typing_after_the_table_grid_goes_to_the_first_cell() {
     assert!(body(&h).contains("cell"), "what was typed was lost");
 }
 
+/// Ctrl+O asks for a file with no document open and on the File page, wherever the keyboard was before.
+#[test]
+fn ctrl_o_works_with_no_document_and_on_the_file_page() {
+    let asked = std::rc::Rc::new(std::cell::Cell::new(0));
+    for place in ["the Start screen", "an empty window", "after the last document closed", "File › Home"] {
+        let (count, before) = (asked.clone(), asked.get());
+        let services = Services {
+            file_dialog: Some(Box::new(move |_| {
+                count.set(count.get() + 1);
+                let (tx, rx) = channel();
+                tx.send(Ok(None)).unwrap();
+                rx
+            })),
+            ..Default::default()
+        };
+        let mut h = harness_with("One.", services);
+        match place {
+            "the Start screen" | "an empty window" => assert!(h.state_mut().start_screen()),
+            "File › Home" => run(&mut h, "ui.backstage", json!({"page": "home"})),
+            _ => run(&mut h, "file.close", json!({"force": true})),
+        }
+        h.run_steps(3);
+        if place == "an empty window" {
+            press(&mut h, Key::Escape);
+            assert!(!h.state().ui.backstage && !h.state().has_document());
+        }
+        h.key_press_modifiers(Modifiers::COMMAND, Key::O);
+        h.run_steps(3);
+        assert_eq!(asked.get(), before + 1, "{place}");
+    }
+}
+
+/// The document under the File page does not change by a shortcut nobody sees the effect of.
+#[test]
+fn a_shortcut_on_the_file_page_leaves_the_document_alone() {
+    let mut h = harness("One two three.");
+    run(&mut h, "select.all", json!({}));
+    run(&mut h, "ui.backstage", json!({"page": "home"}));
+    h.run_steps(3);
+    let before = h.state().session.undo_depth();
+    h.key_press_modifiers(Modifiers::COMMAND, Key::B);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Enter);
+    h.run_steps(2);
+    assert_eq!(h.state().session.undo_depth(), before);
+}
+
 // ── A shortcut held down ───────────────────────────────────────────────
 
 /// A held key as a system repeats it, with the modifiers of its shortcut.
