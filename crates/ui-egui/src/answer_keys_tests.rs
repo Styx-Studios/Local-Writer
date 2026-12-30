@@ -236,6 +236,36 @@ fn enter_on_the_page_beside_find_is_a_line_and_not_a_search() {
     assert_eq!((dialog(&h), lines(&h)), (Some("find"), 7));
 }
 
+/// Enter in Find's box searches and leaves nothing with the keyboard: the shortcuts are the document's again, and what is
+/// typed in the box or pressed on a button of the dialog is not.
+#[test]
+fn the_shortcuts_work_beside_find_after_a_search() {
+    let folder = Folder::new();
+    let (mut h, path, saved) = changed(&folder);
+    run(&mut h, "document.setText", json!({"text": "one two one two one"}));
+    run(&mut h, "caret.docStart", json!({}));
+    run(&mut h, "ui.dialog", json!({"name": "find"}));
+    h.run_steps(4);
+    h.event(Event::Text("two".into()));
+    h.run_steps(2);
+    let undo = h.state().session.undo_depth();
+    h.key_press_modifiers(Modifiers::COMMAND, Key::B);
+    h.run_steps(2);
+    assert_eq!(h.state().session.undo_depth(), undo, "the box has the keyboard");
+
+    press(&mut h, Key::Enter);
+    assert_eq!(dialog(&h), Some("find"));
+    let first = h.state().session.sel.clone();
+    assert_eq!(h.state().session.selected_text().trim(), "two");
+    press(&mut h, Key::F3);
+    assert_eq!(h.state().session.selected_text().trim(), "two");
+    assert_ne!(h.state().session.sel, first, "F3 did not go to the next one");
+    h.key_press_modifiers(Modifiers::COMMAND, Key::S);
+    h.run_steps(3);
+    assert!(!h.state().session.dirty, "Mod+S did not save");
+    assert_ne!(std::fs::read(&path).unwrap(), saved);
+}
+
 /// A space typed is never lost: on the page, with a dialog beside it, or in a field.
 #[test]
 fn a_space_is_written_on_the_page_and_in_a_field() {

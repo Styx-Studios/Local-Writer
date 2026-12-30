@@ -139,10 +139,11 @@ pub(crate) fn document_hears(app: &WordApp, ctx: &egui::Context) -> bool {
         ctx.memory(|m| m.top_modal_layer()).is_some() || app.colors.is_some() || app.file_browser.open.is_some() || app.updates_rt.manual_window_open;
     !over_all
         && match &app.dialog {
-            None => true,
+            // Find and Replace shares the keyboard with the page. While one of its controls has it, that control's keys
+            // are its own ([`global_shortcuts`]); after Enter in its box nothing has it, and the shortcuts work.
+            None | Some(Dialog::Find { .. }) => true,
             // Questions, and the dialog that records the keys pressed.
             Some(Dialog::SaveChanges { .. } | Dialog::DiscardRecovery { .. } | Dialog::CustomizeKeyboard { .. }) => false,
-            Some(Dialog::Find { .. }) => app.canvas.focused,
             // The page behind a dialog is the person's once they click it, not while the dialog is still opening.
             Some(_) => app.canvas.focused && crate::dialogs::has_the_keyboard(ctx),
         }
