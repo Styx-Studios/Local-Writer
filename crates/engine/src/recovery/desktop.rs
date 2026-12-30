@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
-const INTERVAL: Duration = Duration::from_secs(10);
+pub(super) const INTERVAL: Duration = Duration::from_secs(10);
 const MAX_BYTES: u64 = 256 << 20;
 const MAX_RECORDS: usize = 128;
 const MAX_FILES: usize = 16;
@@ -524,6 +524,11 @@ pub(crate) struct Request {
 pub(crate) struct Slot {
     pub id: Option<String>,
     pub revision: Option<u64>,
+    /// The comments being typed that the copy has beside the document.
+    pub unsent: Option<UnsentComments>,
+    /// The document has comments being typed, and the copy has others: as the last tick found them.
+    pub typed: bool,
+    pub behind: bool,
     pub due: Instant,
     /// The copy, once the document needs none, is deleted from then on: a failed discard is tried
     /// again, and the copy of comments being typed outlives the end of the session.
@@ -533,27 +538,31 @@ pub(crate) struct Slot {
 }
 impl Default for Slot {
     fn default() -> Self {
-        Self { id: None, revision: None, due: Instant::now() + INTERVAL, retry: None, refused: false }
+        Self { id: None, revision: None, unsent: None, typed: false, behind: false, due: Instant::now() + INTERVAL, retry: None, refused: false }
     }
 }
 impl Slot {
-    /// Whether the copy of `revision` was written, or is being: the last one asked for is not
-    /// `revision` when it failed.
-    pub fn holds(&self, revision: u64) -> bool {
-        self.revision == Some(revision) && !self.refused
+    /// Whether the copy of `revision` with `unsent` was asked for: the last one is not `revision` when it failed
+    /// for a while, and is `refused` when it failed for good.
+    fn asked(&self, revision: u64, unsent: &Option<UnsentComments>) -> bool {
+        self.revision == Some(revision) && self.unsent == *unsent
     }
-    /// The document now keeps its copy in record `id`, which holds `revision`.
+    /// Whether that copy was written, or is being.
+    pub fn holds(&self, revision: u64, unsent: &Option<UnsentComments>) -> bool {
+        self.asked(revision, unsent) && !self.refused
+    }
+    /// The document now keeps its copy in record `id`, which holds `revision`. The comments that were being typed are in it
+    /// too, and in no field yet: once they are, the next copy has them.
     pub fn adopt(&mut self, id: String, revision: u64) {
         self.id = Some(id);
         self.revision = Some(revision);
+        self.unsent = None;
         self.due = Instant::now() + INTERVAL;
         self.retry = None;
         self.refused = false;
     }
-    /// The last copy has comments that the document hasn't: it isn't one of any revision, and stays
-    /// for a while though the document needs none.
+    /// The last copy has comments that the document hasn't: it stays for a while though the document needs none.
     pub fn beyond_the_document(&mut self) {
-        self.revision = None;
         self.retry = Some(Instant::now() + INTERVAL);
     }
 }
@@ -577,6 +586,7 @@ impl Slot {
         match applied {
             Applied::Discarded(id) if self.id.as_deref() == Some(id) => {
                 self.id = None;
+                self.unsent = None;
                 self.retry = None;
             }
             Applied::Failed { discard, permanent, .. } => {
@@ -607,7 +617,7 @@ pub(crate) struct DocRecovery<'a> {
     pub path: Option<&'a Path>,
     /// It has a password: a copy would be plain text.
     pub protected: bool,
-    /// Comments being typed, for the copy alone: only the end of the session has them.
+    /// Comments being typed, for the copy alone.
     pub unsent: Option<UnsentComments>,
     pub slot: &'a mut Slot,
 }
@@ -649,6 +659,8 @@ pub(crate) struct Recovery {
     pub held: Option<(Box<Snapshot>, Request)>,
     /// The comments that were being typed in the copy opened last, until its window takes them.
     pub unsent: Option<UnsentComments>,
+    /// What is being typed in the comment fields of the open documents ([`Session::set_unsent_comments`]).
+    pub typed: Vec<UnsentComments>,
 }
 impl Recovery {
     pub fn start(root: PathBuf, wake: Arc<dyn Fn() + Send + Sync>) -> Result<Self, String> {
@@ -717,6 +729,7 @@ impl Recovery {
             closed: Vec::new(),
             held: None,
             unsent: None,
+            typed: Vec::new(),
         })
     }
     fn queue(&mut self, job: Job) -> Result<(), String> {
@@ -885,6 +898,8 @@ impl Recovery {
             return self.queue_deletion(&id, None, false);
         }
         for d in docs {
+            d.slot.typed = d.unsent.is_some();
+            d.slot.behind = d.slot.unsent != d.unsent;
             if !d.wants_copy() {
                 if let Some(id) = d.slot.id.clone()
                     && d.slot.retry.is_none_or(|t| now >= t)
@@ -893,7 +908,7 @@ impl Recovery {
                 }
                 continue;
             }
-            if d.slot.revision == Some(d.rev) || now < d.slot.due {
+            if d.slot.asked(d.rev, &d.unsent) || now < d.slot.due {
                 continue;
             }
             self.save(d, now)?;
@@ -909,10 +924,13 @@ impl Recovery {
         };
         let name = d.path.and_then(|p| p.file_name()).map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "Untitled draft".into());
         let info = RecoveryInfo { id: id.clone(), name, saved_at: crate::cmd::now_iso() };
-        self.queue(Job::Save(Box::new(Snapshot { version: 1, info, generation: 0, document: d.doc.clone(), unsent: d.unsent }), d.id))?;
+        let snapshot = Snapshot { version: 1, info, generation: 0, document: d.doc.clone(), unsent: d.unsent.clone() };
+        self.queue(Job::Save(Box::new(snapshot), d.id))?;
         self.saving = Some(d.id);
         d.slot.id = Some(id);
         d.slot.revision = Some(d.rev);
+        d.slot.unsent = d.unsent;
+        d.slot.behind = false;
         d.slot.refused = false;
         d.slot.due = now + INTERVAL;
         Ok(())
@@ -921,7 +939,7 @@ impl Recovery {
     /// left of its interval, but for those in `tried`. The document whose copy was queued.
     pub fn save_next<'a>(&mut self, docs: impl Iterator<Item = DocRecovery<'a>>, tried: &[u64]) -> Result<Option<u64>, String> {
         for d in docs {
-            if !d.wants_copy() || tried.contains(&d.id) || (d.unsent.is_none() && d.slot.holds(d.rev)) {
+            if !d.wants_copy() || tried.contains(&d.id) || d.slot.holds(d.rev, &d.unsent) {
                 continue;
             }
             let document = d.id;
@@ -944,7 +962,7 @@ impl Recovery {
         docs.filter_map(|(wants_copy, rev, slot)| match (wants_copy, &slot.id) {
             (false, Some(_)) => Some(slot.retry.map_or(min, |t| t.saturating_duration_since(now))),
             (false, None) => None,
-            (true, _) if slot.revision == Some(rev) => None,
+            (true, _) if slot.revision == Some(rev) && !slot.behind => None,
             (true, _) => Some(slot.due.saturating_duration_since(now)),
         })
         .chain(deletions)
@@ -2044,6 +2062,65 @@ mod tests {
         s.recovery_tick();
         settle(&mut s);
         assert!(records(&t.0).is_empty(), "the document needs none");
+    }
+
+    /// The copies made every few seconds have them too, those of a document with nothing else to copy included, and a copy
+    /// is made again when they change and not otherwise. It goes when they do.
+    #[test]
+    fn comments_being_typed_are_in_the_copies_made_while_working() {
+        let t = Temp::new();
+        let mut s = session(&t.0);
+        let mut unsent = commented(&mut s);
+        let id = *unsent.edits.keys().next().unwrap();
+        let newest = |s: &Session| {
+            let record = s.recovery_slot.id.clone().unwrap();
+            let entry = Store::read(&t.0.join(&record), &record).unwrap().0.unwrap();
+            (entry.newest, read_snapshot(&entry.path).unwrap().unsent)
+        };
+        s.set_unsent_comments(vec![unsent.clone()]);
+        save_now(&mut s);
+        assert_eq!(newest(&s), (1, Some(UnsentComments { document: 0, ..unsent.clone() })));
+        save_now(&mut s);
+        assert_eq!(newest(&s).0, 1, "nothing changed");
+        assert!(s.recovery_wait().is_none(), "and nothing is waited for");
+        unsent.replies.insert(id, "A longer answer".into());
+        s.set_unsent_comments(vec![unsent.clone()]);
+        s.recovery_tick();
+        assert!(s.recovery_wait().is_some(), "the host is asked for a frame when the copy is due");
+        save_now(&mut s);
+        assert_eq!(newest(&s), (2, Some(UnsentComments { document: 0, ..unsent.clone() })));
+        s.set_unsent_comments(Vec::new());
+        save_now(&mut s);
+        assert!(records(&t.0).is_empty(), "the document needs none");
+        // The same text typed again is a copy again.
+        s.set_unsent_comments(vec![unsent]);
+        save_now(&mut s);
+        assert_eq!(records(&t.0).len(), 1);
+    }
+
+    /// A restored document goes on being copied with what came back to its fields.
+    #[test]
+    fn restored_comments_stay_in_the_next_copies() {
+        let t = Temp::new();
+        let mut s = session(&t.0);
+        let unsent = commented(&mut s);
+        s.save_recovery_now(std::slice::from_ref(&unsent), soon(), || {});
+        drop(s);
+        let mut s = session(&t.0);
+        let copy = s.recovery_documents().remove(0);
+        s.run("file.recover", &json!({"restore": copy.id})).unwrap();
+        let end = Instant::now() + Duration::from_secs(5);
+        while s.doc.comments.is_empty() {
+            assert!(Instant::now() < end, "never restored");
+            s.recovery_tick();
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let back = s.take_unsent_comments().unwrap();
+        s.set_unsent_comments(vec![back]);
+        s.run("text.insert", &json!({"text": "More "})).unwrap();
+        save_now(&mut s);
+        let entry = Store::read(&t.0.join(&copy.id), &copy.id).unwrap().0.unwrap();
+        assert_eq!(read_snapshot(&entry.path).unwrap().unsent, Some(UnsentComments { document: 0, ..unsent }));
     }
 
     /// A later run gives them back as what is being typed, for the document the copy opens as, and once.

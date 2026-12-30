@@ -2541,6 +2541,8 @@ impl WordApp {
         // A script, an agent or a later result may have made another document the active one.
         self.sync_document();
         let document = self.session.document_id();
+        let typed = self.unsent_comments();
+        self.session.set_unsent_comments(typed);
         self.session.recovery_tick();
         if self.session.document_id() != document {
             self.ui.backstage = false;

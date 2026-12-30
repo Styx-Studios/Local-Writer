@@ -844,8 +844,7 @@ impl CommentDrafts {
         self
     }
 
-    /// What is typed, for the recovery copy made at the end of the system's session: it stays here,
-    /// as the session may go on.
+    /// What is typed, for the recovery copies: it stays here.
     pub(crate) fn unsent(&self) -> Option<UnsentComments> {
         (!self.is_empty()).then(|| UnsentComments { document: self.document, edits: self.edits.clone(), replies: self.replies.clone() })
     }

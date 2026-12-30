@@ -45,11 +45,11 @@ not, only takes the generation that was listed when it was asked for. When the r
 window that restored it and then crashed, nothing is deleted and the list shows that one. Restore opens the newest
 generation too, whatever the list showed.
 
-At the end of the system's session the comments and replies being typed go to the copy, and not to the document:
-the session may be cancelled, and nobody sent them. They are kept beside the document in the copy (`unsent`), and
-Restore puts them back in their fields, marked "Not sent"; the person sends them or not. Copies written every ten
-seconds don't have them, and a version from before this field opens the copy without them. A document with nothing else to copy gets a copy for them,
-deleted ten seconds later if the app is still running.
+The comments and replies being typed go to the copy, and not to the document: nobody sent them, and the end of the
+system's session may be cancelled. They are kept beside the document in the copy (`unsent`), and
+Restore puts them back in their fields, marked "Not sent"; the person sends them or not. A version
+from before this field opens the copy without them. Every copy has them, and typing in a comment makes the next one
+due as typing in the text does. A document with nothing else to copy has a copy while they are being typed.
 
 ## Storage and timing
 

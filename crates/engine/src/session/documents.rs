@@ -498,8 +498,9 @@ impl Session {
     /// Every open document's recovery slot, with whether it should have a current copy and
     /// its revision.
     pub(crate) fn recovery_slots(&self) -> impl Iterator<Item = (bool, u64, &crate::recovery::Slot)> {
-        std::iter::once((self.dirty && self.password.is_none(), self.rev, &self.recovery_slot))
-            .chain(self.others.iter().map(|d| (d.dirty && d.password.is_none(), d.rev, &d.recovery_slot)))
+        let wants = |dirty: bool, slot: &crate::recovery::Slot, password: bool| (dirty || slot.typed) && !password;
+        std::iter::once((wants(self.dirty, &self.recovery_slot, self.password.is_some()), self.rev, &self.recovery_slot))
+            .chain(self.others.iter().map(move |d| (wants(d.dirty, &d.recovery_slot, d.password.is_some()), d.rev, &d.recovery_slot)))
     }
 
     /// Close document `id` without asking: its unsaved changes are lost (callers ask first),

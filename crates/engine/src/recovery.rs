@@ -71,9 +71,11 @@ impl Session {
                 self.apply_recovery(&mut r, e);
             }
             self.open_held_restore(&mut r);
-            if let Err(e) = r.tick(self.recovery_docs(), std::time::Instant::now()) {
+            let typed = std::mem::take(&mut r.typed);
+            if let Err(e) = r.tick(self.recovery_docs_with(&typed), std::time::Instant::now()) {
                 r.error = Some(e);
             }
+            r.typed = typed;
             if let Some(e) = &r.error {
                 self.status = e.clone();
             }
@@ -120,6 +122,13 @@ impl Session {
         self.dirty = true;
         self.recovery_slot.adopt(id, self.rev());
         r.unsent = unsent.map(|unsent| UnsentComments { document: self.document_id(), ..unsent });
+    }
+    /// What the comment fields hold now that no document has, for the next copies ([`Session::recovery_tick`]). A document
+    /// with nothing else to copy gets one for them while they are being typed.
+    pub fn set_unsent_comments(&mut self, typed: Vec<UnsentComments>) {
+        if let Some(r) = &mut self.recovery {
+            r.typed = typed;
+        }
     }
     /// The comments that were being typed in the document a copy just brought back, for its fields. Given once.
     pub fn take_unsent_comments(&mut self) -> Option<UnsentComments> {
@@ -190,7 +199,7 @@ impl Session {
             }
             // What the worker still has is not on disk yet.
             let saving = r.saving;
-            let copied = |d: &DocRecovery<'_>| d.slot.holds(d.rev) && saving != Some(d.id) && (d.unsent.is_none() || tried.contains(&d.id));
+            let copied = |d: &DocRecovery<'_>| d.slot.holds(d.rev, &d.unsent) && saving != Some(d.id);
             copies.missing = self.recovery_docs_with(unsent).filter(|d| d.wants_copy() && !copied(d)).count();
             for d in self.recovery_docs().filter(|d| kept.contains(&d.id)) {
                 d.slot.beyond_the_document();
@@ -222,6 +231,8 @@ impl Session {
         {
             r.close(id, document);
             self.recovery_slot.revision = Some(self.rev());
+            // Not one for a comment the document refused either, in the frames before the end.
+            self.recovery_slot.due = std::time::Instant::now() + desktop::INTERVAL;
         }
     }
     /// Deletes the copies no open document needs, one attempt each, until `deadline` if there is one,

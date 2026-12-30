@@ -1,4 +1,4 @@
-//! Comments typed in a window and not yet sent, for the copy made at the end of the system's session.
+//! Comments typed in a window and not yet sent, for the recovery copies.
 use crate::cmd::review::comments_locked;
 use localwriter_doc::{Document, StoryRef};
 use serde::{Deserialize, Serialize};
@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 /// What the comment and reply fields of one open document hold. The document does not have it, nor does the
 /// document in its recovery copy: nobody has sent it. The copy has it beside the document
-/// ([`crate::Session::save_recovery_now`]), and gives it back to the fields ([`crate::Session::take_unsent_comments`]).
+/// ([`crate::Session::set_unsent_comments`], [`crate::Session::save_recovery_now`]), and gives it back to the fields ([`crate::Session::take_unsent_comments`]).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct UnsentComments {
