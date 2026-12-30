@@ -34,7 +34,7 @@ use egui::{ViewportCommand, ViewportId};
 use localwriter_engine::WindowView;
 use serde_json::{Value, json};
 
-use crate::{WordApp, documents, window_ui::WindowUi};
+use crate::{WordApp, closing::Close, documents, window_ui::WindowUi};
 
 /// The app's name as people read it. `LocalWriter` (no space) is an id of folders and ProgIds,
 /// never a title.
@@ -153,6 +153,11 @@ impl Windows {
     /// The state of every window but the drawn one, whose state is in [`WordApp`]'s fields.
     pub(crate) fn others(&self) -> impl Iterator<Item = &WindowUi> {
         self.open.iter().filter_map(|w| w.ui.as_deref())
+    }
+
+    /// A window other than the drawn one whose state is as `wanted` says.
+    pub(crate) fn other_with(&self, wanted: impl Fn(&WindowUi) -> bool) -> Option<u64> {
+        self.open.iter().find(|w| w.ui.as_deref().is_some_and(&wanted)).map(|w| w.key)
     }
 
     fn get(&self, key: u64) -> Option<&Window> {
@@ -625,6 +630,7 @@ impl WordApp {
     /// After the frame's drawing: windows opened, closed or focused meanwhile settle, and the
     /// active window's state comes back.
     fn after_windows(&mut self) {
+        self.close_again();
         self.prune_windows();
         self.settle_windows();
         if let Some(&active) = self.windows.recent_keys().first() {
@@ -700,6 +706,9 @@ impl WordApp {
             return;
         }
         self.focus_window(key);
+        if self.held_by_a_dialog(Close::Document) {
+            return;
+        }
         if !self.has_document() {
             // An empty window beside others: nothing to ask about.
             let _ = self.close_shown_document();
@@ -708,6 +717,45 @@ impl WordApp {
         if let Err(e) = self.run("file.close", json!({})) {
             log::warn!("closing a window: {e}");
         }
+    }
+
+    /// The drawn window is asking something: out of the taskbar, where it can be answered.
+    pub(crate) fn bring_back(&self) {
+        let Some(ctx) = &self.ctx else { return };
+        let viewport = if self.windows.driven { self.windows.viewport(self.windows.shown) } else { ViewportId::ROOT };
+        if ctx.input(|i| i.raw.viewports.get(&viewport).and_then(|v| v.minimized)) == Some(true) {
+            ctx.send_viewport_cmd_to(viewport, ViewportCommand::Minimized(false));
+            ctx.send_viewport_cmd_to(viewport, ViewportCommand::Focus);
+        }
+    }
+
+    /// The close buttons used from the taskbar while every window is minimized or covered: nothing is drawn then, so
+    /// [`WordApp::window_events`] would not hear of them until a window came back. The host calls this after its own
+    /// answer to the close of the last window.
+    pub fn close_while_hidden(&mut self, ctx: &egui::Context) {
+        // A capture or a close that waits for a field draws all the same.
+        let draws = self.shots.in_flight() || !self.synthetic.is_empty() || self.waits_to_close();
+        if !self.windows.driven || self.quit_requested || self.windows.open.len() <= 1 || draws {
+            return;
+        }
+        let asked: Vec<u64> = ctx.input(|i| {
+            let all = &i.raw.viewports;
+            if all.values().any(|v| v.visible() != Some(false)) {
+                return Vec::new();
+            }
+            let asked = |w: &&Window| all.get(&self.windows.viewport(w.key)).is_some_and(egui::ViewportInfo::close_requested);
+            self.windows.open.iter().filter(asked).map(|w| w.key).collect()
+        });
+        if asked.is_empty() {
+            return;
+        }
+        for key in asked {
+            // The last one's close quits, and is asked of the host.
+            if self.windows.open.len() > 1 {
+                self.close_window(key);
+            }
+        }
+        self.after_windows();
     }
 
     /// The control channel's next input, for the active window when it has a viewport of its own:
@@ -1109,6 +1157,75 @@ mod tests {
         frames(&ctx, &mut a, 2);
         assert_eq!(DRAWN.with(|d| d.borrow().clone()), [ViewportId::ROOT]);
         assert!(a.has_document() && a.session.documents().len() == 1);
+    }
+
+    /// A frame with every window in the taskbar, as eframe runs it: the logic alone, with no pass.
+    fn hidden_frame(ctx: &egui::Context, a: &mut WordApp) {
+        let mut raw = input(ViewportId::ROOT);
+        a.raw_input_hook(ctx, &mut raw);
+        let out = ctx.run_logic(&raw, |ctx| {
+            a.logic(ctx);
+            // As the host does.
+            let closing = ctx.input(|i| i.viewport().close_requested());
+            if closing && !a.closes_a_window() {
+                a.close_requested();
+            }
+            a.close_while_hidden(ctx);
+        });
+        COMMANDS.with(|c| out.viewport_commands.into_iter().for_each(|(v, sent)| c.borrow_mut().entry(v).or_default().extend(sent)));
+        INFOS.with(|i| i.borrow_mut().values_mut().for_each(|v| v.events.clear()));
+    }
+
+    /// Every window that is open, minimized or not.
+    fn minimize(ids: &[ViewportId], minimized: bool) {
+        INFOS.with(|i| ids.iter().for_each(|id| i.borrow_mut().entry(*id).or_default().minimized = Some(minimized)));
+    }
+
+    /// "Close window" on the taskbar, over a minimized window: the question comes up at once, with the window.
+    #[test]
+    fn the_close_of_a_minimized_window_asks_at_once() {
+        let ctx = backend();
+        let mut a = app("Unsaved");
+        frames(&ctx, &mut a, 2);
+        minimize(&[ViewportId::ROOT], true);
+        COMMANDS.with(|c| c.borrow_mut().clear());
+        INFOS.with(|i| i.borrow_mut().entry(ViewportId::ROOT).or_default().events.push(ViewportEvent::Close));
+        hidden_frame(&ctx, &mut a);
+        assert_eq!(prompt(&a), Some("saveChanges"));
+        assert!(sent(ViewportId::ROOT, &ViewportCommand::Minimized(false)), "the question is where it can be answered");
+
+        // With two windows, the one closed is the one that asks, and the other stays in the taskbar.
+        let ctx = backend();
+        let mut a = app("First");
+        frames(&ctx, &mut a, 2);
+        a.run("file.new", json!({})).unwrap();
+        a.run("text.insert", json!({"text": "Second"})).unwrap();
+        frames(&ctx, &mut a, 2);
+        let child = a.active_viewport();
+        assert_ne!(child, ViewportId::ROOT);
+        minimize(&[ViewportId::ROOT, child], true);
+        COMMANDS.with(|c| c.borrow_mut().clear());
+        INFOS.with(|i| i.borrow_mut().entry(child).or_default().events.push(ViewportEvent::Close));
+        hidden_frame(&ctx, &mut a);
+        assert_eq!((prompt(&a), text(&a).as_str()), (Some("saveChanges"), "Second"));
+        assert!(sent(child, &ViewportCommand::Minimized(false)) && !sent(ViewportId::ROOT, &ViewportCommand::Minimized(false)));
+    }
+
+    /// Nothing to ask: the window goes, and none comes out of the taskbar.
+    #[test]
+    fn a_minimized_window_with_nothing_to_ask_closes_at_once() {
+        let ctx = backend();
+        let mut a = app("First");
+        frames(&ctx, &mut a, 2);
+        a.run("file.new", json!({})).unwrap();
+        frames(&ctx, &mut a, 2);
+        let child = a.active_viewport();
+        minimize(&[ViewportId::ROOT, child], true);
+        COMMANDS.with(|c| c.borrow_mut().clear());
+        INFOS.with(|i| i.borrow_mut().entry(child).or_default().events.push(ViewportEvent::Close));
+        hidden_frame(&ctx, &mut a);
+        assert_eq!((a.window_count(), prompt(&a), text(&a).as_str()), (1, None, "First"));
+        assert!(!sent(ViewportId::ROOT, &ViewportCommand::Minimized(false)));
     }
 
     /// A request an agent's command makes for the document of another window is that window's:

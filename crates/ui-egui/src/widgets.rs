@@ -533,7 +533,7 @@ fn collapsed_group(
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, title));
     // A dialog or a question one of its buttons opened takes its place, as in Word: over the dialog it would hide it, and
     // one Escape would put both away.
-    let mut open = was_open && !crate::panes::question_open(app);
+    let mut open = was_open && !crate::panes::question_open(app) && !app.begun.lists_away;
     if resp.clicked() {
         open = !open;
     } else if open && ui.input(|i| i.pointer.any_click()) {

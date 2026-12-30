@@ -368,6 +368,130 @@ fn nothing_else_opens_the_question_about_saving() {
     assert_eq!(asking.len(), 1, "asks by itself: {asking:#?}");
 }
 
+// ── What a person's close waits for ─────────────────────────────────────────────────────────────────────
+
+const HELD: &str = "Something is still being edited. Finish or cancel it, then close.";
+
+/// The dialog `name` as a person sees it, a few passes after it came up.
+fn harness_with_dialog(name: &str) -> egui_kittest::Harness<'static, WordApp> {
+    let mut h = harness(app());
+    h.run_steps(3);
+    let dialog = Dialog::open(name, h.state_mut());
+    h.state_mut().dialog = dialog;
+    h.run_steps(5);
+    assert!(h.state().dialog.is_some(), "{name}");
+    h
+}
+
+/// A dialog nobody touched goes with the window; one with something typed in it stays, says so where it is seen, and is
+/// not replaced by the question about the document.
+#[test]
+fn a_changed_dialog_holds_the_close_and_says_so() {
+    for name in ["watermark", "bookmark", "font", "paragraph", "pageSetup", "find"] {
+        assert!(harness_with_dialog(name).state_mut().close_requested(), "{name}: nobody changed it");
+    }
+    for unsaved in [false, true] {
+        let mut h = harness_with_dialog("bookmark");
+        if unsaved {
+            h.state_mut().session.dirty = true;
+        }
+        let Some(Dialog::Bookmark { name, .. }) = &mut h.state_mut().dialog else { panic!("the dialog") };
+        name.push_str("Chapter");
+        assert!(!h.state_mut().close_requested(), "unsaved {unsaved}");
+        h.run_steps(2);
+        assert!(matches!(&h.state().dialog, Some(Dialog::Bookmark { name, .. }) if name.ends_with("Chapter")), "unsaved {unsaved}");
+        assert!(!h.state().quit_requested);
+        h.get_by_label(HELD);
+
+        // Cancelled, nothing holds the close any more.
+        h.state_mut().dialog = None;
+        h.run_steps(2);
+        assert_eq!(h.state_mut().close_requested(), !unsaved);
+        assert_eq!(matches!(h.state().dialog, Some(Dialog::SaveChanges { .. })), unsaved);
+    }
+}
+
+/// The app does not quit over a dialog changed in another window.
+#[test]
+fn a_dialog_changed_in_another_window_holds_the_app() {
+    let mut app = app();
+    app.dialog = Dialog::open("bookmark", &mut app);
+    let ctx = egui::Context::default();
+    app.begun.see(&ctx, egui::Id::unique("the dialog"), app.dialog.as_ref().unwrap());
+    let first = app.windows.shown();
+    another_window(&mut app);
+    assert!(app.quit(), "nobody changed it");
+    app.quit_requested = false;
+    app.show_window(first);
+    let Some(Dialog::Bookmark { name, .. }) = &mut app.dialog else { panic!("the dialog") };
+    name.push_str("Chapter");
+    let other = app.windows.other_with(|_| true).unwrap();
+    app.show_window(other);
+    assert!(app.dialog.is_none());
+    assert!(!app.quit() && !app.quit_requested);
+    assert_eq!(app.windows.shown(), first, "the window that holds it comes forward");
+}
+
+/// The description of a table goes to the document as its field loses the keyboard: the close waits for that, then asks
+/// about the document, which has it.
+#[test]
+fn what_is_in_a_field_is_asked_about() {
+    type Way = (&'static str, fn(&mut WordApp));
+    let ways: [Way; 2] = [
+        ("the window", |app| assert!(!app.close_requested(), "the text is not in the document yet")),
+        ("Ctrl+W", |app| {
+            run(app, "file.close", json!({}));
+        }),
+    ];
+    for (way, close) in ways {
+        let mut h = harness(app());
+        run(h.state_mut(), "insert.table", json!({"rows": 2, "cols": 2}));
+        h.state_mut().session.view.alt_text_pane = true;
+        h.run_steps(3);
+        h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Title:").focus();
+        h.run_steps(2);
+        assert!(h.state().begun.field, "{way}: the field has the keyboard");
+        h.event(egui::Event::Text("Prices".into()));
+        h.run_steps(2);
+        h.state_mut().session.dirty = false;
+        close(h.state_mut());
+        assert!(h.state().dialog.is_none() && !h.state().quit_requested, "{way}");
+        h.run_steps(3);
+        assert!(matches!(h.state().dialog, Some(Dialog::SaveChanges { .. })), "{way}: nothing asked");
+        assert!(serde_json::to_string(&h.state().session.doc).unwrap().contains("Prices"), "{way}: the text is lost");
+    }
+}
+
+/// A field with nothing new in it delays the close by a pass, and does not stop it.
+#[test]
+fn an_unchanged_field_does_not_stop_the_close() {
+    let mut h = harness(app());
+    run(h.state_mut(), "insert.table", json!({"rows": 2, "cols": 2}));
+    h.state_mut().session.view.alt_text_pane = true;
+    h.run_steps(3);
+    h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Title:").focus();
+    h.run_steps(2);
+    h.state_mut().session.dirty = false;
+    assert!(!h.state_mut().close_requested());
+    h.run_steps(3);
+    assert!(h.state().quit_requested);
+}
+
+/// The menu of the page would be over the question, and take its keys.
+#[test]
+fn a_close_puts_the_open_menu_away() {
+    let mut h = harness(app());
+    h.run_steps(3);
+    h.state_mut().canvas.context_menu_from_keys = true;
+    h.run_steps(3);
+    assert!(h.state().canvas.context_menu_open);
+    change(h.state_mut());
+    assert!(!h.state_mut().close_requested());
+    h.run_steps(2);
+    assert!(!h.state().canvas.context_menu_open && !egui::Popup::is_any_open(&h.ctx));
+    assert!(matches!(h.state().dialog, Some(Dialog::SaveChanges { .. })));
+}
+
 // ── The end of the session of the system ────────────────────────────────────────────────────────────────
 
 /// The next run brings a comment and a reply that were being typed back to their fields, said to be not sent, and the

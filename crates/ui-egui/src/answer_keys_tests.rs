@@ -484,7 +484,7 @@ fn ctrl_o_works_with_no_document_and_on_the_file_page() {
             file_dialog: Some(Box::new(move |_| {
                 count.set(count.get() + 1);
                 let (tx, rx) = channel();
-                tx.send(Ok(None)).unwrap();
+                tx.send(Ok(Vec::new())).unwrap();
                 rx
             })),
             ..Default::default()

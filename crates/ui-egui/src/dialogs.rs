@@ -1747,6 +1747,7 @@ pub fn show(app: &mut WordApp, ctx: &egui::Context) {
             d.remove::<egui::Id>(given);
             d.remove::<TabRing>(ring);
         });
+        app.begun.no_dialog();
         return;
     };
     let mut close = false;
@@ -1807,6 +1808,7 @@ pub fn show(app: &mut WordApp, ctx: &egui::Context) {
         Dialog::Layout(d) => d.title(),
     };
     let id = egui::Id::unique(("dialog", title));
+    app.begun.see(ctx, id, &d);
     // "Save changes?" about another document, or back with what went wrong, is another question in the same place.
     let why = match &d {
         Dialog::SaveChanges { message, .. } => message.as_str(),

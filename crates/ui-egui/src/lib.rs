@@ -740,6 +740,10 @@ pub struct WordApp {
     print_document: Option<u64>,
     /// The background work an update waits for, as last seen ([`closing`]).
     closing_progress: closing::Progress,
+    /// The closes a person asked for that wait, or were held ([`closing`]).
+    closing: closing::Closing,
+    /// What is begun in the drawn window and a close of it would lose.
+    pub(crate) begun: closing::Begun,
 }
 
 /// The answer to "Do you want to save changes?" (`ui.saveChanges`).
@@ -882,6 +886,8 @@ impl WordApp {
             windows: windows::Windows::new(shown_document),
             print_document: None,
             closing_progress: Default::default(),
+            closing: Default::default(),
+            begun: Default::default(),
             canvas,
             controls,
             dialog,
@@ -1079,6 +1085,10 @@ impl WordApp {
         {
             self.ask_to_save(id.to_string(), params, self.session.document_id(), String::new());
             return Ok(json!({"pending": "saveChanges"}));
+        }
+        // Nothing to ask about, but for what is still in a field.
+        if id == "file.close" && params.as_object().is_none_or(|p| p.is_empty()) && self.waits_for_a_field(closing::Close::Document) {
+            return Ok(json!({"pending": "field"}));
         }
         // The ribbon and context-menu Paste commands send no text: read the system clipboard's, as
         // Ctrl+V's paste event carries it (#584), and its HTML and RTF, which egui's paste event
@@ -1459,6 +1469,8 @@ impl WordApp {
     /// update, which is drawn over everything, leaves first.
     fn ask_to_save(&mut self, then: String, params: Value, document: u64, message: String) {
         self.updates_rt.updater.dismiss_offer();
+        self.begun.put_lists_away = true;
+        self.bring_back();
         self.dialog = Some(dialogs::Dialog::SaveChanges { name: self.prompt_name(), then, params, document, message });
     }
 
@@ -1547,7 +1559,7 @@ impl WordApp {
     /// Whether a save before New/Open/Close counts: it happened, and kept everything.
     fn safely_saved(&mut self, saved: bool) -> bool {
         if saved && self.session.dirty {
-            self.status(tl!("That format doesn't keep everything, so the document is still open. Save it as a Word document (.docx) to go on."));
+            self.hold_close(tl!("That format doesn't keep everything, so the document is still open. Save it as a Word document (.docx) to go on."));
             return false;
         }
         saved
@@ -1557,22 +1569,25 @@ impl WordApp {
     /// close; with unsaved changes it asks first and returns false.
     pub fn close_requested(&mut self) -> bool {
         if self.printing.busy() {
-            self.status(tl!("Wait for the print job to finish submitting before closing."));
+            self.hold_close(tl!("Wait for the print job to finish submitting before closing."));
             return false;
         }
         if self.quit_requested {
             return true;
         }
+        if self.held_by_a_dialog(closing::Close::App) {
+            return false;
+        }
         // Nothing to save, also with no document open in this window (#1129) and none elsewhere.
         if !self.has_unsaved_documents() {
-            return true;
+            return !self.waits_for_a_field(closing::Close::App);
         }
         // A comment draft the document refuses is an unsaved change: the prompt can drop it.
         if self.has_document() {
             let _ = panes::flush_comment_drafts(self);
         }
         if !self.has_unsaved_documents() {
-            return true;
+            return !self.waits_for_a_field(closing::Close::App);
         }
         // Each document with unsaved work is shown and asked about in turn; Cancel stops.
         self.ask_before_quit();
@@ -2814,6 +2829,7 @@ impl WordApp {
             self.windows_ui(ui);
         } else {
             self.window_ui(ui);
+            self.close_again();
         }
     }
 
@@ -2855,6 +2871,9 @@ impl WordApp {
         if !moved(self) {
             self.sync_title_and_frame(&ctx, t0);
         }
+        if !moved(self) {
+            self.end_closing(&ctx);
+        }
         // The synthetic step this frame took is done even when drawing ended early.
         self.flush_shot_and_synthetic(&ctx);
     }
@@ -2865,6 +2884,7 @@ impl WordApp {
     fn handle_ui_input_events(&mut self, ctx: &egui::Context) {
         let in_dialog = self.file_dialog.is_some() || self.other_windows().any(|w| w.file_dialog.is_some());
         answer_keys::begin_pass(ctx, in_dialog);
+        self.begin_closing(ctx);
         if ctx.current_pass_index() == 0 {
             dialogs::hold_tab(self, ctx);
         }
@@ -2964,6 +2984,7 @@ impl WordApp {
         if moved(self) {
             return;
         }
+        self.show_held_close(ctx);
         self.refocus_after_chrome_click(ctx);
         if let Some(url) = self.canvas.open_url.take() {
             ctx.open_url(egui::OpenUrl::new_tab(url));

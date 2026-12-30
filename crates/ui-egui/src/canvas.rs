@@ -1929,7 +1929,7 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) {
     }
     // Keep the parent independently of egui's one memory popup: the toolbar's font, size and
     // colour controls use that slot for their own lists (as in a collapsed ribbon group).
-    let mut open = app.canvas.context_menu_open;
+    let mut open = app.canvas.context_menu_open && !app.begun.lists_away;
     if secondary_clicked || from_keys || eq_strip.is_some() {
         egui::Popup::close_all(ui.ctx());
         open = true;

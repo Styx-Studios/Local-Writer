@@ -1,5 +1,9 @@
 //! What a close would lose, and what is written when there is no time to ask.
 //!
+//! A person's close asks about the documents, and first ends what is begun over them: a list or a menu is put
+//! away, what is typed in a field goes to the document ([`WordApp::waits_for_a_field`]), and a dialog changed
+//! since it came up holds the close, which says so over the page ([`WordApp::held_by_a_dialog`]).
+//!
 //! An update closes the app through the normal path, whose question covers the documents alone, so it
 //! waits while anything else would go too ([`WordApp::holds_open_work`]). The end of the Windows
 //! session asks nothing at all: what can be written then is written
@@ -35,6 +39,107 @@ impl Progress {
             }
         }
     }
+}
+
+/// The passes in which a dialog settles what it shows: it measures, and gives the keyboard to a control.
+const SETTLES: u8 = 3;
+
+/// What a person began in one window and a close of it would lose.
+#[derive(Default)]
+pub(crate) struct Begun {
+    /// The dialog that is up, and what it held as it came up.
+    dialog: Option<egui::Id>,
+    passes: u8,
+    was: String,
+    /// The last pass ended with the keyboard in a text field, the page aside.
+    pub(crate) field: bool,
+    /// A close was asked for: the next pass draws no menu and no list.
+    pub(crate) put_lists_away: bool,
+    /// This pass is that one.
+    pub(crate) lists_away: bool,
+}
+
+impl Begun {
+    /// The dialog `id` is about to be drawn, as `dialog`.
+    pub(crate) fn see(&mut self, ctx: &egui::Context, id: egui::Id, dialog: &Dialog) {
+        if self.dialog != Some(id) {
+            (self.dialog, self.passes) = (Some(id), 0);
+        }
+        if self.passes >= SETTLES {
+            return;
+        }
+        // What opened it is still in the first pass's input; from the second on, input is the person's in the dialog.
+        let used = |e: &egui::Event| {
+            use egui::Event::{AccessKitActionRequest, Cut, Ime, Key, Paste, PointerButton, Text};
+            matches!(
+                e,
+                Text(_) | Paste(_) | Cut | Ime(_) | AccessKitActionRequest(_) | Key { pressed: true, .. } | PointerButton { pressed: true, .. }
+            )
+        };
+        if self.passes > 0 && ctx.input(|i| i.events.iter().any(used)) {
+            self.passes = SETTLES;
+            return;
+        }
+        self.was = format!("{dialog:?}");
+        self.passes += 1;
+    }
+
+    /// No dialog is up.
+    pub(crate) fn no_dialog(&mut self) {
+        (self.dialog, self.passes) = (None, 0);
+        self.was.clear();
+    }
+
+    /// Whether the person changed something in `dialog` that a close would lose.
+    fn changed(&self, dialog: &Dialog) -> bool {
+        match dialog {
+            // The question of a close itself; and what is looked for, or typed to open something, is no work.
+            Dialog::SaveChanges { .. }
+            | Dialog::Find { .. }
+            | Dialog::FindRecipient { .. }
+            | Dialog::SelectTable { .. }
+            | Dialog::Password { .. } => false,
+            // A password is never written, not even here.
+            Dialog::EncryptPassword { password, confirm, .. } => !password.is_empty() || !confirm.is_empty(),
+            _ => holds(dialog) && self.passes > 0 && self.was != format!("{dialog:?}"),
+        }
+    }
+}
+
+/// What a person closes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Close {
+    App,
+    /// The document of the window, and the window with it.
+    Document,
+}
+
+/// How many fields in a row a close ends: one that takes the keyboard back in every pass must not hold it for good.
+const FIELDS: u8 = 3;
+
+/// How long the reason of a close that was held stays on the screen, in milliseconds.
+const NOTICE: f64 = 8000.0;
+
+/// The closes asked for that have yet to run, and what one that was held said.
+#[derive(Default)]
+pub(crate) struct Closing {
+    /// The close to ask again once `window` has drawn without the keyboard in its field.
+    again: Option<Again>,
+    fields: u8,
+    notice: Option<Notice>,
+}
+
+struct Again {
+    what: Close,
+    window: u64,
+    /// The field lost the keyboard, and has been drawn since.
+    let_go: bool,
+}
+
+struct Notice {
+    window: u64,
+    text: String,
+    until: f64,
 }
 
 /// Whether `dialog` holds what the person typed or chose, or a question that waits for them. One that
@@ -133,6 +238,119 @@ impl WordApp {
             }
             Action::None => {}
         }
+    }
+
+    /// A close `what` was asked for with a text field in use and nothing else to ask about: the field gives its text to the
+    /// document as it loses the keyboard, so the close is asked again after that. Whether it waits.
+    pub(crate) fn waits_for_a_field(&mut self, what: Close) -> bool {
+        let window = if self.begun.field {
+            self.windows.shown()
+        } else {
+            match self.windows.other_with(|w| w.begun.field).filter(|_| what == Close::App) {
+                Some(window) => window,
+                None => return false,
+            }
+        };
+        let Some(ctx) = self.ctx.clone().filter(|_| self.closing.fields < FIELDS) else { return false };
+        self.closing.again = Some(Again { what, window, let_go: false });
+        // Minimized, the window would draw when the person brings it back.
+        ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::RequestPaintWhileHidden);
+        ctx.request_repaint_of(egui::ViewportId::ROOT);
+        true
+    }
+
+    /// Whether a close waits for a field.
+    pub(crate) fn waits_to_close(&self) -> bool {
+        self.closing.again.is_some()
+    }
+
+    /// As the drawn window's pass begins: what a close asked for puts away its menus and lists, and takes the
+    /// keyboard from the field it waits for.
+    pub(crate) fn begin_closing(&mut self, ctx: &egui::Context) {
+        self.begun.lists_away = std::mem::take(&mut self.begun.put_lists_away);
+        if self.begun.lists_away {
+            egui::Popup::close_all(ctx);
+        }
+        let shown = self.windows.shown();
+        if let Some(again) = self.closing.again.as_mut().filter(|again| again.window == shown) {
+            ctx.memory_mut(egui::Memory::stop_text_input);
+            again.let_go = true;
+        }
+    }
+
+    /// As the drawn window's pass ends.
+    pub(crate) fn end_closing(&mut self, ctx: &egui::Context) {
+        self.begun.field = ctx.text_edit_focused();
+    }
+
+    /// After the windows have drawn: the close that waited for a field is asked again.
+    pub(crate) fn close_again(&mut self) {
+        let Some(again) = self.closing.again.take_if(|again| again.let_go) else { return };
+        self.closing.fields += 1;
+        match again.what {
+            Close::App => {
+                self.quit();
+            }
+            Close::Document => {
+                if self.enter_window(again.window)
+                    && let Err(e) = self.run("file.close", serde_json::json!({}))
+                {
+                    self.hold_close(e);
+                }
+            }
+        }
+        if self.closing.again.is_none() {
+            self.closing.fields = 0;
+        }
+        if let Some(ctx) = &self.ctx {
+            ctx.request_repaint_of(egui::ViewportId::ROOT);
+        }
+    }
+
+    /// Whether a dialog changed since it came up holds the close `what`: its window comes forward and says so. Asking
+    /// about the document would take the dialog's place, and what is in it with it.
+    pub(crate) fn held_by_a_dialog(&mut self, what: Close) -> bool {
+        if !self.dialog.as_ref().is_some_and(|d| self.begun.changed(d)) {
+            let other = self.windows.other_with(|w| w.dialog.as_ref().is_some_and(|d| w.begun.changed(d)));
+            let Some(window) = other.filter(|_| what == Close::App) else { return false };
+            self.show_window(window);
+        }
+        self.hold_close(tl!("Something is still being edited. Finish or cancel it, then close."));
+        true
+    }
+
+    /// A close does not happen, because of `why`: said over the page, since a dialog's backdrop and the File page cover
+    /// the status bar, and on the status bar too.
+    pub(crate) fn hold_close(&mut self, why: impl Into<String>) {
+        let text = why.into();
+        self.status(text.clone());
+        self.closing.notice = Some(Notice { window: self.windows.shown(), text, until: crate::now_ms() + NOTICE });
+        self.begun.put_lists_away = true;
+        self.bring_back();
+        if let Some(ctx) = &self.ctx {
+            ctx.request_repaint();
+        }
+    }
+
+    /// Why the last close was held, for a while, over everything in the window it was asked of.
+    pub(crate) fn show_held_close(&mut self, ctx: &egui::Context) {
+        let shown = self.windows.shown();
+        let Some(notice) = self.closing.notice.as_ref().filter(|n| n.window == shown) else { return };
+        let left = notice.until - crate::now_ms();
+        if left <= 0.0 {
+            self.closing.notice = None;
+            return;
+        }
+        // Clicks go through it: it covers part of the ribbon.
+        let area = egui::Area::new(egui::Id::unique("held-close")).order(egui::Order::Tooltip).interactable(false);
+        area.anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, 48.0)).show(ctx, |ui| {
+            egui::Frame::popup(ui.style()).inner_margin(12.0).show(ui, |ui| {
+                ui.set_max_width(420.0);
+                let said = ui.add(egui::Label::new(&notice.text).selectable(false));
+                ctx.accesskit_node_builder(said.id, |node| node.set_live(egui::accesskit::Live::Assertive));
+            });
+        });
+        ctx.request_repaint_after(Duration::from_secs_f64(left / 1000.0));
     }
 
     /// Whether closing the app now would lose something the person started. Each line ends by itself in

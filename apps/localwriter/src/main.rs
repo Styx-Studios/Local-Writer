@@ -210,6 +210,7 @@ impl eframe::App for App {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
         }
+        self.app.close_while_hidden(ctx);
         if let Some(prefs) = &mut self.prefs {
             prefs.tick(&self.app, ctx, Instant::now());
         }
