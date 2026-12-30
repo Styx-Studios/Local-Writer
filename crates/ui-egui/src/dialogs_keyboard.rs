@@ -305,7 +305,7 @@ fn capture(ui: &mut Ui, f: &mut KeyboardForm) -> bool {
         ui.memory_mut(|m| {
             m.set_focus_lock_filter(resp.id, egui::EventFilter { tab: true, horizontal_arrows: true, vertical_arrows: true, escape: true })
         });
-        if ui.input(|i| i.key_pressed(egui::Key::Escape) && i.modifiers.is_none()) {
+        if ui.input(|i| i.modifiers.is_none()) && crate::dialogs::cancel_key_pressed(ui) {
             close = true;
         }
         if let Some(k) = pressed_key(ui) {

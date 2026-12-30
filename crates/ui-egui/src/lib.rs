@@ -19,6 +19,7 @@ pub mod a11y_pane;
 pub mod ai_artifact;
 pub mod ai_edit;
 pub mod ai_ui;
+mod answer_keys;
 pub mod async_saves;
 pub mod autoscroll;
 pub mod backstage;
@@ -2859,6 +2860,8 @@ impl WordApp {
     /// the SmartArt Text Pane's Tab/Shift+Tab, before the font warm-up return. `logic` also runs hidden, where its
     /// input events are from the previous shown frame.
     fn handle_ui_input_events(&mut self, ctx: &egui::Context) {
+        let in_dialog = self.file_dialog.is_some() || self.other_windows().any(|w| w.file_dialog.is_some());
+        answer_keys::begin_pass(ctx, in_dialog);
         if ctx.current_pass_index() == 0 {
             dialogs::hold_tab(self, ctx);
         }

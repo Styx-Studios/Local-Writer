@@ -129,15 +129,68 @@ fn ui_shortcut(key: Key, m: Modifiers) -> Option<(&'static str, Value)> {
     }
 }
 
-/// Find and run the command bound to this key. Returns true if handled.
-fn dispatch(app: &mut WordApp, key: Key, m: Modifiers) -> bool {
+/// Whether the document hears the keyboard: what is typed on the page and the shortcuts, wherever the keyboard is. The one
+/// place that says so. Everything here that silences the document is on the screen, in this window, for the person to answer
+/// or close; full screen, Read Mode and a minimized window silence nothing.
+pub(crate) fn document_hears(app: &WordApp, ctx: &egui::Context) -> bool {
+    use crate::dialogs::Dialog;
+    // The update card and the Colors dialog; the app's own file list and the result of Check for Updates.
+    let over_all =
+        ctx.memory(|m| m.top_modal_layer()).is_some() || app.colors.is_some() || app.file_browser.open.is_some() || app.updates_rt.manual_window_open;
+    !over_all
+        && match &app.dialog {
+            None => true,
+            // Questions, and the dialog that records the keys pressed.
+            Some(Dialog::SaveChanges { .. } | Dialog::DiscardRecovery { .. } | Dialog::CustomizeKeyboard { .. }) => false,
+            Some(Dialog::Find { .. }) => app.canvas.focused,
+            // The page behind a dialog is the person's once they click it, not while the dialog is still opening.
+            Some(_) => app.canvas.focused && crate::dialogs::has_the_keyboard(ctx),
+        }
+}
+
+/// Whether a key held down goes on running command `id`: what moves, writes or erases, undoes and redoes, and changes a size
+/// or the zoom. Any other command runs once for each press: a held Mod+W closed one document after the other, and a held
+/// Mod+S wrote the file many times a second.
+fn repeats(id: &str) -> bool {
+    const ONE_BY_ONE: &[&str] = &[
+        "edit.findNext",
+        "edit.findPrevious",
+        "edit.goBack",
+        "edit.redo",
+        "edit.repeat",
+        "edit.undo",
+        "fields.next",
+        "fields.previous",
+        "format.growFont",
+        "format.growFont1",
+        "format.shrinkFont",
+        "format.shrinkFont1",
+        "para.demote",
+        "para.indent",
+        "para.moveDown",
+        "para.moveUp",
+        "para.outdent",
+        "para.promote",
+        "references.nextFootnote",
+        "view.zoomIn",
+        "view.zoomOut",
+    ];
+    // The breaks and the switches among the typing commands.
+    const TYPING_ONCE: &[&str] = &["text.columnBreak", "text.overtype", "text.pageBreak", "text.toggleUnicode"];
+    id.starts_with("caret.") || (id.starts_with("text.") && !TYPING_ONCE.contains(&id)) || ONE_BY_ONE.contains(&id)
+}
+
+/// Find and run the command bound to this key. Returns true if handled. `repeat`: the key is held down since before.
+fn dispatch(app: &mut WordApp, key: Key, m: Modifiers, repeat: bool) -> bool {
     let reg = app.session.registry.clone();
     let name = key_name(key);
     let bound = name.and_then(|n| app.session.keymap.resolve(&reg, &combo(m, n, true)));
     // Ctrl+F1 collapses the ribbon only when the user hasn't given it to a command (#1678); the
     // other interface shortcuts (Alt+Q, ⌘⌥R) keep their place ahead of the keymap.
     if let Some((id, params)) = ui_shortcut(key, m).filter(|_| key != Key::F1 || bound.is_none()) {
-        let _ = app.run(id, params);
+        if !repeat || repeats(id) {
+            let _ = app.run(id, params);
+        }
         return true;
     }
     if let Some(spec) = bound {
@@ -146,7 +199,9 @@ fn dispatch(app: &mut WordApp, key: Key, m: Modifiers) -> bool {
         if m.alt && !crate::widgets::enabled(app, spec.id) {
             return false;
         }
-        let _ = app.run(spec.id, json!({}));
+        if !repeat || repeats(spec.id) {
+            let _ = app.run(spec.id, json!({}));
+        }
         return true;
     }
     let Some(name) = name else { return false };
@@ -626,7 +681,12 @@ pub fn canvas_events(app: &mut WordApp, ctx: &egui::Context) {
                 // `run` puts the copied text on the system clipboard itself.
                 let _ = app.run(id, json!({}));
             }
-            egui::Event::Key { key, pressed: true, modifiers, .. } => {
+            egui::Event::Key { key, pressed: true, modifiers, repeat, .. } => {
+                // One Escape puts away one thing: held down it goes no further, and a dialog open beside the page
+                // (Find and Replace) or a control's list comes before anything on it.
+                if key == Key::Escape && (repeat || app.dialog.is_some() || app.controls.popup_open()) {
+                    continue;
+                }
                 if key == Key::Escape && app.session.painter.is_some() {
                     app.session.painter = None;
                     continue;
@@ -686,7 +746,7 @@ pub fn canvas_events(app: &mut WordApp, ctx: &egui::Context) {
                 if leave_full_screen(app, ctx, key, modifiers, true) {
                     continue;
                 }
-                app.canvas.swallow_text = dispatch(app, key, modifiers) && modifiers.alt;
+                app.canvas.swallow_text = dispatch(app, key, modifiers, repeat) && modifiers.alt;
             }
             _ => {}
         }
@@ -1468,19 +1528,18 @@ fn alt_code_echoed(app: &mut WordApp, echo: &AltCodeEcho, text: &str) -> bool {
 
 /// Whether a key runs its shortcut with the canvas unfocused (after a ribbon click, say): Mod and
 /// Alt shortcuts (Alt+Q reaches Search from anywhere, as in Word, #819) and the function keys.
-fn is_global_shortcut(key: Key, m: Modifiers) -> bool {
+pub(crate) fn is_global_shortcut(key: Key, m: Modifiers) -> bool {
     m.command || m.alt || is_function_key(key)
 }
 
 /// Command shortcuts when the canvas isn't focused and no text field is: nothing has the
-/// keyboard, or a button or a pane's title bar does. A focused widget in an open dialog or popup
-/// keeps the keys, so Ctrl+Z on a dialog button can't undo the document behind it.
+/// keyboard, or a button or a pane's title bar does. What is over the document keeps the keys
+/// ([`document_hears`]), so Ctrl+Z on a dialog button can't undo the document behind it.
 pub fn global_shortcuts(app: &mut WordApp, ctx: &egui::Context) {
-    // Customize Keyboard records the keys pressed; they never run commands meanwhile.
     if app.canvas.focused
         || ctx.text_edit_focused()
+        || !document_hears(app, ctx)
         || (ctx.egui_wants_keyboard_input() && crate::panes::overlay_open(app, ctx))
-        || matches!(app.dialog, Some(crate::dialogs::Dialog::CustomizeKeyboard { .. }))
     {
         return;
     }
@@ -1491,12 +1550,12 @@ pub fn global_shortcuts(app: &mut WordApp, ctx: &egui::Context) {
         if app.windows.shown() != window {
             break;
         }
-        if let egui::Event::Key { key, pressed: true, modifiers, .. } = e {
-            if leave_full_screen(app, ctx, key, modifiers, false) {
+        if let egui::Event::Key { key, pressed: true, modifiers, repeat, .. } = e {
+            if !repeat && leave_full_screen(app, ctx, key, modifiers, false) {
                 continue;
             }
             if is_global_shortcut(key, modifiers) {
-                dispatch(app, key, modifiers);
+                dispatch(app, key, modifiers, repeat);
             }
         }
     }
@@ -1575,7 +1634,7 @@ mod tests {
     fn a_bound_ctrl_f1_beats_the_ribbon_toggle() {
         let mut a = WordApp::new(localwriter_engine::Session::new(localwriter_doc::Document::new()), crate::Services::default());
         a.session.keymap = localwriter_engine::keymap::KeyMap::from_value(&json!({"assigned": {"Mod+F1": "view.focus"}}));
-        assert!(dispatch(&mut a, Key::F1, Modifiers { ctrl: true, command: true, ..Default::default() }));
+        assert!(dispatch(&mut a, Key::F1, Modifiers { ctrl: true, command: true, ..Default::default() }, false));
         assert!(a.session.view.focus_mode && !a.ui.ribbon_collapsed);
     }
 
@@ -1585,7 +1644,7 @@ mod tests {
     fn a_bound_alt_q_still_opens_command_search() {
         let mut a = WordApp::new(localwriter_engine::Session::new(localwriter_doc::Document::new()), crate::Services::default());
         a.session.keymap = localwriter_engine::keymap::KeyMap::from_value(&json!({"assigned": {"Alt+Q": "view.focus"}}));
-        assert!(dispatch(&mut a, Key::Q, Modifiers { alt: true, ..Default::default() }));
+        assert!(dispatch(&mut a, Key::Q, Modifiers { alt: true, ..Default::default() }, false));
         if cfg!(target_os = "macos") {
             // Option+Q is no interface shortcut on macOS, so the binding runs.
             assert!(a.session.view.focus_mode);

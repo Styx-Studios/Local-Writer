@@ -303,12 +303,18 @@ impl PaneContent<Pane> for Content<'_> {
 /// each pane sits is the app's.
 const HOST: &str = "task_panes";
 
-/// Whether a dialog, file browser, colors dialog, content-control popup, Zotero alert, keytips
-/// or egui popup is open: the keyboard belongs to it, not to the panes or the document.
+/// Whether a dialog, the app's own file list or the Colors dialog is open in this window.
+pub(crate) fn question_open(app: &WordApp) -> bool {
+    app.dialog.is_some() || app.file_browser.open.is_some() || app.colors.is_some()
+}
+
+/// Whether a dialog, file browser, colors dialog, the update card, content-control popup, Zotero
+/// alert, keytips or egui popup is open: the keyboard belongs to it, not to the panes or the document.
 pub(crate) fn overlay_open(app: &WordApp, ctx: &egui::Context) -> bool {
-    app.dialog.is_some()
+    question_open(app)
         || app.file_dialog_open()
-        || app.colors.is_some()
+        || app.updates_rt.manual_window_open
+        || ctx.memory(|m| m.top_modal_layer()).is_some()
         || app.controls.popup_open()
         || app.zotero.alert_open()
         || app.ui.keytips != crate::keytips::Phase::Off

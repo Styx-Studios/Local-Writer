@@ -1,0 +1,627 @@
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::channel;
+
+use egui::Modifiers;
+use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable as _;
+use localwriter_doc::{Document, StoryRef};
+use localwriter_engine::Session;
+use serde_json::{Value, json};
+
+use super::*;
+use crate::dialogs::Dialog;
+use crate::{Services, WordApp};
+
+type App = Harness<'static, WordApp>;
+
+/// A folder of one test, gone with it.
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let name = format!("localwriter-answer-keys-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
+        let folder = std::env::temp_dir().join(name);
+        std::fs::create_dir(&folder).unwrap();
+        Self(folder)
+    }
+
+    fn files(&self) -> usize {
+        std::fs::read_dir(&self.0).unwrap().count()
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        if let Err(why) = std::fs::remove_dir_all(&self.0) {
+            eprintln!("left behind: {} ({why})", self.0.display());
+        }
+    }
+}
+
+fn harness_with(text: &str, services: Services) -> App {
+    let app = WordApp::new(Session::new(Document::from_text(text)), services);
+    let mut h = Harness::builder().with_size(egui::vec2(1440.0, 900.0)).build_ui_state(
+        |ui, app: &mut WordApp| {
+            let ctx = ui.ctx().clone();
+            app.logic(&ctx);
+            app.ui(ui);
+        },
+        app,
+    );
+    h.run_steps(4);
+    assert!(h.state().canvas.focused, "the page starts with the keyboard");
+    h
+}
+
+fn harness(text: &str) -> App {
+    harness_with(text, Services::default())
+}
+
+fn run(h: &mut App, command: &str, params: Value) {
+    h.state_mut().run(command, params).unwrap_or_else(|e| panic!("{command}: {e}"));
+}
+
+/// The key goes down and stays down: the system repeats it.
+fn hold(h: &mut App, key: Key) {
+    for _ in 0..6 {
+        h.key_down(key);
+        h.run_steps(1);
+    }
+}
+
+fn let_go(h: &mut App, key: Key) {
+    h.key_up(key);
+    h.run_steps(2);
+}
+
+fn press(h: &mut App, key: Key) {
+    h.key_press(key);
+    h.run_steps(3);
+}
+
+fn body(h: &App) -> String {
+    h.state().session.doc.plain_text(StoryRef::Body)
+}
+
+fn lines(h: &App) -> usize {
+    body(h).trim_end_matches('\n').matches('\n').count() + 1
+}
+
+fn dialog(h: &App) -> Option<&'static str> {
+    h.state().dialog.as_ref().map(Dialog::name)
+}
+
+/// A document with a file, changed since: closing it asks.
+fn changed(folder: &Folder) -> (App, PathBuf, Vec<u8>) {
+    let mut h = harness("As it was.");
+    let path = folder.0.join("letter.docx");
+    run(&mut h, "file.save", json!({"path": path.to_string_lossy()}));
+    let saved = std::fs::read(&path).unwrap();
+    run(&mut h, "text.insert", json!({"text": "Not to be kept. "}));
+    h.run_steps(2);
+    (h, path, saved)
+}
+
+// ── Questions ──────────────────────────────────────────────────────────
+
+/// The key that was down when "Save changes?" came up, on the page or on File › Close, does not answer it.
+#[test]
+fn a_held_key_does_not_answer_save_changes() {
+    for key in [Key::Enter, Key::Space] {
+        let folder = Folder::new();
+        let (mut h, path, saved) = changed(&folder);
+        h.key_down(key);
+        h.run_steps(1);
+        run(&mut h, "file.close", json!({}));
+        hold(&mut h, key);
+        assert_eq!(dialog(&h), Some("saveChanges"), "{key:?} held answered the question");
+        assert_eq!(std::fs::read(&path).unwrap(), saved, "{key:?} held saved over the original");
+        let_go(&mut h, key);
+
+        press(&mut h, Key::Enter);
+        assert_eq!(dialog(&h), None, "a new press is an answer");
+        assert_ne!(std::fs::read(&path).unwrap(), saved, "and the answer is Save");
+    }
+}
+
+/// The shortcut and an Enter in one slow pass.
+#[test]
+fn an_enter_that_comes_with_ctrl_w_does_not_answer_its_question() {
+    let folder = Folder::new();
+    let (mut h, path, saved) = changed(&folder);
+    let event = |key, pressed, modifiers| Event::Key { key, physical_key: None, pressed, repeat: false, modifiers };
+    let events = [(Key::W, true, Modifiers::COMMAND), (Key::W, false, Modifiers::COMMAND)].map(|(k, p, m)| event(k, p, m));
+    h.input_mut().events.extend(events);
+    h.input_mut().events.extend([true, false].map(|p| event(Key::Enter, p, Modifiers::NONE)));
+    h.run_steps(3);
+    assert_eq!(dialog(&h), Some("saveChanges"));
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+}
+
+/// Escape held closes the question and nothing under it.
+#[test]
+fn a_held_escape_puts_away_the_question_alone() {
+    let folder = Folder::new();
+    let (mut h, _path, _saved) = changed(&folder);
+    run(&mut h, "view.fullScreen", json!({"value": true}));
+    run(&mut h, "file.close", json!({}));
+    h.run_steps(3);
+    assert_eq!(dialog(&h), Some("saveChanges"));
+    hold(&mut h, Key::Escape);
+    assert_eq!(dialog(&h), None);
+    assert!(h.state().session.view.full_screen, "the same Escape left full screen");
+}
+
+/// Alt+Q, "Save As", Enter: the app's own file list comes up with a name in it, and saves on the next Enter.
+#[test]
+fn the_enter_that_runs_save_as_does_not_save() {
+    let folder = Folder::new();
+    let no_system_dialog = Services {
+        file_dialog: Some(Box::new(|_| {
+            let (tx, rx) = channel();
+            tx.send(Err("no portal".to_string())).unwrap();
+            rx
+        })),
+        ..Default::default()
+    };
+    let mut h = harness_with("A draft.", no_system_dialog);
+    h.state_mut().file_browser.last_dir = Some(folder.0.clone());
+    h.key_press_modifiers(Modifiers::ALT, Key::Q);
+    h.run_steps(4);
+    assert_eq!(dialog(&h), Some("commands"));
+    h.event(Event::Text("Save As".into()));
+    h.run_steps(2);
+    hold(&mut h, Key::Enter);
+    assert!(h.state().file_browser.open.is_some(), "saved with nobody having seen the name");
+    assert_eq!(folder.files(), 0);
+    let_go(&mut h, Key::Enter);
+    press(&mut h, Key::Enter);
+    assert!(h.state().file_browser.open.is_none(), "a new press saves");
+    assert_eq!(folder.files(), 1);
+}
+
+/// Enter or Space on a button of the ribbon opens its dialog and confirms nothing.
+#[test]
+fn a_key_on_a_focused_ribbon_button_only_opens_its_dialog() {
+    for key in [Key::Enter, Key::Space] {
+        let mut h = harness("One two three.");
+        h.state_mut().ui.tab = "Review".into();
+        h.run_steps(3);
+        h.get_by_label("Word Count").focus();
+        h.run_steps(2);
+        hold(&mut h, key);
+        assert_eq!(dialog(&h), Some("wordCount"), "{key:?}: closed with nobody having read it");
+        let_go(&mut h, key);
+        assert_eq!(dialog(&h), Some("wordCount"), "{key:?}");
+        press(&mut h, Key::Enter);
+        assert_eq!(dialog(&h), None, "{key:?}: a new press is the dialog's");
+        assert_eq!(body(&h).trim_end(), "One two three.", "{key:?}: nothing of it reached the page");
+    }
+}
+
+/// The Enter that confirms a dialog is not the page's, which comes back while the key is down.
+#[test]
+fn the_enter_that_confirmed_a_dialog_makes_no_lines() {
+    let mut h = harness("One.");
+    run(&mut h, "ui.dialog", json!({"name": "paragraph"}));
+    h.run_steps(4);
+    hold(&mut h, Key::Enter);
+    assert_eq!((dialog(&h), lines(&h)), (None, 1));
+    let_go(&mut h, Key::Enter);
+    press(&mut h, Key::Enter);
+    assert_eq!(lines(&h), 2, "the next one is the page's");
+}
+
+// ── What goes on as it was ─────────────────────────────────────────────
+
+#[test]
+fn enter_held_on_the_page_makes_a_line_each_time() {
+    let mut h = harness("One.");
+    hold(&mut h, Key::Enter);
+    assert_eq!(lines(&h), 7);
+}
+
+/// Find and Replace stays open beside the page, whose Enter is still its own.
+#[test]
+fn enter_on_the_page_beside_find_is_a_line_and_not_a_search() {
+    let mut h = harness("One.");
+    run(&mut h, "ui.dialog", json!({"name": "find"}));
+    h.run_steps(4);
+    h.state_mut().canvas.want_focus = true;
+    h.run_steps(3);
+    assert!(h.state().canvas.focused);
+    hold(&mut h, Key::Enter);
+    assert_eq!((dialog(&h), lines(&h)), (Some("find"), 7));
+}
+
+/// A space typed is never lost: on the page, with a dialog beside it, or in a field.
+#[test]
+fn a_space_is_written_on_the_page_and_in_a_field() {
+    let space = |h: &mut App| {
+        for _ in 0..3 {
+            h.key_down(Key::Space);
+            h.event(Event::Text(" ".into()));
+            h.run_steps(1);
+        }
+        h.key_up(Key::Space);
+        h.run_steps(1);
+    };
+    let mut h = harness("");
+    space(&mut h);
+    h.event(Event::Text("x".into()));
+    h.run_steps(2);
+    assert_eq!(body(&h).trim_end_matches('\n'), "   x", "the page");
+
+    run(&mut h, "ui.dialog", json!({"name": "commands"}));
+    h.run_steps(4);
+    h.event(Event::Text("a".into()));
+    space(&mut h);
+    h.event(Event::Text("b".into()));
+    h.run_steps(2);
+    let Some(Dialog::Commands { query, .. }) = &h.state().dialog else { panic!("no search") };
+    assert_eq!(query, "a   b", "the field");
+}
+
+/// Enter and Space click the button that has the keyboard, and not the default one.
+#[test]
+fn a_focused_button_is_clicked_by_enter_and_by_space() {
+    for key in [Key::Enter, Key::Space] {
+        let folder = Folder::new();
+        let (mut h, path, saved) = changed(&folder);
+        run(&mut h, "file.close", json!({}));
+        h.run_steps(4);
+        h.get_by_label("Cancel").focus();
+        h.run_steps(2);
+        press(&mut h, key);
+        assert_eq!(dialog(&h), None, "{key:?}");
+        assert_eq!(std::fs::read(&path).unwrap(), saved, "{key:?} saved from Cancel");
+        assert!(body(&h).starts_with("Not to be kept."), "{key:?}: nothing closed either");
+    }
+}
+
+/// What an input method commits, and what a dead key composes, reach the page beside nothing and a field of a dialog.
+#[test]
+fn composed_text_arrives_whole() {
+    let mut h = harness("");
+    let compose = |h: &mut App| {
+        h.event(Event::Ime(egui::ImeEvent::Preedit { text: "´".into(), active_range_chars: None }));
+        h.run_steps(1);
+        h.event(Event::Ime(egui::ImeEvent::Commit("é".into())));
+        h.run_steps(1);
+        h.event(Event::Text("ã".into()));
+        h.run_steps(2);
+    };
+    compose(&mut h);
+    assert_eq!(body(&h).trim_end(), "éã");
+    run(&mut h, "ui.dialog", json!({"name": "commands"}));
+    h.run_steps(4);
+    compose(&mut h);
+    let Some(Dialog::Commands { query, .. }) = &h.state().dialog else { panic!("no search") };
+    assert_eq!(query, "éã");
+}
+
+// ── A dialog has the keyboard from the start ───────────────────────────
+
+/// Typing while a dialog opens writes nothing on the page behind it.
+#[test]
+fn what_is_typed_as_a_dialog_opens_does_not_reach_the_page() {
+    for name in ["font", "paragraph", "tabs", "borders", "pageSetup", "zoom", "wordCount", "about", "newStyle"] {
+        let mut h = harness("One.");
+        run(&mut h, "ui.dialog", json!({"name": name}));
+        assert_eq!(dialog(&h), Some(name));
+        for _ in 0..8 {
+            h.event(Event::Text("z".into()));
+            h.run_steps(1);
+        }
+        assert_eq!(body(&h).trim_end(), "One.", "{name}: the page took what was typed");
+        assert!(!h.state().canvas.focused, "{name}: the page kept the keyboard");
+        assert!(h.ctx.memory(|m| m.focused()).is_some(), "{name}: nothing has the keyboard");
+        press(&mut h, Key::Escape);
+        assert_eq!(dialog(&h), None, "{name}");
+        h.event(Event::Text("z".into()));
+        h.run_steps(2);
+        assert!(body(&h).contains('z'), "{name}: the page has the keyboard back");
+    }
+}
+
+/// The first control has the keyboard because the dialog opened, so Enter is still OK.
+#[test]
+fn enter_confirms_a_dialog_nobody_moved_in() {
+    for name in ["font", "paragraph", "zoom"] {
+        let mut h = harness("One.");
+        run(&mut h, "ui.dialog", json!({"name": name}));
+        h.run_steps(4);
+        press(&mut h, Key::Enter);
+        assert_eq!(dialog(&h), None, "{name}");
+    }
+}
+
+// ── Behind a card, a dialog, a list ────────────────────────────────────
+
+fn release() -> craft_update::Release {
+    craft_update::Release {
+        version: craft_update::version::parse("99.0.0"),
+        tag: "v99.0.0".into(),
+        name: "Local Writer 99.0.0".into(),
+        ..Default::default()
+    }
+}
+
+/// The update card is over the document and over a dialog: no key reaches what is behind it.
+#[test]
+fn the_keyboard_does_not_act_behind_the_update_card() {
+    let mut h = harness("One two three.");
+    run(&mut h, "select.all", json!({}));
+    h.run_steps(2);
+    let before = h.state().session.undo_depth();
+    h.state_mut().updates_rt.updater.offer_without_a_pause(release());
+    h.run_steps(4);
+    assert!(h.ctx.memory(|m| m.top_modal_layer()).is_some(), "the card is up");
+    h.event(Event::Text("typed".into()));
+    h.key_press_modifiers(Modifiers::COMMAND, Key::B);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::W);
+    h.key_press_modifiers(Modifiers::ALT, Key::Q);
+    h.key_press(Key::F7);
+    h.run_steps(3);
+    assert_eq!((h.state().session.undo_depth(), dialog(&h)), (before, None), "a key acted behind the card");
+    assert!(h.state().has_document() && body(&h).starts_with("One two three."));
+
+    let mut h = harness("One.");
+    run(&mut h, "ui.dialog", json!({"name": "paragraph"}));
+    h.run_steps(4);
+    h.state_mut().updates_rt.updater.offer_without_a_pause(release());
+    h.run_steps(4);
+    assert!(h.ctx.memory(|m| m.top_modal_layer()).is_some(), "the card is up");
+    press(&mut h, Key::Enter);
+    assert_eq!(dialog(&h), Some("paragraph"), "Enter confirmed the dialog behind the card");
+}
+
+/// A dialog that is open keeps the shortcuts from the document, until the page is clicked.
+#[test]
+fn a_shortcut_on_a_dialogs_button_does_not_reach_the_document() {
+    let mut h = harness("One two three.");
+    run(&mut h, "select.all", json!({}));
+    run(&mut h, "ui.dialog", json!({"name": "paragraph"}));
+    h.run_steps(4);
+    let before = h.state().session.undo_depth();
+    h.key_press_modifiers(Modifiers::COMMAND, Key::B);
+    h.run_steps(2);
+    assert_eq!(h.state().session.undo_depth(), before);
+    // The page behind can still be used with the mouse, and then it hears.
+    h.state_mut().canvas.want_focus = true;
+    h.run_steps(3);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::B);
+    h.run_steps(2);
+    assert_eq!(h.state().session.undo_depth(), before + 1);
+}
+
+/// Full screen and Focus are not questions: the document hears.
+#[test]
+fn full_screen_and_focus_silence_nothing() {
+    for command in ["view.fullScreen", "view.focus"] {
+        let mut h = harness("One.");
+        run(&mut h, command, json!({"value": true}));
+        h.run_steps(3);
+        assert!(crate::keys::document_hears(h.state(), &h.ctx), "{command}");
+    }
+}
+
+/// Escape closes the open list of a dialog, and the next one the dialog.
+#[test]
+fn escape_closes_the_list_and_then_the_dialog() {
+    let mut h = harness("One.");
+    run(&mut h, "ui.dialog", json!({"name": "paragraph"}));
+    h.run_steps(4);
+    h.get_by_role_and_label(egui::accesskit::Role::ComboBox, "Alignment:").click();
+    h.run_steps(3);
+    assert!(egui::Popup::is_any_open(&h.ctx), "the list is open");
+    press(&mut h, Key::Escape);
+    assert!(!egui::Popup::is_any_open(&h.ctx));
+    assert_eq!(dialog(&h), Some("paragraph"), "one Escape closed the list and the dialog");
+    press(&mut h, Key::Escape);
+    assert_eq!(dialog(&h), None);
+}
+
+/// "Check for Updates" says how it went in a window that Escape closes, and Ctrl+W asks nothing over it.
+#[test]
+fn escape_closes_the_result_of_a_check_and_ctrl_w_waits() {
+    let folder = Folder::new();
+    let (mut h, _path, _saved) = changed(&folder);
+    let app = h.state_mut();
+    app.updates_rt.updater = craft_update::updater::Updater::new(&craft_update::suite::LOCALWRITER, env!("CARGO_PKG_VERSION"))
+        .with_source(std::sync::Arc::new(|| Ok(None)));
+    crate::updates_ui::check(app);
+    for _ in 0..200 {
+        h.run_steps(2);
+        if h.state().updates_rt.status_message.is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(h.state().updates_rt.status_message.is_some(), "the check answered");
+    h.key_press_modifiers(Modifiers::COMMAND, Key::W);
+    h.run_steps(3);
+    assert_eq!(dialog(&h), None, "the question came up over the result");
+    press(&mut h, Key::Escape);
+    assert!(!h.state().updates_rt.manual_window_open);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::W);
+    h.run_steps(3);
+    assert_eq!(dialog(&h), Some("saveChanges"));
+}
+
+// ── A shortcut held down ───────────────────────────────────────────────
+
+/// A held key as a system repeats it, with the modifiers of its shortcut.
+fn hold_shortcut(h: &mut App, key: Key, modifiers: Modifiers) {
+    for _ in 0..5 {
+        h.input_mut().events.push(Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers });
+        h.run_steps(1);
+    }
+    h.input_mut().events.push(Event::Key { key, physical_key: None, pressed: false, repeat: false, modifiers });
+    h.run_steps(1);
+}
+
+#[test]
+fn a_held_shortcut_runs_once_and_what_moves_or_undoes_goes_on() {
+    let mut h = harness("One two three.");
+    run(&mut h, "select.all", json!({}));
+    let steps = |h: &App| h.state().session.undo_depth();
+    let before = steps(&h);
+    hold_shortcut(&mut h, Key::I, Modifiers::COMMAND);
+    assert_eq!(steps(&h), before + 1, "held Mod+I ran more than once");
+
+    // Undo repeats.
+    for _ in 0..3 {
+        run(&mut h, "format.bold", json!({}));
+    }
+    let before = steps(&h);
+    hold_shortcut(&mut h, Key::Z, Modifiers::COMMAND);
+    assert!(steps(&h) + 2 <= before, "held Mod+Z undid once: {before} to {}", steps(&h));
+}
+
+// ── The rules alone ────────────────────────────────────────────────────
+
+fn enter(pressed: bool) -> Event {
+    Event::Key { key: Key::Enter, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE }
+}
+
+/// One pass at `time`, with a system dialog that closed right before it if `dialog`: how many presses of Enter are left.
+fn pass(ctx: &Context, time: f64, events: Vec<Event>, dialog: bool) -> usize {
+    let mut left = 0;
+    let mut one = |time, events, open| {
+        ctx.run_ui(egui::RawInput { time: Some(time), events, ..Default::default() }, |ui| {
+            begin_pass(ui.ctx(), open);
+            left = ui.input(|i| i.num_presses(Key::Enter));
+        })
+        .textures_delta
+        .clear();
+    };
+    if dialog {
+        one(time - 0.01, vec![], true);
+    }
+    one(time, events, false);
+    left
+}
+
+const AWAY: Event = Event::WindowFocused(false);
+const BACK: Event = Event::WindowFocused(true);
+
+/// The key went up before the window had the keyboard back, so nothing says it did.
+#[test]
+fn enter_answers_again_some_time_after_a_system_dialog() {
+    let ctx = Context::default();
+    let pass = |time, events, dialog| pass(&ctx, time, events, dialog);
+    pass(1.0, vec![AWAY, BACK], true);
+    assert_eq!(pass(1.5, vec![enter(true)], false), 0, "it may be the one that closed the dialog");
+    assert_eq!(pass(1.6, vec![enter(false), enter(true)], false), 1, "it went up");
+    pass(2.9, vec![enter(false)], false);
+    pass(3.0, vec![], true);
+    assert_eq!(pass(4.3, vec![enter(true)], false), 1, "no key waits this long to repeat");
+    // Another program had the keyboard, not a dialog of the app's.
+    pass(5.0, vec![enter(false), AWAY], false);
+    assert_eq!(pass(5.1, vec![BACK, enter(true)], false), 1);
+}
+
+/// The keyboard comes back in the pass that is told of the dialog or in a later one, whole or in halves.
+#[test]
+fn the_enter_that_closed_a_system_dialog_answers_nothing_until_it_goes_up() {
+    for (told, then, at) in
+        [(vec![AWAY, BACK], vec![], 1.1), (vec![AWAY], vec![BACK], 1.1), (vec![], vec![AWAY, BACK], 1.1), (vec![], vec![AWAY, BACK], 30.0)]
+    {
+        let ctx = Context::default();
+        let case = format!("{told:?}, {then:?} at {at}");
+        pass(&ctx, 1.0, told, true);
+        pass(&ctx, at, then, false);
+        for held in 0..5 {
+            assert_eq!(pass(&ctx, at + 0.8 + f64::from(held), vec![enter(true)], false), 0, "{case}: press {held}");
+        }
+        pass(&ctx, at + 5.0, vec![enter(false)], false);
+        assert_eq!(pass(&ctx, at + 5.1, vec![enter(true)], false), 1, "{case}: a new press");
+    }
+}
+
+/// Enter was still down when the dialog opened: Windows tells the window that it went up, as it loses the keyboard.
+#[test]
+fn a_key_does_not_go_up_because_the_window_lost_the_keyboard_to_a_dialog() {
+    let ctx = Context::default();
+    pass(&ctx, 1.0, vec![enter(false), AWAY, BACK], true);
+    assert_eq!(pass(&ctx, 1.5, vec![enter(true)], false), 0);
+}
+
+fn key(key: Key, pressed: bool, modifiers: Modifiers) -> Vec<Event> {
+    let text = (pressed && key == Key::Space).then(|| Event::Text(" ".into()));
+    std::iter::once(Event::Key { key, physical_key: None, pressed, repeat: false, modifiers }).chain(text).collect()
+}
+
+fn plain(k: Key, pressed: bool) -> Vec<Event> {
+    key(k, pressed, Modifiers::NONE)
+}
+
+/// One pass of the window `window` at `time`: how many new presses and spaces are left there. `answers`: a question of
+/// that window hears this key.
+fn pass_in(ctx: &Context, window: &str, time: f64, events: Vec<Event>, answers: Option<Key>) -> usize {
+    let window = ViewportId::from_hash_of(window);
+    let mut input = egui::RawInput { viewport_id: window, time: Some(time), events, ..Default::default() };
+    input.viewports = std::iter::once((window, egui::ViewportInfo::default())).collect();
+    let mut left = 0;
+    ctx.run_ui(input, |ui| {
+        begin_pass(ui.ctx(), false);
+        let new = |e: &&Event| matches!(e, Event::Key { pressed: true, repeat: false, .. } | Event::Text(_));
+        left = ui.input(|i| i.events.iter().filter(new).count());
+        if let Some(key) = answers {
+            used(ui.ctx(), key);
+        }
+    })
+    .textures_delta
+    .clear();
+    left
+}
+
+/// The key answers in window B at 1.0 and nobody lets it go; the next question is in window C.
+#[test]
+fn a_key_that_answered_in_one_window_is_the_same_press_in_the_next() {
+    for k in KEYS {
+        // B is gone with the answer, only loses the keyboard, or says as well that every key went up.
+        for leaving in [vec![], vec![AWAY], [plain(k, false), vec![AWAY]].concat()] {
+            let ctx = Context::default();
+            let case = format!("{k:?}, {leaving:?}");
+            assert!(pass_in(&ctx, "B", 1.0, plain(k, true), Some(k)) > 0, "{case}");
+            pass_in(&ctx, "B", 1.1, leaving, None);
+            assert_eq!(pass_in(&ctx, "C", 1.2, [vec![BACK], plain(k, true)].concat(), None), 0, "{case}: the first repeat there");
+            // And on to a third one, for as long as it is held.
+            assert_eq!(pass_in(&ctx, "C", 2.1, plain(k, true), None), 0, "{case}");
+            assert_eq!(pass_in(&ctx, "D", 3.0, [vec![BACK], plain(k, true)].concat(), None), 0, "{case}: held through C");
+            pass_in(&ctx, "D", 3.1, plain(k, false), None);
+            assert!(pass_in(&ctx, "D", 3.2, plain(k, true), None) > 0, "{case}: a new press");
+        }
+    }
+}
+
+/// Answering can take long (a file is written), and the time of that pass is from before it.
+#[test]
+fn a_slow_answer_does_not_make_the_held_key_a_new_press() {
+    let ctx = Context::default();
+    pass_in(&ctx, "B", 1.0, plain(Key::Enter, true), Some(Key::Enter));
+    assert_eq!(pass_in(&ctx, "C", 9.0, [vec![BACK], plain(Key::Enter, true)].concat(), None), 0);
+}
+
+/// Held Mod+W closes the document of window B, and window C comes forward with the key still down.
+#[test]
+fn a_shortcut_held_from_one_window_to_the_next_is_a_repeat_there() {
+    let w = |pressed| key(Key::W, pressed, Modifiers::COMMAND);
+    for leaving in [vec![], [w(false), vec![AWAY]].concat()] {
+        let ctx = Context::default();
+        assert_eq!(pass_in(&ctx, "B", 1.0, w(true), None), 1);
+        pass_in(&ctx, "B", 1.1, leaving.clone(), None);
+        assert_eq!(pass_in(&ctx, "C", 1.5, [vec![BACK], w(true)].concat(), None), 0, "{leaving:?}: it closed a second document");
+        assert_eq!(pass_in(&ctx, "C", 1.6, w(true), None), 0);
+        pass_in(&ctx, "C", 1.7, w(false), None);
+        assert_eq!(pass_in(&ctx, "C", 1.8, w(true), None), 1, "{leaving:?}: a new press");
+    }
+    // Another shortcut is new at once.
+    let ctx = Context::default();
+    pass_in(&ctx, "B", 1.0, w(true), None);
+    assert_eq!(pass_in(&ctx, "C", 1.1, key(Key::S, true, Modifiers::COMMAND), None), 1);
+}

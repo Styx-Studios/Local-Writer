@@ -69,7 +69,7 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) {
                 resp
             };
             // Escape closes only what is above the page: a dialog, the file browser, an open list.
-            let above = app.dialog.is_some() || app.colors.is_some() || app.file_dialog_open() || egui::Popup::is_any_open(ui.ctx());
+            let above = crate::panes::overlay_open(app, ui.ctx());
             if back.clicked() || (!above && ui.input(|i| i.key_pressed(egui::Key::Escape))) {
                 app.ui.backstage = false;
                 app.canvas.want_focus = true;

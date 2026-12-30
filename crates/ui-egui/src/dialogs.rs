@@ -16,6 +16,7 @@ use localwriter_engine::Password;
 use localwriter_engine::cmd::mailings::{FilterOp, FilterRule, SortKey};
 
 use crate::WordApp;
+use crate::answer_keys;
 use crate::options::MeasureExt;
 use crate::theme::{Tokens, semibold};
 
@@ -1568,20 +1569,31 @@ pub fn table_grid_picker(ui: &mut Ui, app: &mut WordApp) {
 }
 
 /// The open dialog, as (window id, frames it has been centred for).
-fn dialog_top_key() -> egui::Id {
-    egui::Id::unique("dialog_top")
+fn dialog_top_key(ctx: &egui::Context) -> egui::Id {
+    in_this_window(ctx, "dialog_top")
+}
+
+/// What is kept of the open dialog, in this window: egui's temporary memory is shared by all of them, and each has a dialog
+/// of its own, or none.
+fn in_this_window(ctx: &egui::Context, what: &'static str) -> egui::Id {
+    egui::Id::unique(what).with(ctx.viewport_id().0)
 }
 
 /// The text boxes of the open dialog that already took the keyboard when the dialog opened.
-fn dialog_focused_key() -> egui::Id {
-    egui::Id::unique("dialog_focused")
+fn dialog_focused_key(ctx: &egui::Context) -> egui::Id {
+    in_this_window(ctx, "dialog_focused")
+}
+
+/// The open dialog that already has the keyboard, or was given it.
+fn dialog_given_key(ctx: &egui::Context) -> egui::Id {
+    in_this_window(ctx, "dialog_given")
 }
 
 /// Gives `field` the keyboard once, when its dialog opens. Asking on every frame (or whenever the
 /// box lacks focus) would pull the keyboard back from the next control each time Tab leaves it, so
 /// nothing after the box could be reached from the keyboard.
 pub(crate) fn focus_on_open(ui: &Ui, field: &egui::Response) {
-    let key = dialog_focused_key();
+    let key = dialog_focused_key(ui.ctx());
     let done = ui.data(|d| d.get_temp::<Vec<egui::Id>>(key)).is_some_and(|ids| ids.contains(&field.id));
     if !done {
         field.request_focus();
@@ -1597,8 +1609,8 @@ struct TabRing {
     at: usize,
 }
 
-fn tab_ring_key() -> egui::Id {
-    egui::Id::unique("dialog_tab_ring")
+fn tab_ring_key(ctx: &egui::Context) -> egui::Id {
+    in_this_window(ctx, "dialog_tab_ring")
 }
 
 /// After the dialog `id` is drawn: its controls are what asked for the keyboard since `before`,
@@ -1610,9 +1622,28 @@ fn remember_tab_ring(ctx: &egui::Context, id: egui::Id, before: usize) {
         let asked = m.focus_candidates().get(before..).unwrap_or_default();
         (asked.iter().map(|c| c.id).filter(|c| *c != title_bar).collect::<Vec<_>>(), m.focused())
     });
-    let last = ctx.data(|d| d.get_temp::<TabRing>(tab_ring_key())).unwrap_or_default().at;
+    let key = tab_ring_key(ctx);
+    let last = ctx.data(|d| d.get_temp::<TabRing>(key)).unwrap_or_default().at;
     let at = focused.and_then(|id| controls.iter().position(|c| *c == id)).unwrap_or(last);
-    ctx.data_mut(|d| d.insert_temp(tab_ring_key(), TabRing { controls, at }));
+    ctx.data_mut(|d| d.insert_temp(key, TabRing { controls, at }));
+}
+
+/// A dialog that opens has the keyboard: what is typed next is for it, not for the page behind. When none of its controls
+/// asked for it, the first one gets it, once; the mouse still takes it to the page. Called after the dialog `id` is drawn.
+/// egui draws a window's first pass to measure it, with every control off, so this waits for the pass that has them.
+fn give_the_keyboard(ctx: &egui::Context, id: egui::Id) {
+    let key = dialog_given_key(ctx);
+    if ctx.data(|d| d.get_temp::<egui::Id>(key)) == Some(id) {
+        return;
+    }
+    let ring_key = tab_ring_key(ctx);
+    let Some(ring) = ctx.data(|d| d.get_temp::<TabRing>(ring_key)) else { return };
+    let Some(first) = ring.controls.first().copied() else { return };
+    if !ctx.memory(|m| m.focused()).is_some_and(|f| ring.controls.contains(&f)) {
+        ctx.memory_mut(|m| m.request_focus(first));
+        answer_keys::given(ctx, place(), first);
+    }
+    ctx.data_mut(|d| d.insert_temp(key, id));
 }
 
 /// Where Tab (`forward`) or Shift+Tab goes from `focused` when egui's own order would leave the
@@ -1631,11 +1662,17 @@ fn tab_target(ring: &TabRing, focused: Option<egui::Id>, forward: bool) -> Optio
     }
 }
 
+/// Whether the open dialog has had the keyboard: from then on the page has it only if the person took it there.
+pub(crate) fn has_the_keyboard(ctx: &egui::Context) -> bool {
+    let key = dialog_given_key(ctx);
+    ctx.data(|d| d.get_temp::<egui::Id>(key)).is_some()
+}
+
 /// Keeps Tab and Shift+Tab inside the open dialog. Called before anything is drawn, or a control
 /// of the window behind would take the keyboard first. The mouse still reaches the page.
 pub(crate) fn hold_tab(app: &WordApp, ctx: &egui::Context) {
-    // The color dialog and the file browser are above a dialog, with controls of their own.
-    if app.dialog.is_none() || app.file_dialog_open() || crate::colors::is_open(ctx) {
+    // The color dialog, the update card and the file browser are above a dialog, with controls of their own.
+    if app.dialog.is_none() || app.file_dialog_open() || ctx.memory(|m| m.top_modal_layer()).is_some() {
         return;
     }
     let tab = |e: &egui::Event| match e {
@@ -1644,7 +1681,8 @@ pub(crate) fn hold_tab(app: &WordApp, ctx: &egui::Context) {
         _ => None,
     };
     let Some(forward) = ctx.input(|i| i.events.iter().rev().find_map(tab)) else { return };
-    let Some(ring) = ctx.data(|d| d.get_temp::<TabRing>(tab_ring_key())) else { return };
+    let key = tab_ring_key(ctx);
+    let Some(ring) = ctx.data(|d| d.get_temp::<TabRing>(key)) else { return };
     ctx.memory_mut(|m| {
         // What has the keyboard keeps Tab for itself (the page types one).
         if m.focus_lock_filter().is_some_and(|f| f.tab) {
@@ -1660,7 +1698,8 @@ pub(crate) fn hold_tab(app: &WordApp, ctx: &egui::Context) {
 /// The open dialog's window, for the tests that walk its controls.
 #[cfg(test)]
 pub(crate) fn shown_id(ctx: &egui::Context) -> Option<egui::Id> {
-    ctx.data(|d| d.get_temp::<(egui::Id, u8)>(dialog_top_key())).map(|(id, _)| id)
+    let key = dialog_top_key(ctx);
+    ctx.data(|d| d.get_temp::<(egui::Id, u8)>(key)).map(|(id, _)| id)
 }
 
 /// Frames a dialog stays centred: the first one measures it, the second centres that size.
@@ -1673,7 +1712,8 @@ const DIALOG_CENTRED_FRAMES: u8 = 2;
 /// bottom.
 fn place_dialog<'a>(ctx: &egui::Context, id: egui::Id, w: egui::Window<'a>) -> egui::Window<'a> {
     let w = w.pivot(egui::Align2::CENTER_TOP);
-    match ctx.data(|d| d.get_temp::<(egui::Id, u8)>(dialog_top_key())) {
+    let key = dialog_top_key(ctx);
+    match ctx.data(|d| d.get_temp::<(egui::Id, u8)>(key)) {
         Some((open, frames)) if open == id && frames >= DIALOG_CENTRED_FRAMES => w,
         _ => w.anchor(egui::Align2::CENTER_CENTER, vec2(0.0, -40.0)),
     }
@@ -1681,12 +1721,13 @@ fn place_dialog<'a>(ctx: &egui::Context, id: egui::Id, w: egui::Window<'a>) -> e
 
 /// After a frame of a dialog: counts the frames it has been centred for.
 fn count_dialog_frame(ctx: &egui::Context, id: egui::Id) {
-    let frames = match ctx.data(|d| d.get_temp::<(egui::Id, u8)>(dialog_top_key())) {
+    let key = dialog_top_key(ctx);
+    let frames = match ctx.data(|d| d.get_temp::<(egui::Id, u8)>(key)) {
         Some((open, frames)) if open == id => frames,
         _ => 0,
     };
     if frames < DIALOG_CENTRED_FRAMES {
-        ctx.data_mut(|d| d.insert_temp(dialog_top_key(), (id, frames + 1)));
+        ctx.data_mut(|d| d.insert_temp(key, (id, frames + 1)));
     }
 }
 
@@ -1695,9 +1736,13 @@ fn count_dialog_frame(ctx: &egui::Context, id: egui::Id) {
 /// alert-dialog role.
 pub fn show(app: &mut WordApp, ctx: &egui::Context) {
     let Some(mut d) = app.dialog.take() else {
-        ctx.data_mut(|d| d.remove::<(egui::Id, u8)>(dialog_top_key()));
-        ctx.data_mut(|d| d.remove::<Vec<egui::Id>>(dialog_focused_key()));
-        ctx.data_mut(|d| d.remove::<TabRing>(tab_ring_key()));
+        let (top, focused, given, ring) = (dialog_top_key(ctx), dialog_focused_key(ctx), dialog_given_key(ctx), tab_ring_key(ctx));
+        ctx.data_mut(|d| {
+            d.remove::<(egui::Id, u8)>(top);
+            d.remove::<Vec<egui::Id>>(focused);
+            d.remove::<egui::Id>(given);
+            d.remove::<TabRing>(ring);
+        });
         return;
     };
     let mut close = false;
@@ -1758,6 +1803,13 @@ pub fn show(app: &mut WordApp, ctx: &egui::Context) {
         Dialog::Layout(d) => d.title(),
     };
     let id = egui::Id::unique(("dialog", title));
+    // "Save changes?" about another document, or back with what went wrong, is another question in the same place.
+    let why = match &d {
+        Dialog::SaveChanges { message, .. } => message.as_str(),
+        _ => "",
+    };
+    let question = id.with((app.windows.shown(), app.session.document_id(), why));
+    answer_keys::asking(ctx, egui::LayerId::new(egui::Order::Middle, id), place(), question, app.file_browser.open.is_some());
     let window = crate::window_close::window(ctx, egui::Window::new(tl!(title)).id(id).collapsible(false).resizable(false));
     let before = ctx.memory(|m| m.focus_candidates().len());
     let shown = place_dialog(ctx, id, window).show(ctx, |ui| {
@@ -1765,6 +1817,10 @@ pub fn show(app: &mut WordApp, ctx: &egui::Context) {
         close = body(app, ui, &mut d);
     });
     remember_tab_ring(ctx, id, before);
+    // Find and Replace shares the keyboard with the page, and asks for it itself.
+    if !matches!(d, Dialog::Find { .. }) {
+        give_the_keyboard(ctx, id);
+    }
     if let Some(shown) = &shown {
         if let Dialog::SaveChanges { name, message, .. } = &d {
             let question = crate::i18n::fmt(tl!("Do you want to save changes to {name}?"), &[("name", name)]);
@@ -1785,7 +1841,10 @@ pub fn show(app: &mut WordApp, ctx: &egui::Context) {
         close |= crate::window_close::show(ctx, &shown.response, &Tokens::get(ctx));
     }
     if close {
-        app.canvas.want_focus = true;
+        // The one this answer opened, if any, has yet to take the keyboard.
+        let given = dialog_given_key(ctx);
+        ctx.data_mut(|d| d.remove::<egui::Id>(given));
+        app.canvas.want_focus |= app.dialog.is_none();
     } else {
         app.dialog = Some(d);
     }
@@ -1913,9 +1972,23 @@ fn page_paper_group(ui: &mut Ui, paper: &mut (f32, f32), landscape: &mut bool, c
     });
 }
 
-/// Cancel key for dialogs: Escape everywhere, plus ⌘. (Command+Period) on macOS.
+/// Where the open dialog asks, for [`answer_keys`]: one dialog per window.
+fn place() -> egui::Id {
+    egui::Id::unique("localwriter.dialog")
+}
+
+/// Cancel key for dialogs: Escape everywhere, plus ⌘. (Command+Period) on macOS. Every dialog asks here, so that a key held
+/// down, or one that belongs to what is over the dialog, cancels none ([`answer_keys`]).
 pub(crate) fn cancel_key_pressed(ui: &Ui) -> bool {
-    ui.input(|i| i.key_pressed(egui::Key::Escape) || (cfg!(target_os = "macos") && i.modifiers.command && i.key_pressed(egui::Key::Period)))
+    let period = cfg!(target_os = "macos")
+        && answer_keys::turn(ui.ctx(), place()) == answer_keys::Turn::Ours
+        && ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Period));
+    period || answer_keys::escape(ui.ctx(), place())
+}
+
+/// Enter as the dialog's default answer, asked after its fields are drawn, also while the answer is greyed out.
+pub(crate) fn default_key_pressed(ui: &Ui) -> bool {
+    answer_keys::enter(ui.ctx(), place())
 }
 
 /// Lays out an OK and a Cancel button right-to-left, in the platform's order:
@@ -1936,13 +2009,11 @@ pub(crate) fn buttons(ui: &mut Ui, ok: &str) -> (bool, bool) {
     ui.add_space(8.0);
     ui.horizontal(|ui| {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            // Enter and Escape belong to the Colors dialog while it is open above this one.
-            let keys = !crate::colors::is_open(ui.ctx());
             let (okb, cancelb) = ok_cancel_responses(ui, |ui| ui.add(crate::widgets::primary_button(ui, ok)), tl!("Cancel"));
-            if cancelb.clicked() || (keys && cancel_key_pressed(ui)) {
+            if cancelb.clicked() || cancel_key_pressed(ui) {
                 r.1 = true;
             }
-            if okb.clicked() || (keys && ui.input(|i| i.key_pressed(egui::Key::Enter))) {
+            if default_key_pressed(ui) || okb.clicked() {
                 r.0 = true;
             }
         });
@@ -2440,14 +2511,14 @@ fn body(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
                         let _ = app.run("edit.replace", opts.clone());
                     }
                 }
-                if ui.button(tl!("Find Next")).clicked() || ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                if ui.button(tl!("Find Next")).clicked() || default_key_pressed(ui) {
                     // One step per click: `edit.find` would select a match itself, and the step after it skip one.
                     match app.run("edit.findNext", opts.clone()) {
                         Ok(r) => *message = format!("Match {} of {}", r["index"].as_u64().unwrap_or(0) + 1, r["count"]),
                         Err(e) => *message = e,
                     }
                 }
-                if ui.button(tl!("Close")).clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                if ui.button(tl!("Close")).clicked() || cancel_key_pressed(ui) {
                     close = true;
                 }
             });
@@ -2953,7 +3024,7 @@ fn body(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
                 reg.all().iter().filter(|c| command_matches(c, query)).collect()
             };
             hits.truncate(14);
-            let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
+            let enter = default_key_pressed(ui);
             let mut run: Option<&str> = enter.then(|| hits.first().map(|c| c.id)).flatten();
             for c in &hits {
                 let sc = crate::widgets::shortcut_text(app, c.id);
@@ -2975,7 +3046,7 @@ fn body(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
             } else if find {
                 find_in_navigation_pane(app, ui.ctx(), &text);
             }
-            run.is_some() || find || ui.input(|i| i.key_pressed(egui::Key::Escape))
+            run.is_some() || find || cancel_key_pressed(ui)
         }
         Dialog::Icons { query, category, selected } => icons_body(app, ui, query, category, selected),
         Dialog::PasteSpecial { formats, choice, payload, note } => {
@@ -3046,9 +3117,7 @@ fn body(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.add(crate::widgets::primary_button(ui, tl!("Close"))).clicked()
-                        || ui.input(|i| i.key_pressed(egui::Key::Enter))
-                        || ui.input(|i| i.key_pressed(egui::Key::Escape))
+                    ui.add(crate::widgets::primary_button(ui, tl!("Close"))).clicked() || default_key_pressed(ui) || cancel_key_pressed(ui)
                 })
                 .inner
             })
@@ -3061,7 +3130,7 @@ fn body(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
                 .horizontal(|ui| {
                     let cancel = ui.button(tl!("Cancel"));
                     let discard = ui.button(tl!("Discard"));
-                    if cancel.clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                    if cancel.clicked() || cancel_key_pressed(ui) {
                         Some("cancel")
                     } else if discard.clicked() {
                         Some("discard")
@@ -3111,11 +3180,11 @@ fn body(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
             }
             // Enter clicks the focused button; it means Save only when none of them has focus.
             let focused = buttons.iter().any(|(b, _)| b.has_focus());
-            let answer = if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            let answer = if cancel_key_pressed(ui) {
                 Some("cancel")
             } else if let Some((_, a)) = buttons.iter().find(|(b, _)| b.clicked()) {
                 Some(*a)
-            } else if !focused && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+            } else if !focused && default_key_pressed(ui) {
                 Some("save")
             } else {
                 None
@@ -3983,7 +4052,7 @@ fn bookmark(app: &mut WordApp, ui: &mut Ui, name: &mut String, by_location: &mut
         });
     });
     ui.checkbox(hidden, tl!("Hidden bookmarks"));
-    let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
+    let enter = default_key_pressed(ui);
     if add || (enter && localwriter_engine::cmd::insert::bookmark_name_ok(name.trim())) {
         let _ = app.run("insert.bookmark", json!({"name": name.trim()}));
         return true;
@@ -3996,7 +4065,7 @@ fn bookmark(app: &mut WordApp, ui: &mut Ui, name: &mut String, by_location: &mut
         let _ = app.run("edit.goto", json!({"bookmark": name.trim()}));
     }
     ui.add_space(8.0);
-    let mut close = ui.input(|i| i.key_pressed(egui::Key::Escape));
+    let mut close = cancel_key_pressed(ui);
     ui.horizontal(|ui| {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             close |= ui.button(if *deleted { tl!("Close") } else { tl!("Cancel") }).clicked();
@@ -4113,7 +4182,7 @@ fn manage_styles(app: &mut WordApp, ui: &mut Ui, alphabetical: &mut bool, select
 /// A dialog's single Close button (Escape too).
 fn close_button(ui: &mut Ui) -> bool {
     ui.add_space(8.0);
-    let mut close = ui.input(|i| i.key_pressed(egui::Key::Escape));
+    let mut close = cancel_key_pressed(ui);
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
         close |= ui.add(crate::widgets::primary_button(ui, tl!("Close"))).clicked();
     });
@@ -4347,7 +4416,7 @@ fn goto_body(app: &mut WordApp, ui: &mut Ui, what: &mut GoToWhat, target: &mut S
     }
     let mut close = false;
     let mut go: Option<Value> = None;
-    let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
+    let enter = default_key_pressed(ui);
     ui.add_space(8.0);
     ui.horizontal(|ui| {
         let page_step = *what == GoToWhat::Page && target.trim().is_empty();
@@ -4368,7 +4437,7 @@ fn goto_body(app: &mut WordApp, ui: &mut Ui, what: &mut GoToWhat, target: &mut S
                 GoToWhat::Bookmark => None,
             };
         }
-        if ui.button(tl!("Close")).clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        if ui.button(tl!("Close")).clicked() || cancel_key_pressed(ui) {
             close = true;
         }
     });

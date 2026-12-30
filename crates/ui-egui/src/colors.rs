@@ -257,9 +257,9 @@ fn request_id() -> Id {
     Id::unique("localwriter.moreColorsRequest")
 }
 
-/// Stable storage id for the Colors dialog's open flag.
-fn open_flag_id() -> Id {
-    Id::unique("localwriter.colorsDialogOpen")
+/// The Colors dialog, where it asks ([`crate::answer_keys`]).
+fn modal_id() -> Id {
+    Id::unique("localwriter.colorsDialog")
 }
 
 /// Removes and returns a temporary value.
@@ -368,11 +368,6 @@ pub fn take_field(ctx: &egui::Context, id: Id, value: &mut String) {
     }
 }
 
-/// Whether the Colors dialog was open last frame: dialogs under it leave Enter and Escape to it.
-pub fn is_open(ctx: &egui::Context) -> bool {
-    ctx.data(|d| d.get_temp::<bool>(open_flag_id())).unwrap_or(false)
-}
-
 // ---------------------------------------------------------------------------------------------
 // The Colors dialog
 
@@ -449,17 +444,16 @@ pub fn show(app: &mut WordApp, ctx: &egui::Context) {
         app.colors = Some(ColorsDialog::new(current, Target::Field(id)));
     }
     let Some(mut d) = app.colors.take() else {
-        ctx.data_mut(|m| m.insert_temp(open_flag_id(), false));
         return;
     };
-    let resp = egui::Modal::new(Id::unique("localwriter.colorsDialog")).show(ctx, |ui| body(ui, &mut d));
+    crate::answer_keys::asking_modal(ctx, modal_id(), modal_id().with(app.windows.shown()));
+    let resp = egui::Modal::new(modal_id()).show(ctx, |ui| body(ui, &mut d));
     let mut done = resp.inner;
     if done.is_none() && resp.should_close() {
         done = Some(false);
     }
     match done {
         Some(ok) => {
-            ctx.data_mut(|m| m.insert_temp(open_flag_id(), false));
             if ok {
                 finish(app, ctx, &d);
             }
@@ -467,10 +461,7 @@ pub fn show(app: &mut WordApp, ctx: &egui::Context) {
                 app.canvas.want_focus = true;
             }
         }
-        None => {
-            ctx.data_mut(|m| m.insert_temp(open_flag_id(), true));
-            app.colors = Some(d);
-        }
+        None => app.colors = Some(d),
     }
 }
 
@@ -517,8 +508,7 @@ fn body(ui: &mut Ui, d: &mut ColorsDialog) -> Option<bool> {
             if cancelb.clicked() {
                 out = Some(false);
             }
-            let typing = ui.ctx().memory(|m| m.focused().is_some());
-            if okb.clicked() || (!typing && ui.input(|i| i.key_pressed(egui::Key::Enter))) {
+            if crate::answer_keys::enter(ui.ctx(), modal_id()) || okb.clicked() {
                 out = Some(true);
             }
         });

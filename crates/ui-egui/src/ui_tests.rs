@@ -609,11 +609,6 @@ fn tab_reaches_every_control() {
             }
             let close_box = crate::window_close::geometry(&h.ctx).width;
             let behind = behind_the_dialog(&h);
-            if h.state().dialog.is_some() {
-                // A dialog with no control that takes the keyboard on opening leaves it to the page.
-                h.ctx.memory_mut(|m| m.focused().into_iter().for_each(|id| m.surrender_focus(id)));
-                h.run_steps(1);
-            }
             craft_a11y::not_reached_by_tab(&mut h, &options)
                 .into_iter()
                 .filter(|f| {

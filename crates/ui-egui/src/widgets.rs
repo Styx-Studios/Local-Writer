@@ -531,7 +531,9 @@ fn collapsed_group(
     label_line(ui, r.center().x, r.min.y + BIG_LABEL_Y, title, regular(11.5), t.text, true);
     let resp = resp.on_hover_text(title);
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, title));
-    let mut open = was_open;
+    // A dialog or a question one of its buttons opened takes its place, as in Word: over the dialog it would hide it, and
+    // one Escape would put both away.
+    let mut open = was_open && !crate::panes::question_open(app);
     if resp.clicked() {
         open = !open;
     } else if open && ui.input(|i| i.pointer.any_click()) {
@@ -550,6 +552,7 @@ fn collapsed_group(
         // This popup isn't counted by `Popup::is_any_open`, so keep the same Esc from also leaving
         // full screen.
         app.escape_free = false;
+        crate::answer_keys::list_open(ui.ctx());
         egui::Popup::menu(&resp).open_bool(&mut shown).close_behavior(egui::PopupCloseBehavior::IgnoreClicks).show(|ui| {
             ui.vertical(|ui| {
                 ui.horizontal_top(|ui| {
@@ -980,6 +983,7 @@ fn combo_impl(
         });
         let n = section_rows(recent_shown.len(), s.matches.len());
         if s.open && n > 0 {
+            crate::answer_keys::list_open(ui.ctx());
             let matches = s.matches.clone();
             let scroll = reveal.then_some((s.offset, s.view_h));
             let lit = highlight_row(s.highlight, recent_shown.len());

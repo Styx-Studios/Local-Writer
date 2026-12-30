@@ -1,6 +1,6 @@
 //! Software updates, background check at startup, and startup prompt modal.
 
-use crate::{UiState, WordApp};
+use crate::{UiState, WordApp, answer_keys};
 
 use craft_update::updater::{Status, Updater};
 
@@ -19,6 +19,11 @@ impl Default for Runtime {
     fn default() -> Self {
         Self { updater: detached(), startup_check: false, check_requested: false, repaint: None, manual_window_open: false, status_message: None }
     }
+}
+
+/// The window that shows how a check went, where it asks ([`answer_keys`]).
+fn result_id() -> egui::Id {
+    egui::Id::unique("localwriter.check_for_updates")
 }
 
 /// The updater an app is made with. One with a source of its own has no network and no folders, so
@@ -76,7 +81,13 @@ pub(crate) fn show(app: &mut WordApp, ctx: &egui::Context) {
     if app.updates_rt.manual_window_open {
         let mut open = true;
         let mut close = false;
+        // Drawn before the app's own questions, which are over it: they take Escape first.
+        let covered = crate::panes::question_open(app);
+        let layer = egui::LayerId::new(egui::Order::Middle, result_id());
+        answer_keys::asking(ctx, layer, result_id(), result_id(), covered);
+        close |= answer_keys::escape(ctx, result_id());
         egui::Window::new(tl!("Check for Updates"))
+            .id(result_id())
             .open(&mut open)
             .resizable(false)
             .collapsible(false)

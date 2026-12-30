@@ -13,7 +13,7 @@ use egui::{Align2, Rect, Sense, Ui, pos2, vec2};
 
 use crate::file_dialogs::{AfterPick, FileDialogRequest, open_filters};
 use crate::theme::{Tokens, regular};
-use crate::{WordApp, icons};
+use crate::{WordApp, answer_keys, icons};
 
 /// At most this many entries are listed; a bigger folder shows the first ones and says so.
 const MAX_LISTED: usize = 5000;
@@ -25,7 +25,7 @@ const ROW: f32 = 24.0;
 #[derive(Default)]
 pub(crate) struct State {
     pub(crate) open: Option<Box<FileBrowser>>,
-    last_dir: Option<PathBuf>,
+    pub(crate) last_dir: Option<PathBuf>,
 }
 
 /// One subfolder or file in the listing.
@@ -304,16 +304,20 @@ impl WordApp {
     }
 }
 
+/// The browser's window, where it asks ([`answer_keys`]).
+fn window_id() -> egui::Id {
+    egui::Id::unique("builtin_file_browser")
+}
+
 /// Draw the browser, if it is open.
 pub(crate) fn show(app: &mut WordApp, ctx: &egui::Context) {
     let Some(mut b) = app.file_browser.open.take() else { return };
     let t = Tokens::get(ctx);
     let mut done: Option<Option<PathBuf>> = None;
-    let window = egui::Window::new(tl!(b.title()))
-        .id(egui::Id::unique("builtin_file_browser"))
-        .collapsible(false)
-        .resizable(false)
-        .anchor(Align2::CENTER_CENTER, vec2(0.0, -20.0));
+    let question = window_id().with((app.windows.shown(), b.title()));
+    answer_keys::asking(ctx, egui::LayerId::new(egui::Order::Middle, window_id()), window_id(), question, false);
+    let window =
+        egui::Window::new(tl!(b.title())).id(window_id()).collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, vec2(0.0, -20.0));
     let shown = crate::window_close::window(ctx, window).show(ctx, |ui| {
         ui.set_width(620.0);
         done = body(ui, &mut b, &t);
@@ -456,8 +460,8 @@ fn body(ui: &mut Ui, b: &mut FileBrowser, t: &Tokens) -> Option<Option<PathBuf>>
         b.navigate(b.dir.clone());
     }
     ui.add_space(8.0);
-    let mut cancel = ui.input(|i| i.key_pressed(egui::Key::Escape));
-    let enter = !location_done && ui.input(|i| i.key_pressed(egui::Key::Enter));
+    let mut cancel = answer_keys::escape(ui.ctx(), window_id());
+    let enter = answer_keys::enter(ui.ctx(), window_id()) && !location_done;
     ui.horizontal(|ui| {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let (ok, cancelb) =

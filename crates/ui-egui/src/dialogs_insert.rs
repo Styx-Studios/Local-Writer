@@ -94,7 +94,7 @@ pub(crate) fn buttons(ui: &mut Ui, ok: &str, cancel: &str, ok_enabled: bool) -> 
             if cancelb.clicked() || crate::dialogs::cancel_key_pressed(ui) {
                 r.1 = true;
             }
-            if okb.clicked() || (ok_enabled && ui.input(|i| i.key_pressed(egui::Key::Enter))) {
+            if (crate::dialogs::default_key_pressed(ui) && ok_enabled) || okb.clicked() {
                 r.0 = true;
             }
         });

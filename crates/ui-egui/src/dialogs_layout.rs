@@ -378,7 +378,7 @@ fn manual_ui(app: &mut WordApp, ui: &mut Ui, f: &mut ManualForm) -> bool {
     if f.done {
         ui.label(tl!("Manual hyphenation is complete."));
         ui.add_space(8.0);
-        return ui.button(tl!("Close")).clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape) || i.key_pressed(egui::Key::Enter));
+        return ui.button(tl!("Close")).clicked() || crate::dialogs::cancel_key_pressed(ui) || crate::dialogs::default_key_pressed(ui);
     }
     ui.label(tl!("Hyphenate at:"));
     // The word with every possible break; the chosen one is the hyphen that will be inserted.
@@ -398,7 +398,7 @@ fn manual_ui(app: &mut WordApp, ui: &mut Ui, f: &mut ManualForm) -> bool {
     let mut close = false;
     ui.horizontal(|ui| {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if ui.button(tl!("Cancel")).clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            if ui.button(tl!("Cancel")).clicked() || crate::dialogs::cancel_key_pressed(ui) {
                 close = true;
             }
             if ui.button(tl!("No")).clicked() {
@@ -689,7 +689,7 @@ fn envelopes_ui(app: &mut WordApp, ui: &mut Ui, f: &mut EnvelopeForm) -> bool {
     let (mut add, mut new, mut cancel) = (false, false, false);
     ui.horizontal(|ui| {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            cancel = ui.button(tl!("Cancel")).clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape));
+            cancel = ui.button(tl!("Cancel")).clicked() || crate::dialogs::cancel_key_pressed(ui);
             new = ui.add_enabled(ready, egui::Button::new(tl!("New Document"))).clicked();
             add = ui.add_enabled(ready, crate::widgets::primary_button(ui, tl!("Add to Document"))).clicked();
         });
