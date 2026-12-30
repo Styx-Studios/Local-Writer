@@ -18,7 +18,8 @@
 
 - A familiar workflow: the ribbon, styles with a live gallery, lists, tables, references, track
   changes and comments, and mail merge.
-- Opens and saves `.docx`, and also `.odt`, `.rtf`, `.html`, `.md`, `.tex` (LaTeX) and `.txt`;
+- Opens and saves `.docx`, and also `.odt`, `.rtf`, `.html`, `.md` (its pictures are saved in a folder beside
+  it), `.tex` (LaTeX) and `.txt`;
   opens legacy 97-2003 `.doc`.
 - Exports PDF with real, selectable text, links and bookmarks. Prints.
 - Spelling and grammar checks that work offline.

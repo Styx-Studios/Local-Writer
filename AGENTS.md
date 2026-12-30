@@ -85,9 +85,28 @@ changing anything:** the rules below are the summary, not the whole.
   voice, and only `main` calls `WordApp::use_system` (`crates/ui-egui/src/system.rs`). `system_tests.rs` reads the sources
   and lists the files that may name each way to the system. A `Session` made by itself has no voice either.
 
+## Who a key is for (`crates/ui-egui/src/answer_keys.rs`)
+- **One answer per key press.** Every dialog, question and list says it is up (`answer_keys::asking`, `list_open`), and only the
+  one on top gets `Enter` (`enter`) and `Escape` (`escape`). A key held since before it came up does not answer it. A new
+  dialog uses `dialogs.rs`'s `default_key_pressed` and `cancel_key_pressed`, never `key_pressed` on its own.
+- **`keys::document_hears`** is the one place that says whether the page and the shortcuts hear the keyboard: not behind a
+  dialog, a question, a menu or the update card. `file.*` and what needs no document also run from the File page.
+- **A dialog takes the keyboard as it opens** (its first control), but for Find and Replace, which shares it with the page.
+- **A held shortcut runs once**, but for what `keys::repeats` lists: moving, erasing, undo and redo, size and zoom.
+
+## Saving as Markdown (`crates/engine/src/io/pictures.rs`)
+- The text only has paths, so the pictures go in a folder beside it with the file's name (`notes/image1.png` for `notes.md`). Nothing
+  there is replaced: a file with the same bytes is used, any other keeps its name and the picture takes the next free one.
+  The pictures are written before the text, and one that can't be written fails the save. Only a save to a path does this:
+  the bytes that the web and the CLI ask for name the pictures and leave them out. Opening a `.md` does not load them yet.
+
 ## Closing the app (`crates/ui-egui/src/closing.rs`)
+- **A person's close** (the window's button, `Ctrl+W`, Quit) puts menus and lists away. A text field in use gives its text to the
+  document first (`waits_for_a_field`: the close is asked again after a pass without the keyboard there). A dialog changed since
+  it came up holds the close (`Begun::changed`), and `hold_close` says why over the page, not on the status bar alone. With every window
+  minimized no UI runs: `close_while_hidden` answers from the logic and brings back the window that asks.
 - **An update** closes through the normal path, whose question covers documents alone, so it waits while
-  `holds_open_work` says so: an unsaved document (a comment being typed included); in any window, the question about saving, a dialog
+  `open_work` gives a reason, which the update card shows (`show_unless`): an unsaved document (a comment being typed included); in any window, the question about saving, a dialog
   with something typed or chosen (`holds` is an exhaustive match: a new dialog has to be placed), a colour being mixed, the
   password that restricts editing, a file dialog or list, a save that a command waits for; the AI's connections and "Write with AI";
   a question of Zotero's; printing; the button of the mouse down or a text field with the keyboard; an answer of the AI or a
@@ -101,7 +120,8 @@ changing anything:** the rules below are the summary, not the whole.
 - **Recovery copies are shared with the other windows** (`recovery/desktop.rs`): a deletion refused because another process has the
   record (`RecordError::InUse`) is never kept for later, and one tried again takes only the generation it was first for, checked
   under the record's lock (`docs/recovery.md`).
-- **What a close still loses.** An update: a question typed and not sent to the AI, the conversation, and an answer not
+- **What a close still loses.** A person's: a colour being mixed, the password that restricts editing, what is typed in the AI's
+  connection form, and what is typed in Find. An update: a question typed and not sent to the AI, the conversation, and an answer not
   inserted; work stopped for more than 10 minutes. The end of the session: that, **a document with a password**
   (a copy would be plain text on the disk; the log has how many), any dialog, a print job on its way, and what is being composed in
   an input method. A power cut or a crash: also up to 10 seconds of changes.
