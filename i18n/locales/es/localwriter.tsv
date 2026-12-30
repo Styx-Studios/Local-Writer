@@ -2387,3 +2387,9 @@ preview	Title	Título
 	Set As Default for New Documents	Establecer como predeterminado para documentos nuevos
 	Setting the default changes this document too.	Establecer el idioma predeterminado también cambia este documento.
 	Find “{text}” in the document	Buscar «{text}» en el documento
+	Not sent	Sin enviar
+	Something is still being edited. Finish or cancel it, then close.	Aún se está editando algo. Termínalo o cancélalo y luego cierra.
+	Answer or close the open dialog first; the update restarts the app.	Responde o cierra primero el cuadro de diálogo abierto; la actualización reinicia la aplicación.
+	Finish or cancel what you are drawing or typing first; the update restarts the app.	Termina o cancela primero lo que estás dibujando o escribiendo; la actualización reinicia la aplicación.
+	Save or close your documents first; the update restarts the app.	Guarda o cierra primero tus documentos; la actualización reinicia la aplicación.
+	Wait for the work in progress to finish first; the update restarts the app.	Espera primero a que termine el trabajo en curso; la actualización reinicia la aplicación.

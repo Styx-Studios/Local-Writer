@@ -2103,3 +2103,9 @@
 	Set As Default for New Documents	Зробити стандартною для нових документів
 	Setting the default changes this document too.	Вибір стандартної мови змінює і цей документ.
 	Find “{text}” in the document	Знайти «{text}» у документі
+	Not sent	Не надіслано
+	Something is still being edited. Finish or cancel it, then close.	Щось іще редагується. Завершіть або скасуйте редагування, а потім закрийте.
+	Answer or close the open dialog first; the update restarts the app.	Спочатку дайте відповідь у відкритому діалоговому вікні або закрийте його; оновлення перезапустить застосунок.
+	Finish or cancel what you are drawing or typing first; the update restarts the app.	Спочатку завершіть або скасуйте те, що малюєте чи вводите; оновлення перезапустить застосунок.
+	Save or close your documents first; the update restarts the app.	Спочатку збережіть або закрийте документи; оновлення перезапустить застосунок.
+	Wait for the work in progress to finish first; the update restarts the app.	Спочатку дочекайтеся завершення поточної роботи; оновлення перезапустить застосунок.

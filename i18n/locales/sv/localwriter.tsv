@@ -2394,3 +2394,9 @@ preview	Title	Titel
 	Follow the Interface Language	Följ gränssnittets språk
 	Set As Default for New Documents	Ange som standard för nya dokument
 	Setting the default changes this document too.	Att ange standard ändrar även det här dokumentet.
+	Not sent	Inte skickat
+	Something is still being edited. Finish or cancel it, then close.	Något redigeras fortfarande. Slutför eller avbryt det och stäng sedan.
+	Answer or close the open dialog first; the update restarts the app.	Besvara eller stäng den öppna dialogrutan först; uppdateringen startar om appen.
+	Finish or cancel what you are drawing or typing first; the update restarts the app.	Slutför eller avbryt det du ritar eller skriver först; uppdateringen startar om appen.
+	Save or close your documents first; the update restarts the app.	Spara eller stäng dina dokument först; uppdateringen startar om appen.
+	Wait for the work in progress to finish first; the update restarts the app.	Vänta först tills det pågående arbetet är klart; uppdateringen startar om appen.

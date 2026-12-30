@@ -2095,3 +2095,9 @@
 	Set As Default for New Documents	设为新文档的默认语言
 	Setting the default changes this document too.	设置默认语言也会更改此文档。
 	Find “{text}” in the document	在文档中查找“{text}”
+	Not sent	未发送
+	Something is still being edited. Finish or cancel it, then close.	仍有内容正在编辑。请先完成或取消编辑，然后再关闭。
+	Answer or close the open dialog first; the update restarts the app.	请先回答或关闭打开的对话框；更新会重新启动应用。
+	Finish or cancel what you are drawing or typing first; the update restarts the app.	请先完成或取消正在绘制或输入的内容；更新会重新启动应用。
+	Save or close your documents first; the update restarts the app.	请先保存或关闭文档；更新会重新启动应用。
+	Wait for the work in progress to finish first; the update restarts the app.	请先等待正在进行的工作完成；更新会重新启动应用。

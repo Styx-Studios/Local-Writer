@@ -2470,3 +2470,9 @@ preview	Title	Titel
 	Set As Default for New Documents	Als standaard instellen voor nieuwe documenten
 	Setting the default changes this document too.	De standaard instellen wijzigt ook dit document.
 	Find “{text}” in the document	‘{text}’ zoeken in het document
+	Not sent	Niet verzonden
+	Something is still being edited. Finish or cancel it, then close.	Er wordt nog iets bewerkt. Rond het af of annuleer het en sluit daarna.
+	Answer or close the open dialog first; the update restarts the app.	Beantwoord of sluit eerst het geopende dialoogvenster; de update start de app opnieuw.
+	Finish or cancel what you are drawing or typing first; the update restarts the app.	Voltooi of annuleer eerst wat je aan het tekenen of typen bent; de update start de app opnieuw.
+	Save or close your documents first; the update restarts the app.	Sla eerst je documenten op of sluit ze; de update start de app opnieuw.
+	Wait for the work in progress to finish first; the update restarts the app.	Wacht eerst tot het lopende werk klaar is; de update start de app opnieuw.

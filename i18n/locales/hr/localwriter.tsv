@@ -2391,3 +2391,9 @@ preview	Title	Naslov
 	Follow the Interface Language	Slijedi jezik sučelja
 	Set As Default for New Documents	Postavi kao zadano za nove dokumente
 	Setting the default changes this document too.	Postavljanje zadanog jezika mijenja i ovaj dokument.
+	Not sent	Nije poslano
+	Something is still being edited. Finish or cancel it, then close.	Nešto se još uređuje. Dovršite to ili odustanite, pa zatvorite.
+	Answer or close the open dialog first; the update restarts the app.	Najprije odgovorite na otvoreni dijaloški okvir ili ga zatvorite; ažuriranje ponovno pokreće aplikaciju.
+	Finish or cancel what you are drawing or typing first; the update restarts the app.	Najprije dovršite ili odbacite ono što crtate ili upisujete; ažuriranje ponovno pokreće aplikaciju.
+	Save or close your documents first; the update restarts the app.	Najprije spremite ili zatvorite dokumente; ažuriranje ponovno pokreće aplikaciju.
+	Wait for the work in progress to finish first; the update restarts the app.	Najprije pričekajte da rad u tijeku završi; ažuriranje ponovno pokreće aplikaciju.

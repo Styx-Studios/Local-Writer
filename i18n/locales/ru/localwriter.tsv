@@ -2396,3 +2396,9 @@ preview	Title	Пример
 	Set As Default for New Documents	Использовать по умолчанию для новых документов
 	Setting the default changes this document too.	Выбор языка по умолчанию меняет и этот документ.
 	Find “{text}” in the document	Найти «{text}» в документе
+	Not sent	Не отправлено
+	Something is still being edited. Finish or cancel it, then close.	Что-то ещё редактируется. Завершите или отмените правку, затем закройте.
+	Answer or close the open dialog first; the update restarts the app.	Сначала ответьте в открытом диалоговом окне или закройте его; обновление перезапустит приложение.
+	Finish or cancel what you are drawing or typing first; the update restarts the app.	Сначала завершите или отмените то, что рисуете или вводите; обновление перезапустит приложение.
+	Save or close your documents first; the update restarts the app.	Сначала сохраните или закройте документы; обновление перезапустит приложение.
+	Wait for the work in progress to finish first; the update restarts the app.	Сначала дождитесь завершения текущей работы; обновление перезапустит приложение.

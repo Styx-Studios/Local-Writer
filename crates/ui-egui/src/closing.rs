@@ -5,7 +5,7 @@
 //! since it came up holds the close, which says so over the page ([`WordApp::held_by_a_dialog`]).
 //!
 //! An update closes the app through the normal path, whose question covers the documents alone, so it
-//! waits while anything else would go too ([`WordApp::holds_open_work`]). The end of the Windows
+//! waits while anything else would go too, and says what for ([`WordApp::open_work`]). The end of the Windows
 //! session asks nothing at all: what can be written then is written
 //! ([`WordApp::save_for_session_end`]).
 
@@ -223,11 +223,11 @@ impl Open<'_> {
 }
 
 impl WordApp {
-    /// The update card for this frame (`show` is [`Updater::show_if`]).
-    pub(crate) fn update_step(&mut self, ctx: &egui::Context, show: impl FnOnce(&mut Updater, &egui::Context, bool) -> Action) {
+    /// The update card for this frame (`show` is [`Updater::show_unless`]).
+    pub(crate) fn update_step(&mut self, ctx: &egui::Context, show: impl FnOnce(&mut Updater, &egui::Context, Option<&str>) -> Action) {
         // The restart helper is scheduled before the app closes, so no update starts over open work.
-        let can_start = !self.holds_open_work(ctx, Instant::now());
-        match show(&mut self.updates_rt.updater, ctx, can_start) {
+        let held_by = self.open_work(ctx, Instant::now());
+        match show(&mut self.updates_rt.updater, ctx, held_by) {
             Action::OpenUrl(url) => ctx.open_url(egui::OpenUrl::new_tab(url)),
             // The whole app, not the window the card is in: a close of one of several windows closes
             // only that one, and the update would wait for the others. The guarded path asks about
@@ -353,11 +353,12 @@ impl WordApp {
         ctx.request_repaint_after(Duration::from_secs_f64(left / 1000.0));
     }
 
-    /// Whether closing the app now would lose something the person started. Each line ends by itself in
+    /// What the person started that closing the app now would lose, in the words the update's card refuses with: what to do
+    /// about it, the nearest to them first. `None`: nothing. Each line ends by itself in
     /// a bounded time or is on the screen for the person to end: what can stay for good out of sight is
     /// not here, or an update would never install and nobody would know why. What a close loses all the
     /// same is in `AGENTS.md`.
-    pub(crate) fn holds_open_work(&mut self, ctx: &egui::Context, now: Instant) -> bool {
+    pub(crate) fn open_work(&mut self, ctx: &egui::Context, now: Instant) -> Option<&'static str> {
         let says = self.background_work();
         let working = self.closing_progress.moving(says, now);
         // A stroke of ink, a drag or a slider; text being typed in a pane, which the click on the card
@@ -365,7 +366,17 @@ impl WordApp {
         let hands = ctx.input(|i| i.pointer.any_down()) || ctx.text_edit_focused();
         // The app does not close while it prints either: it says so and stays.
         let printing = self.printing.busy();
-        self.has_unsaved_documents() || printing || working || hands || self.asking()
+        if self.asking() {
+            Some(tl!("Answer or close the open dialog first; the update restarts the app."))
+        } else if hands {
+            Some(tl!("Finish or cancel what you are drawing or typing first; the update restarts the app."))
+        } else if self.has_unsaved_documents() {
+            Some(tl!("Save or close your documents first; the update restarts the app."))
+        } else if printing || working {
+            Some(tl!("Wait for the work in progress to finish first; the update restarts the app."))
+        } else {
+            None
+        }
     }
 
     /// Something typed, chosen or asked waits for the person, in any window.

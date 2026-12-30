@@ -2003,3 +2003,9 @@
 	Set As Default for New Documents	Постави као подразумевано за нове документе
 	Setting the default changes this document too.	Постављање подразумеваног језика мења и овај документ.
 	Find “{text}” in the document	Пронађи „{text}“ у документу
+	Not sent	Није послато
+	Something is still being edited. Finish or cancel it, then close.	Нешто се још уређује. Довршите то или одустаните, па затворите.
+	Answer or close the open dialog first; the update restarts the app.	Прво одговорите на отворени дијалог или га затворите; ажурирање поново покреће апликацију.
+	Finish or cancel what you are drawing or typing first; the update restarts the app.	Прво завршите или откажите оно што цртате или куцате; ажурирање поново покреће апликацију.
+	Save or close your documents first; the update restarts the app.	Прво сачувајте или затворите документе; ажурирање поново покреће апликацију.
+	Wait for the work in progress to finish first; the update restarts the app.	Прво сачекајте да се заврши посао који је у току; ажурирање поново покреће апликацију.

@@ -2482,3 +2482,9 @@ preview	Title	Titel
 	Set As Default for New Documents	Angiv som standard for nye dokumenter
 	Setting the default changes this document too.	Når du angiver standarden, ændres dette dokument også.
 	Find “{text}” in the document	Søg efter “{text}” i dokumentet
+	Not sent	Ikke sendt
+	Something is still being edited. Finish or cancel it, then close.	Noget er stadig ved at blive redigeret. Afslut eller annuller det, og luk derefter.
+	Answer or close the open dialog first; the update restarts the app.	Besvar eller luk først den åbne dialogboks; opdateringen genstarter appen.
+	Finish or cancel what you are drawing or typing first; the update restarts the app.	Afslut eller annuller først det, du tegner eller skriver; opdateringen genstarter appen.
+	Save or close your documents first; the update restarts the app.	Gem eller luk først dine dokumenter; opdateringen genstarter appen.
+	Wait for the work in progress to finish first; the update restarts the app.	Vent først på, at det igangværende arbejde bliver færdigt; opdateringen genstarter appen.

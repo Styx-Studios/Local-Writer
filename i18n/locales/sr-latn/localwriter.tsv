@@ -2038,3 +2038,9 @@
 	Set As Default for New Documents	Postavi kao podrazumevano za nove dokumente
 	Setting the default changes this document too.	Postavljanje podrazumevanog jezika menja i ovaj dokument.
 	Find “{text}” in the document	Pronađi „{text}“ u dokumentu
+	Not sent	Nije poslato
+	Something is still being edited. Finish or cancel it, then close.	Nešto se još uređuje. Dovršite to ili odustanite, pa zatvorite.
+	Answer or close the open dialog first; the update restarts the app.	Prvo odgovorite na otvoreni dijalog ili ga zatvorite; ažuriranje ponovo pokreće aplikaciju.
+	Finish or cancel what you are drawing or typing first; the update restarts the app.	Prvo dovršite ili odbacite ono što crtate ili kucate; ažuriranje ponovo pokreće aplikaciju.
+	Save or close your documents first; the update restarts the app.	Prvo sačuvajte ili zatvorite dokumente; ažuriranje ponovo pokreće aplikaciju.
+	Wait for the work in progress to finish first; the update restarts the app.	Prvo sačekajte da se rad u toku završi; ažuriranje ponovo pokreće aplikaciju.

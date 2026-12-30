@@ -2833,3 +2833,9 @@ preview	Title	Titlu
 	Follow the Interface Language	Urmează limba interfeței
 	Set As Default for New Documents	Setare ca implicită pentru documente noi
 	Setting the default changes this document too.	Setarea limbii implicite schimbă și acest document.
+	Not sent	Netrimis
+	Something is still being edited. Finish or cancel it, then close.	Ceva este încă în curs de editare. Terminați sau anulați, apoi închideți.
+	Answer or close the open dialog first; the update restarts the app.	Răspundeți mai întâi la dialogul deschis sau închideți-l; actualizarea repornește aplicația.
+	Finish or cancel what you are drawing or typing first; the update restarts the app.	Terminați sau anulați mai întâi ceea ce desenați sau scrieți; actualizarea repornește aplicația.
+	Save or close your documents first; the update restarts the app.	Salvați sau închideți mai întâi documentele; actualizarea repornește aplicația.
+	Wait for the work in progress to finish first; the update restarts the app.	Așteptați mai întâi să se termine lucrul în curs; actualizarea repornește aplicația.

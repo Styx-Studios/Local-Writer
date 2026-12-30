@@ -2023,3 +2023,9 @@
 	Set As Default for New Documents	Määra uute dokumentide vaikekeeleks
 	Setting the default changes this document too.	Vaikekeele määramine muudab ka seda dokumenti.
 	Find “{text}” in the document	Otsi dokumendist „{text}“
+	Not sent	Saatmata
+	Something is still being edited. Finish or cancel it, then close.	Midagi on veel muutmisel. Lõpeta või tühista see ja sulge siis.
+	Answer or close the open dialog first; the update restarts the app.	Vasta kõigepealt avatud dialoogile või sulge see; värskendus taaskäivitab rakenduse.
+	Finish or cancel what you are drawing or typing first; the update restarts the app.	Lõpeta või tühista kõigepealt pooleliolev joonistamine või tippimine; värskendus taaskäivitab rakenduse.
+	Save or close your documents first; the update restarts the app.	Salvesta või sulge kõigepealt oma dokumendid; värskendus taaskäivitab rakenduse.
+	Wait for the work in progress to finish first; the update restarts the app.	Oota kõigepealt, kuni pooleliolev töö lõpeb; värskendus taaskäivitab rakenduse.

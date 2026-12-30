@@ -2427,3 +2427,9 @@ preview	Title	Esempio
 	Follow the Interface Language	Segui la lingua dell’interfaccia
 	Set As Default for New Documents	Imposta come predefinita per i nuovi documenti
 	Setting the default changes this document too.	Impostare la lingua predefinita cambia anche questo documento.
+	Not sent	Non inviato
+	Something is still being edited. Finish or cancel it, then close.	C'è ancora una modifica in corso. Completala o annullala, poi chiudi.
+	Answer or close the open dialog first; the update restarts the app.	Rispondi prima alla finestra di dialogo aperta o chiudila; l’aggiornamento riavvia l’app.
+	Finish or cancel what you are drawing or typing first; the update restarts the app.	Termina o annulla prima ciò che stai disegnando o scrivendo; l’aggiornamento riavvia l’app.
+	Save or close your documents first; the update restarts the app.	Salva o chiudi prima i tuoi documenti; l’aggiornamento riavvia l’app.
+	Wait for the work in progress to finish first; the update restarts the app.	Attendi prima la fine del lavoro in corso; l’aggiornamento riavvia l’app.

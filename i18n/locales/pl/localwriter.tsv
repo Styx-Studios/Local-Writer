@@ -2432,3 +2432,9 @@ preview	Title	Tytuł
 	Follow the Interface Language	Używaj języka interfejsu
 	Set As Default for New Documents	Ustaw jako domyślny dla nowych dokumentów
 	Setting the default changes this document too.	Ustawienie języka domyślnego zmienia też ten dokument.
+	Not sent	Niewysłane
+	Something is still being edited. Finish or cancel it, then close.	Coś jest jeszcze edytowane. Zakończ lub anuluj edycję, a potem zamknij.
+	Answer or close the open dialog first; the update restarts the app.	Najpierw odpowiedz na otwarte okno dialogowe lub je zamknij; aktualizacja uruchamia aplikację ponownie.
+	Finish or cancel what you are drawing or typing first; the update restarts the app.	Najpierw dokończ lub anuluj to, co rysujesz lub wpisujesz; aktualizacja uruchamia aplikację ponownie.
+	Save or close your documents first; the update restarts the app.	Najpierw zapisz lub zamknij swoje dokumenty; aktualizacja uruchamia aplikację ponownie.
+	Wait for the work in progress to finish first; the update restarts the app.	Najpierw poczekaj na zakończenie trwającej pracy; aktualizacja uruchamia aplikację ponownie.

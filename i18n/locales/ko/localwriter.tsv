@@ -2328,3 +2328,9 @@ preview	Title	제목
 	Find “{text}” in the document	문서에서 “{text}” 찾기
 	Set Proofing Language…	교정 언어 설정…
 	Language Preferences…	언어 기본 설정…
+	Not sent	보내지 않음
+	Something is still being edited. Finish or cancel it, then close.	아직 편집 중인 항목이 있습니다. 완료하거나 취소한 후 닫으세요.
+	Answer or close the open dialog first; the update restarts the app.	먼저 열려 있는 대화 상자에 응답하거나 닫으세요. 업데이트하면 앱이 다시 시작됩니다.
+	Finish or cancel what you are drawing or typing first; the update restarts the app.	먼저 그리거나 입력 중인 내용을 완료하거나 취소하세요. 업데이트하면 앱이 다시 시작됩니다.
+	Save or close your documents first; the update restarts the app.	먼저 문서를 저장하거나 닫으세요. 업데이트하면 앱이 다시 시작됩니다.
+	Wait for the work in progress to finish first; the update restarts the app.	먼저 진행 중인 작업이 끝날 때까지 기다리세요. 업데이트하면 앱이 다시 시작됩니다.

@@ -2487,3 +2487,9 @@ template	Letter	Thư
 	Follow the Interface Language	Theo ngôn ngữ giao diện
 	Set As Default for New Documents	Đặt làm mặc định cho tài liệu mới
 	Setting the default changes this document too.	Đặt mặc định cũng thay đổi tài liệu này.
+	Not sent	Chưa gửi
+	Something is still being edited. Finish or cancel it, then close.	Vẫn còn nội dung đang được chỉnh sửa. Hãy hoàn tất hoặc hủy, rồi đóng.
+	Answer or close the open dialog first; the update restarts the app.	Trước tiên hãy trả lời hoặc đóng hộp thoại đang mở; bản cập nhật sẽ khởi động lại ứng dụng.
+	Finish or cancel what you are drawing or typing first; the update restarts the app.	Trước tiên hãy hoàn tất hoặc hủy những gì bạn đang vẽ hoặc nhập; bản cập nhật sẽ khởi động lại ứng dụng.
+	Save or close your documents first; the update restarts the app.	Trước tiên hãy lưu hoặc đóng các tài liệu của bạn; bản cập nhật sẽ khởi động lại ứng dụng.
+	Wait for the work in progress to finish first; the update restarts the app.	Trước tiên hãy chờ công việc đang chạy hoàn tất; bản cập nhật sẽ khởi động lại ứng dụng.

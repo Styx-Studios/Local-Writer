@@ -2105,3 +2105,9 @@
 	Set As Default for New Documents	Definir como padrão para novos documentos
 	Setting the default changes this document too.	Definir o padrão também muda este documento.
 	Find “{text}” in the document	Localizar “{text}” no documento
+	Not sent	Não enviado
+	Something is still being edited. Finish or cancel it, then close.	Algo ainda está sendo editado. Conclua ou cancele e depois feche.
+	Answer or close the open dialog first; the update restarts the app.	Responda ou feche primeiro a caixa de diálogo aberta; a atualização reinicia o app.
+	Finish or cancel what you are drawing or typing first; the update restarts the app.	Termine ou cancele primeiro o que você está desenhando ou digitando; a atualização reinicia o app.
+	Save or close your documents first; the update restarts the app.	Salve ou feche seus documentos primeiro; a atualização reinicia o app.
+	Wait for the work in progress to finish first; the update restarts the app.	Espere primeiro o trabalho em andamento terminar; a atualização reinicia o app.

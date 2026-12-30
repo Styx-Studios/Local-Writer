@@ -2395,3 +2395,9 @@ preview	Title	Ukázka
 	Set As Default for New Documents	Nastavit jako výchozí pro nové dokumenty
 	Setting the default changes this document too.	Nastavení výchozího jazyka změní i tento dokument.
 	Find “{text}” in the document	Najít „{text}“ v dokumentu
+	Not sent	Neodesláno
+	Something is still being edited. Finish or cancel it, then close.	Něco se ještě upravuje. Dokončete nebo zrušte úpravu a pak zavřete.
+	Answer or close the open dialog first; the update restarts the app.	Nejprve odpovězte na otevřené dialogové okno nebo je zavřete; aktualizace aplikaci restartuje.
+	Finish or cancel what you are drawing or typing first; the update restarts the app.	Nejprve dokončete nebo zrušte to, co kreslíte nebo píšete; aktualizace aplikaci restartuje.
+	Save or close your documents first; the update restarts the app.	Nejprve uložte nebo zavřete své dokumenty; aktualizace aplikaci restartuje.
+	Wait for the work in progress to finish first; the update restarts the app.	Nejprve počkejte na dokončení probíhající práce; aktualizace aplikaci restartuje.

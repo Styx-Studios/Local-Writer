@@ -55,15 +55,15 @@ fn another_window(app: &mut WordApp) {
 }
 
 /// One turn of the update card, with `answer` in the place of the real card's. Returns what the card was
-/// told about closing the app, and what the windows were asked.
-fn update_step(app: &mut WordApp, input: egui::RawInput, answer: Action) -> (bool, Vec<egui::ViewportCommand>) {
+/// told about closing the app (what holds it, or `None`), and what the windows were asked.
+fn card_step(app: &mut WordApp, input: egui::RawInput, answer: Action) -> (Option<String>, Vec<egui::ViewportCommand>) {
     let ctx = egui::Context::default();
     let mut answer = Some(answer);
     let mut told = None;
     let mut output = ctx.run_ui(input, |ui| {
         if let Some(answer) = answer.take() {
-            app.update_step(ui.ctx(), |_, _, can_start| {
-                told = Some(can_start);
+            app.update_step(ui.ctx(), |_, _, held_by| {
+                told = Some(held_by.map(str::to_string));
                 answer
             });
         }
@@ -73,6 +73,12 @@ fn update_step(app: &mut WordApp, input: egui::RawInput, answer: Action) -> (boo
     // egui itself tells the window its theme in the first frame.
     let theirs = |command: &egui::ViewportCommand| matches!(command, egui::ViewportCommand::SetTheme(_));
     (told.unwrap(), output.viewport_output.into_values().flat_map(|view| view.commands).filter(|c| !theirs(c)).collect())
+}
+
+/// [`card_step`] as whether the app may close.
+fn update_step(app: &mut WordApp, input: egui::RawInput, answer: Action) -> (bool, Vec<egui::ViewportCommand>) {
+    let (held_by, commands) = card_step(app, input, answer);
+    (held_by.is_none(), commands)
 }
 
 fn can_close(app: &mut WordApp) -> bool {
@@ -212,17 +218,17 @@ fn work_that_stopped_moving_holds_an_update_for_a_while_only() {
     let minutes = |n: u64| start + Duration::from_secs(n * 60);
     let (stream, deltas, done) = Stream::by_hand();
     app.ai.ask_for_test(stream);
-    assert!(app.holds_open_work(&ctx, start) && app.holds_open_work(&ctx, minutes(9)));
+    assert!(app.open_work(&ctx, start).is_some() && app.open_work(&ctx, minutes(9)).is_some());
     deltas.send("One more sentence.".into()).unwrap();
     app.ai.poll(&mut app.session);
-    assert!(app.holds_open_work(&ctx, minutes(12)) && app.holds_open_work(&ctx, minutes(21)), "it moved at 12");
-    assert!(!app.holds_open_work(&ctx, minutes(23)), "nothing new in 11 minutes");
+    assert!(app.open_work(&ctx, minutes(12)).is_some() && app.open_work(&ctx, minutes(21)).is_some(), "it moved at 12");
+    assert!(!app.open_work(&ctx, minutes(23)).is_some(), "nothing new in 11 minutes");
     done.send(Ok("One more sentence.".into())).unwrap();
     app.ai.poll(&mut app.session);
-    assert!(!app.holds_open_work(&ctx, minutes(24)));
+    assert!(!app.open_work(&ctx, minutes(24)).is_some());
     // The next piece of work starts anew.
     app.zotero.busy = Some(localwriter_zotero::client::Command::Refresh);
-    assert!(app.holds_open_work(&ctx, minutes(25)));
+    assert!(app.open_work(&ctx, minutes(25)).is_some());
 }
 
 #[test]
@@ -233,6 +239,29 @@ fn an_update_waits_for_a_drag_only_while_the_button_is_down() {
     let input = |events| egui::RawInput { events, ..Default::default() };
     assert!(!update_step(&mut app, input(vec![egui::Event::PointerMoved(pos), button(true)]), Action::None).0);
     assert!(update_step(&mut app, input(vec![egui::Event::PointerMoved(pos), button(true), button(false)]), Action::None).0);
+}
+
+/// The card says what to do, and not "save your documents" whatever it is.
+#[test]
+fn an_update_says_what_it_waits_for() {
+    let says = |app: &mut WordApp, input| card_step(app, input, Action::None).0.unwrap();
+    let mut held = app();
+    let pressed = egui::RawInput {
+        events: vec![egui::Event::PointerButton {
+            pos: egui::pos2(10.0, 10.0),
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: Default::default(),
+        }],
+        ..Default::default()
+    };
+    assert!(says(&mut held, pressed).starts_with("Finish or cancel what you are drawing or typing first"));
+    held.zotero.busy = Some(localwriter_zotero::client::Command::Refresh);
+    assert!(says(&mut held, Default::default()).starts_with("Wait for the work in progress to finish first"));
+    change(&mut held);
+    assert!(says(&mut held, Default::default()).starts_with("Save or close your documents first"));
+    held.dialog = Dialog::open("bookmark", &mut held);
+    assert!(says(&mut held, Default::default()).starts_with("Answer or close the open dialog first"));
 }
 
 // ── The close itself ────────────────────────────────────────────────────────────────────────────────────
@@ -314,7 +343,7 @@ fn the_update_card_of_the_frame_refuses_over_an_unsaved_document() {
     h.run_steps(3);
     h.get_by_label("UPDATE AND RESTART").click();
     h.run_steps(3);
-    h.get_by_label_contains("Save or close your open work first");
+    h.get_by_label_contains("Save or close your documents first");
     assert!(h.state().session.dirty && !h.state().quit_requested);
 }
 

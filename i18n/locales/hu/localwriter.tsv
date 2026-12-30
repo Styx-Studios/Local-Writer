@@ -2412,3 +2412,9 @@
 	Set As Default for New Documents	Beállítás alapértelmezettként az új dokumentumokhoz
 	Setting the default changes this document too.	Az alapértelmezés beállítása ezt a dokumentumot is módosítja.
 	Find “{text}” in the document	„{text}” keresése a dokumentumban
+	Not sent	Nincs elküldve
+	Something is still being edited. Finish or cancel it, then close.	Valami még szerkesztés alatt áll. Fejezze be vagy vonja vissza, majd zárja be.
+	Answer or close the open dialog first; the update restarts the app.	Először válaszoljon a nyitott párbeszédpanelre, vagy zárja be; a frissítés újraindítja az alkalmazást.
+	Finish or cancel what you are drawing or typing first; the update restarts the app.	Először fejezze be vagy vesse el, amit éppen rajzol vagy gépel; a frissítés újraindítja az alkalmazást.
+	Save or close your documents first; the update restarts the app.	Először mentse vagy zárja be a dokumentumait; a frissítés újraindítja az alkalmazást.
+	Wait for the work in progress to finish first; the update restarts the app.	Először várja meg, amíg a folyamatban lévő munka befejeződik; a frissítés újraindítja az alkalmazást.

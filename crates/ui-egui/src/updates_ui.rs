@@ -66,7 +66,7 @@ pub(crate) fn tick(app: &mut WordApp, ctx: &egui::Context) {
 }
 
 pub(crate) fn show(app: &mut WordApp, ctx: &egui::Context) {
-    app.update_step(ctx, Updater::show_if);
+    app.update_step(ctx, Updater::show_unless);
     // The window answers Help ▸ Check for Updates, so it follows the updater's status.
     let rt = &mut app.updates_rt;
     (rt.manual_window_open, rt.status_message) = match rt.updater.status() {

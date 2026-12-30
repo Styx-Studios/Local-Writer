@@ -2836,3 +2836,9 @@ preview	Title	სათაური
 	Follow the Interface Language	ინტერფეისის ენის მიყოლა
 	Set As Default for New Documents	ახალი დოკუმენტებისთვის ნაგულისხმევად დაყენება
 	Setting the default changes this document too.	ნაგულისხმევის დაყენება ამ დოკუმენტსაც ცვლის.
+	Not sent	არ არის გაგზავნილი
+	Something is still being edited. Finish or cancel it, then close.	რაღაც ჯერ კიდევ რედაქტირდება. დაასრულეთ ან გააუქმეთ, შემდეგ დახურეთ.
+	Answer or close the open dialog first; the update restarts the app.	ჯერ უპასუხეთ გახსნილ დიალოგს ან დახურეთ ის; განახლება აპს გადატვირთავს.
+	Finish or cancel what you are drawing or typing first; the update restarts the app.	ჯერ დაასრულეთ ან გააუქმეთ ის, რასაც ხატავთ ან წერთ; განახლება აპს გადატვირთავს.
+	Save or close your documents first; the update restarts the app.	ჯერ შეინახეთ ან დახურეთ დოკუმენტები; განახლება აპს გადატვირთავს.
+	Wait for the work in progress to finish first; the update restarts the app.	ჯერ დაელოდეთ მიმდინარე სამუშაოს დასრულებას; განახლება აპს გადატვირთავს.

@@ -2408,3 +2408,9 @@
 	Set As Default for New Documents	Задаване по подразбиране за нови документи
 	Setting the default changes this document too.	Задаването по подразбиране променя и този документ.
 	Find “{text}” in the document	Търсене на „{text}“ в документа
+	Not sent	Неизпратено
+	Something is still being edited. Finish or cancel it, then close.	Нещо все още се редактира. Завършете или отменете редакцията, след това затворете.
+	Answer or close the open dialog first; the update restarts the app.	Първо отговорете на отворения диалогов прозорец или го затворете; актуализацията рестартира приложението.
+	Finish or cancel what you are drawing or typing first; the update restarts the app.	Първо завършете или отменете това, което чертаете или въвеждате; актуализацията рестартира приложението.
+	Save or close your documents first; the update restarts the app.	Първо запазете или затворете документите си; актуализацията рестартира приложението.
+	Wait for the work in progress to finish first; the update restarts the app.	Първо изчакайте текущата работа да приключи; актуализацията рестартира приложението.

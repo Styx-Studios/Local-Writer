@@ -2166,3 +2166,9 @@
 	Set As Default for New Documents	新しい文書の既定に設定
 	Setting the default changes this document too.	既定に設定すると、この文書も変更されます。
 	Find “{text}” in the document	文書内で「{text}」を検索
+	Not sent	未送信
+	Something is still being edited. Finish or cancel it, then close.	まだ編集中のものがあります。完了またはキャンセルしてから閉じてください。
+	Answer or close the open dialog first; the update restarts the app.	先に開いているダイアログに回答するか閉じてください。アップデートするとアプリが再起動します。
+	Finish or cancel what you are drawing or typing first; the update restarts the app.	先に描画中または入力中の内容を確定するかキャンセルしてください。アップデートするとアプリが再起動します。
+	Save or close your documents first; the update restarts the app.	先にドキュメントを保存するか閉じてください。アップデートするとアプリが再起動します。
+	Wait for the work in progress to finish first; the update restarts the app.	先に進行中の処理が終わるまでお待ちください。アップデートするとアプリが再起動します。

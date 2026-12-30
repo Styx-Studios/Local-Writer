@@ -2663,3 +2663,9 @@ preview	Title	Naslov
 	Follow the Interface Language	Uporabljaj jezik vmesnika
 	Set As Default for New Documents	Nastavi kot privzeto za nove dokumente
 	Setting the default changes this document too.	Nastavitev privzetega jezika spremeni tudi ta dokument.
+	Not sent	Ni poslano
+	Something is still being edited. Finish or cancel it, then close.	Nekaj se še ureja. Dokončajte ali prekličite, nato zaprite.
+	Answer or close the open dialog first; the update restarts the app.	Najprej odgovorite na odprto pogovorno okno ali ga zaprite; posodobitev znova zažene program.
+	Finish or cancel what you are drawing or typing first; the update restarts the app.	Najprej dokončajte ali prekličite, kar rišete ali tipkate; posodobitev znova zažene program.
+	Save or close your documents first; the update restarts the app.	Najprej shranite ali zaprite svoje dokumente; posodobitev znova zažene program.
+	Wait for the work in progress to finish first; the update restarts the app.	Najprej počakajte, da se delo v teku konča; posodobitev znova zažene program.
