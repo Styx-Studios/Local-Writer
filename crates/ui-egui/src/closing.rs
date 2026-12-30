@@ -9,12 +9,15 @@
 //! session asks nothing at all: what can be written then is written
 //! ([`WordApp::save_for_session_end`]).
 
+use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::time::{Duration, Instant};
 
 use craft_update::updater::{Action, Updater};
 use localwriter_engine::recovery::SessionEndCopies;
 
-use crate::{WordApp, colors, dialogs::Dialog, dialogs_review::RestrictPane, file_browser, panes};
+use crate::dialogs_insert::InsertDialog;
+use crate::dialogs_review::{RestrictPane, ReviewDialog};
+use crate::{WordApp, colors, dialogs::Dialog, file_browser, panes};
 
 /// How long background work that reports nothing new still holds an update. It should end by itself; a
 /// server or a program that never answers must not hold every update from then on.
@@ -44,13 +47,81 @@ impl Progress {
 /// The passes in which a dialog settles what it shows: it measures, and gives the keyboard to a control.
 const SETTLES: u8 = 3;
 
+/// Takes what a dialog holds without keeping a copy of it.
+struct Digest(DefaultHasher);
+
+impl std::fmt::Write for Digest {
+    fn write_str(&mut self, s: &str) -> std::fmt::Result {
+        self.0.write(s.as_bytes());
+        Ok(())
+    }
+}
+
+impl Digest {
+    fn add(&mut self, held: &dyn std::fmt::Debug) {
+        if std::fmt::Write::write_fmt(self, format_args!("{held:?};")).is_err() {
+            // Another number than any other time: what can't be told counts as changed.
+            Instant::now().hash(&mut self.0);
+        }
+    }
+}
+
+/// What a close would lose of `dialog`, as a number to compare. Not the page of it that shows, what is picked or looked for
+/// in its lists, nor what it was given to work on: Paste Special carries the clipboard, which can be megabytes.
+fn content(dialog: &Dialog) -> u64 {
+    let mut held = Digest(DefaultHasher::new());
+    match dialog {
+        Dialog::PasteSpecial { choice, .. } => choice.hash(&mut held.0),
+        // A list of thousands of people.
+        Dialog::RecipientList { fields, rows, filter, .. } => {
+            (fields, rows).hash(&mut held.0);
+            held.add(&(&filter.rules, &filter.sort));
+        }
+        Dialog::Paragraph { .. } => {
+            let mut dialog = dialog.clone();
+            if let Dialog::Paragraph { tab, .. } = &mut dialog {
+                *tab = 0;
+            }
+            held.add(&dialog);
+        }
+        Dialog::Borders { form } => {
+            let mut form = form.clone();
+            form.tab = 0;
+            held.add(&form);
+        }
+        Dialog::Link { url, text, pick, .. } => held.add(&(url, text, pick)),
+        Dialog::Bookmark { name, .. } => name.hash(&mut held.0),
+        Dialog::TableStyle { name, based_on, regions, .. } => held.add(&(name, based_on, regions)),
+        Dialog::DefineList { form } => held.add(&form.levels),
+        Dialog::Insert(form) => match &**form {
+            InsertDialog::Symbol(f) => held.add(&(&f.font, f.selected, f.special)),
+            _ => held.add(form),
+        },
+        Dialog::Review(form) => match &**form {
+            ReviewDialog::AutoCorrect(f) => held.add(&(&f.options, &f.from, &f.to, &f.exception)),
+            ReviewDialog::Compare(_) => held.add(form),
+        },
+        // What these change is changed at once; only what is being typed waits.
+        Dialog::CustomizeKeyboard { form } => form.pressed.hash(&mut held.0),
+        Dialog::CustomizeRibbon { form } => form.renaming.hash(&mut held.0),
+        Dialog::Organizer { form } => form.rename.hash(&mut held.0),
+        Dialog::CustomProperties(form) => {
+            // A click on a row fills the boxes with it.
+            let row = form.props.get(form.selected).is_some_and(|p| p.name == form.name && p.value == form.value);
+            held.add(&(&form.props, (!row).then_some((&form.name, &form.value))));
+        }
+        _ => held.add(dialog),
+    }
+    held.0.finish()
+}
+
 /// What a person began in one window and a close of it would lose.
 #[derive(Default)]
 pub(crate) struct Begun {
     /// The dialog that is up, and what it held as it came up.
     dialog: Option<egui::Id>,
     passes: u8,
-    was: String,
+    was: u64,
     /// The last pass ended with the keyboard in a text field, the page aside.
     pub(crate) field: bool,
     /// A close was asked for: the next pass draws no menu and no list.
@@ -80,30 +151,40 @@ impl Begun {
             self.passes = SETTLES;
             return;
         }
-        self.was = format!("{dialog:?}");
+        if compared(dialog) {
+            self.was = content(dialog);
+        }
         self.passes += 1;
     }
 
     /// No dialog is up.
     pub(crate) fn no_dialog(&mut self) {
         (self.dialog, self.passes) = (None, 0);
-        self.was.clear();
     }
 
     /// Whether the person changed something in `dialog` that a close would lose.
     fn changed(&self, dialog: &Dialog) -> bool {
         match dialog {
-            // The question of a close itself; and what is looked for, or typed to open something, is no work.
-            Dialog::SaveChanges { .. }
+            // A password is never written, not even here.
+            Dialog::EncryptPassword { password, confirm, .. } => !password.is_empty() || !confirm.is_empty(),
+            _ => compared(dialog) && self.passes > 0 && self.was != content(dialog),
+        }
+    }
+}
+
+/// Whether what `dialog` held as it came up says that a person changed it. Not the question of a close itself; and what is
+/// looked for, or typed to open something, is no work.
+fn compared(dialog: &Dialog) -> bool {
+    let other = matches!(
+        dialog,
+        Dialog::SaveChanges { .. }
             | Dialog::Find { .. }
             | Dialog::FindRecipient { .. }
             | Dialog::SelectTable { .. }
-            | Dialog::Password { .. } => false,
-            // A password is never written, not even here.
-            Dialog::EncryptPassword { password, confirm, .. } => !password.is_empty() || !confirm.is_empty(),
-            _ => holds(dialog) && self.passes > 0 && self.was != format!("{dialog:?}"),
-        }
-    }
+            | Dialog::Password { .. }
+            | Dialog::EncryptPassword { .. }
+    );
+    holds(dialog) && !other
 }
 
 /// What a person closes.

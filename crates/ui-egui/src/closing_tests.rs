@@ -440,6 +440,138 @@ fn a_changed_dialog_holds_the_close_and_says_so() {
     }
 }
 
+/// Another page of a dialog, or another row of its list, is no change: the close goes on. What is set on any page is.
+#[test]
+fn looking_around_in_a_dialog_does_not_hold_the_close() {
+    type Turn = fn(&mut Dialog);
+    let cases: [(&str, Turn, Turn); 7] = [
+        (
+            "paragraph",
+            |d| {
+                if let Dialog::Paragraph { tab, .. } = d {
+                    *tab = 1
+                }
+            },
+            |d| {
+                if let Dialog::Paragraph { keep_next, .. } = d {
+                    *keep_next = !*keep_next;
+                }
+            },
+        ),
+        (
+            "borders",
+            |d| {
+                if let Dialog::Borders { form } = d {
+                    form.tab = 2
+                }
+            },
+            |d| {
+                if let Dialog::Borders { form } = d {
+                    form.fill = "FF0000".into();
+                }
+            },
+        ),
+        (
+            "link",
+            |d| {
+                if let Dialog::Link { place, targets, .. } = d {
+                    (*place, *targets) = (true, Some(json!([])));
+                }
+            },
+            |d| {
+                if let Dialog::Link { url, .. } = d {
+                    url.push_str("example.org");
+                }
+            },
+        ),
+        (
+            "bookmark",
+            |d| {
+                if let Dialog::Bookmark { by_location, .. } = d {
+                    *by_location = !*by_location
+                }
+            },
+            |d| {
+                if let Dialog::Bookmark { name, .. } = d {
+                    name.push_str("Chapter");
+                }
+            },
+        ),
+        (
+            "symbol",
+            |d| {
+                if let Dialog::Insert(form) = d
+                    && let InsertDialog::Symbol(f) = &mut **form
+                {
+                    f.tab = 1
+                }
+            },
+            |d| {
+                if let Dialog::Insert(form) = d
+                    && let InsertDialog::Symbol(f) = &mut **form
+                {
+                    f.special = 3
+                }
+            },
+        ),
+        (
+            "autoCorrect",
+            |d| {
+                if let Dialog::Review(form) = d
+                    && let ReviewDialog::AutoCorrect(f) = &mut **form
+                {
+                    f.tab = 1
+                }
+            },
+            |d| {
+                if let Dialog::Review(form) = d
+                    && let ReviewDialog::AutoCorrect(f) = &mut **form
+                {
+                    f.from.push_str("teh")
+                }
+            },
+        ),
+        (
+            "customProperties",
+            |d| {
+                if let Dialog::CustomProperties(form) = d {
+                    form.select(1)
+                }
+            },
+            |d| {
+                if let Dialog::CustomProperties(form) = d {
+                    form.value.push_str(" and more");
+                }
+            },
+        ),
+    ];
+    for (name, look, change) in cases {
+        let mut app = app();
+        let property = |name: &str| localwriter_doc::CustomProp { name: name.into(), kind: "lpwstr".into(), value: "Value".into() };
+        app.session.doc.custom_props = vec![property("First"), property("Second")];
+        let mut dialog = Dialog::open(name, &mut app).unwrap_or_else(|| panic!("{name}"));
+        let mut begun = Begun::default();
+        begun.see(&egui::Context::default(), egui::Id::unique(name), &dialog);
+        look(&mut dialog);
+        assert!(!begun.changed(&dialog), "{name}: nobody changed anything");
+        change(&mut dialog);
+        assert!(begun.changed(&dialog), "{name}: what was set would be lost");
+    }
+}
+
+/// Paste Special carries the whole clipboard, which is not read to tell whether the person chose something.
+#[test]
+fn the_clipboard_in_paste_special_is_not_read_for_changes() {
+    let dialog = |payload: &str, choice| Dialog::PasteSpecial {
+        formats: vec!["html".into(), "text".into()],
+        choice,
+        payload: json!({"html": payload}),
+        note: String::new(),
+    };
+    assert_eq!(content(&dialog("a", 0)), content(&dialog("another", 0)));
+    assert_ne!(content(&dialog("a", 0)), content(&dialog("a", 1)));
+}
+
 /// Every way to close the document leaves a changed dialog where it is, and closes over one that nobody changed.
 #[test]
 fn no_way_to_close_a_document_takes_a_changed_dialog_with_it() {
