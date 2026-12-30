@@ -440,6 +440,48 @@ fn a_changed_dialog_holds_the_close_and_says_so() {
     }
 }
 
+/// Every way to close the document leaves a changed dialog where it is, and closes over one that nobody changed.
+#[test]
+fn no_way_to_close_a_document_takes_a_changed_dialog_with_it() {
+    type Way = (&'static str, fn(&mut egui_kittest::Harness<'static, WordApp>));
+    let ways: [Way; 3] = [
+        ("Ctrl+W on the page", |h| {
+            h.state_mut().canvas.want_focus = true;
+            h.run_steps(3);
+            h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::W);
+        }),
+        ("File › Close", |h| {
+            run(h.state_mut(), "file.close", json!({}));
+        }),
+        ("the window's button", |h| {
+            let shown = h.state().windows.shown();
+            h.state_mut().close_window(shown);
+        }),
+    ];
+    for (way, close) in ways {
+        for unsaved in [false, true] {
+            let mut h = harness_with_dialog("bookmark");
+            let document = h.state().session.document_id();
+            h.state_mut().session.dirty = unsaved;
+            let Some(Dialog::Bookmark { name, .. }) = &mut h.state_mut().dialog else { panic!("the dialog") };
+            name.push_str("Chapter");
+            close(&mut h);
+            h.run_steps(3);
+            assert!(
+                matches!(&h.state().dialog, Some(Dialog::Bookmark { name, .. }) if name.ends_with("Chapter")),
+                "{way}, unsaved {unsaved}: the dialog is gone"
+            );
+            assert!(h.state().has_document() && h.state().session.is_open(document), "{way}, unsaved {unsaved}: closed");
+            h.get_by_label(HELD);
+        }
+        let mut h = harness_with_dialog("bookmark");
+        h.state_mut().session.dirty = true;
+        close(&mut h);
+        h.run_steps(3);
+        assert!(matches!(h.state().dialog, Some(Dialog::SaveChanges { .. })), "{way}: nobody changed the dialog");
+    }
+}
+
 /// The app does not quit over a dialog changed in another window.
 #[test]
 fn a_dialog_changed_in_another_window_holds_the_app() {

@@ -706,12 +706,11 @@ impl WordApp {
             return;
         }
         self.focus_window(key);
-        if self.held_by_a_dialog(Close::Document) {
-            return;
-        }
         if !self.has_document() {
-            // An empty window beside others: nothing to ask about.
-            let _ = self.close_shown_document();
+            // An empty window beside others: no document to ask about.
+            if !self.held_by_a_dialog(Close::Document) {
+                let _ = self.close_shown_document();
+            }
             return;
         }
         if let Err(e) = self.run("file.close", json!({})) {

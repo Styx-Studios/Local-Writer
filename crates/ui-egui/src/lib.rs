@@ -1063,6 +1063,11 @@ impl WordApp {
     /// Close, Envelopes, Labels and Finish & Merge on a document with unsaved changes first ask
     /// Save / Don't Save / Cancel, and the command runs once that is answered (`ui.saveChanges`).
     pub fn run(&mut self, id: &str, params: Value) -> Result<Value, String> {
+        let closes = id == "file.close" && params.as_object().is_none_or(|p| p.is_empty());
+        // Every way to close a document comes through here: its window's button, the shortcut and File › Close.
+        if closes && self.held_by_a_dialog(closing::Close::Document) {
+            return Ok(json!({"pending": "dialog"}));
+        }
         // Comment text still being typed is written first, so a save or export has it and a
         // close, New or Open counts it as a change (#1348). A draft the document refuses is not
         // part of it: saving and exporting go on without it (the refusal stays on the status
@@ -1087,7 +1092,7 @@ impl WordApp {
             return Ok(json!({"pending": "saveChanges"}));
         }
         // Nothing to ask about, but for what is still in a field.
-        if id == "file.close" && params.as_object().is_none_or(|p| p.is_empty()) && self.waits_for_a_field(closing::Close::Document) {
+        if closes && self.waits_for_a_field(closing::Close::Document) {
             return Ok(json!({"pending": "field"}));
         }
         // The ribbon and context-menu Paste commands send no text: read the system clipboard's, as
