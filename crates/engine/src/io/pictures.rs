@@ -61,7 +61,7 @@ impl<'a> Pictures<'a> {
 impl Folder {
     /// `notes` for `notes.md`, or `notes-2` when a file has that name.
     fn beside(file: &Path) -> Result<Self, String> {
-        let stem = file.file_stem().map(|s| s.to_string_lossy().into_owned()).filter(|s| !s.is_empty()).ok_or("the file has no name")?;
+        let stem = folder_name(&file.file_stem().ok_or("the file has no name")?.to_string_lossy());
         for n in 1..=MAX_NAMES {
             let name = if n == 1 { stem.clone() } else { format!("{stem}-{n}") };
             let path = file.with_file_name(&name);
@@ -77,6 +77,21 @@ impl Folder {
             }
         }
         Err(format!("{}: no free name for the folder of its pictures", file.display()))
+    }
+}
+
+/// The name of the folder for a file named `stem`, one that every system takes as it is written: Windows leaves out the
+/// spaces and dots a name ends with, and the link would lead nowhere, and gives no file the name of a device.
+fn folder_name(stem: &str) -> String {
+    let name = stem.trim_end_matches([' ', '.']);
+    let device = name.split('.').next().unwrap_or(name).trim_end().to_ascii_uppercase();
+    let numbered = |kind: &str| device.strip_prefix(kind).is_some_and(|n| n.len() == 1 && n.bytes().all(|b| b.is_ascii_digit()));
+    if name.is_empty() {
+        "pictures".into()
+    } else if matches!(device.as_str(), "CON" | "PRN" | "AUX" | "NUL") || numbered("COM") || numbered("LPT") {
+        format!("pictures-{name}")
+    } else {
+        name.to_owned()
     }
 }
 
@@ -238,6 +253,31 @@ mod tests {
         assert_eq!(fs::read(t.0.join("list")).unwrap(), b"a file");
         assert_eq!(linked(&path), [picture(3)]);
         assert!(t.0.join("list-2/image1.png").is_file());
+    }
+
+    /// The folder has a name that every system keeps as it is.
+    #[test]
+    fn the_folder_of_the_pictures_has_a_name_windows_takes() {
+        for (stem, name) in [
+            ("notes ", "notes"),
+            ("notes. .", "notes"),
+            ("v1.2", "v1.2"),
+            (".. ", "pictures"),
+            ("con", "pictures-con"),
+            ("Aux.old", "pictures-Aux.old"),
+            ("lpt1", "pictures-lpt1"),
+            ("com10", "com10"),
+            ("console", "console"),
+        ] {
+            assert_eq!(folder_name(stem), name, "{stem:?}");
+        }
+        let t = Temp::new();
+        for name in ["notes .md", "list..md"] {
+            let path = t.0.join(name);
+            crate::io::save_path(&path, &document(&[1])).unwrap();
+            assert_eq!(linked(&path), [picture(1)], "{name}");
+        }
+        assert_eq!(t.files(), ["list..md", "list/image1.png", "notes .md", "notes/image1.png"]);
     }
 
     /// A text with no pictures has no folder.
