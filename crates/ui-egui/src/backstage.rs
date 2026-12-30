@@ -29,11 +29,11 @@ fn back_chevron_c(band_min_x: f32, center_y: f32, fullscreen: bool, content_left
     pos2(band_min_x + x, center_y)
 }
 
-/// Draws the Backstage side menu and the active page. Without a document only the Home, New, Open
-/// and Options pages work, and it handles Back, Escape, Save, Save As and Close routing.
+/// Draws the Backstage side menu and the active page. Without a document only the Home, New, Open,
+/// Recover and Options pages work, and it handles Back, Escape, Save, Save As and Close routing.
 pub fn show(app: &mut WordApp, ui: &mut Ui) {
     let t = Tokens::get(ui.ctx());
-    // No document open (#1129): only the pages that open or create one, and Options.
+    // No document open (#1129): only the pages that open, create or bring back one, and Options.
     let has_document = app.has_document();
     if !has_document && !works_without_document(&app.ui.backstage_page) {
         app.ui.backstage_page = "home".into();
@@ -216,8 +216,13 @@ fn recovery_page(app: &mut WordApp, ui: &mut Ui) {
     ui.add_space(20.0);
     ui.horizontal(|ui| {
         if ui.button(tl!("Continue without restoring")).clicked() {
-            let _ = app.run("ui.backstage", json!({"value": false}));
-            app.canvas.want_focus = true;
+            if app.has_document() {
+                let _ = app.run("ui.backstage", json!({"value": false}));
+                app.canvas.want_focus = true;
+            } else {
+                // The Start screen, which this page took the place of.
+                app.ui.backstage_page = "home".into();
+            }
         }
         if ui.add_enabled(!busy && app.session.recovery_ready(), egui::Button::new(tl!("Refresh"))).clicked() {
             let _ = app.run("file.recover", json!({"refresh": true}));
@@ -227,7 +232,7 @@ fn recovery_page(app: &mut WordApp, ui: &mut Ui) {
 
 /// The Backstage pages that work while no document is open (#1129).
 fn works_without_document(page: &str) -> bool {
-    matches!(page, "home" | "new" | "open" | "options")
+    matches!(page, "home" | "new" | "open" | "recover" | "options")
 }
 
 fn heading(ui: &mut Ui, s: &str) {
@@ -1058,6 +1063,40 @@ mod tests {
         assert!(h.query_by_label("No recovery copies.").is_some());
         drop(h);
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// After a crash the app starts on the Start screen, with no document: the copies come up by themselves, and
+    /// restore, discard and "Continue" all work from there.
+    #[test]
+    fn copies_come_up_over_the_start_screen() {
+        for then in ["Restore", "Discard…", "Continue without restoring"] {
+            let (mut app, root) = recovery_app();
+            assert!(app.start_screen() && !app.has_document());
+            let mut h = recovery_harness(app);
+            settle_recovery(&mut h);
+            assert!(h.state().ui.backstage && h.state().ui.backstage_page == "recover", "the page did not open");
+            h.get_by_label(then).click();
+            if then == "Discard…" {
+                h.run_steps(4);
+                assert!(matches!(h.state().dialog, Some(crate::dialogs::Dialog::DiscardRecovery { .. })));
+                h.get_by_label("Discard").click();
+            }
+            settle_recovery(&mut h);
+            let copies = h.state().session.recovery_documents().len();
+            match then {
+                "Restore" => {
+                    assert!(h.state().has_document() && !h.state().ui.backstage);
+                    assert_eq!(h.state().session.doc.plain_text(localwriter_doc::StoryRef::Body), "Recovered synthetic work");
+                }
+                "Discard…" => assert_eq!((copies, h.state().has_document()), (0, false)),
+                _ => {
+                    assert_eq!((copies, h.state().ui.backstage_page.as_str()), (1, "home"), "the copy stays, on the Start screen");
+                    assert!(h.state().ui.backstage && !h.state().has_document());
+                }
+            }
+            drop(h);
+            let _ = std::fs::remove_dir_all(root);
+        }
     }
 
     #[test]
