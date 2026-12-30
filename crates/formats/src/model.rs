@@ -159,6 +159,8 @@ pub struct Img {
     pub w: f32,
     pub h: f32,
     pub alt: String,
+    /// Where the picture is, for a format that holds only the path to it (Markdown). `None`: nowhere yet.
+    pub link: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -461,6 +463,27 @@ pub struct Meta {
 pub struct Flow {
     pub blocks: Vec<FBlock>,
     pub meta: Meta,
+}
+
+/// Runs `each` on every picture in `blocks`, in the order of the text, until one fails.
+pub fn for_each_picture<E>(blocks: &mut [FBlock], each: &mut dyn FnMut(&mut Img) -> Result<(), E>) -> Result<(), E> {
+    for block in blocks {
+        match block {
+            FBlock::Para(p) => {
+                for inline in &mut p.inlines {
+                    if let Inline::Image(img) = inline {
+                        each(img)?;
+                    }
+                }
+            }
+            FBlock::Table(t) => {
+                for cell in t.rows.iter_mut().flatten() {
+                    for_each_picture(&mut cell.blocks, each)?;
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 /// `inlines` with equations as their linear text (default formatting), for formats that have no
@@ -1175,6 +1198,7 @@ fn flow_paras_in(doc: &Document, p: &Paragraph, keep: Keep) -> Vec<Para> {
                             w: *w,
                             h: *h,
                             alt: alt.to_string(),
+                            link: None,
                         })),
                         None if !alt.is_empty() => buf.push_str(alt),
                         None => {}
@@ -1367,7 +1391,7 @@ pub fn make_img(data: impl Into<Arc<Vec<u8>>>, w: Option<f32>, h: Option<f32>, a
         h *= 468.0 / w;
         w = 468.0;
     }
-    Some(Img { data, ext: ext.to_string(), w: w.clamp(1.0, 1584.0), h: h.clamp(1.0, 1584.0), alt: alt.to_string() })
+    Some(Img { data, ext: ext.to_string(), w: w.clamp(1.0, 1584.0), h: h.clamp(1.0, 1584.0), alt: alt.to_string(), link: None })
 }
 
 const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";

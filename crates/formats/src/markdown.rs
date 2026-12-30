@@ -1617,8 +1617,8 @@ fn inlines_md_impl(inlines: &[Inline], in_table: bool) -> String {
                 }
             }
             Inline::Image(img) => {
-                let name = format!("image.{}", img.ext);
-                pieces.push((String::new(), Fmt::default(), Some(format!("![{}]({})", escape(&img.alt), name))));
+                let link = img.link.as_deref().map_or_else(|| format!("image.{}", img.ext), link_target);
+                pieces.push((String::new(), Fmt::default(), Some(format!("![{}]({link})", escape(&img.alt)))));
             }
             Inline::Anchor(a) => {
                 let safe: String = a.chars().filter(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '.' | ':')).collect();
@@ -1778,9 +1778,22 @@ fn table_md(t: &FTable, out: &mut Vec<String>) {
     }
 }
 
-/// Markdown text of a document.
+/// Markdown text of a document. Its pictures have a name and are nowhere: [`export_with_pictures`] puts them in a place.
 pub fn export(doc: &Document) -> String {
-    let flow = model::from_doc(doc);
+    write(&model::from_doc(doc))
+}
+
+/// [`export`] for a file: `place` keeps a picture somewhere and returns the link to it.
+pub fn export_with_pictures(doc: &Document, place: &mut dyn FnMut(&model::Img) -> Result<String, String>) -> Result<String, String> {
+    let mut flow = model::from_doc(doc);
+    model::for_each_picture(&mut flow.blocks, &mut |img| {
+        img.link = Some(place(img)?);
+        Ok::<_, String>(())
+    })?;
+    Ok(write(&flow))
+}
+
+fn write(flow: &model::Flow) -> String {
     let mut out: Vec<String> = Vec::new();
     write_blocks(&flow.blocks, &mut out);
     let mut s = out.join("\n");

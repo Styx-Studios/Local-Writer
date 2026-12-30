@@ -91,6 +91,16 @@ pub fn export_with(ext: &str, doc: &Document, opts: &ExportOptions) -> Option<Re
     Some(out.map(|bytes| comments::append(&ext, doc, bytes)))
 }
 
+/// [`export_with`] for a Markdown file, with its pictures where `place` puts them ([`markdown::export_with_pictures`]).
+pub fn export_markdown_with(
+    doc: &Document,
+    opts: &ExportOptions,
+    place: &mut dyn FnMut(&model::Img) -> Result<String, String>,
+) -> Result<Vec<u8>, String> {
+    let bytes = markdown::export_with_pictures(doc, place)?.into_bytes();
+    Ok(if opts.comments { comments::append("md", doc, bytes) } else { bytes })
+}
+
 #[cfg(test)]
 mod test_log;
 #[cfg(test)]

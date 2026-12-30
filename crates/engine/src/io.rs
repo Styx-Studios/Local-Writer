@@ -2,6 +2,7 @@
 
 use localwriter_doc::Document;
 
+mod pictures;
 mod safe_save;
 
 /// Formats LocalWriter opens.
@@ -749,7 +750,14 @@ pub fn save_path(path: &std::path::Path, doc: &Document) -> Result<(), String> {
 /// [`save_path`], encrypted with `password` as [`save_bytes_with`] does.
 pub fn save_path_with(path: &std::path::Path, doc: &Document, password: Option<&str>, opts: &ExportOptions) -> Result<(), String> {
     crate::file_access::check_write(&path.to_string_lossy())?;
-    let bytes = save_bytes_with(&path.to_string_lossy(), doc, password, opts)?;
+    let name = path.to_string_lossy();
+    let bytes = if matches!(ext_of(&name).as_str(), "md" | "markdown") {
+        // The text only has the paths to its pictures, so they are written first.
+        let mut pictures = pictures::Pictures::new(path);
+        crate::io_ext::save_markdown(doc, opts, &mut |img| pictures.place(&img.data, &img.ext))?
+    } else {
+        save_bytes_with(&name, doc, password, opts)?
+    };
     safe_save::write(path, &bytes).map_err(|e| format!("{}: {e}", path.display()))
 }
 

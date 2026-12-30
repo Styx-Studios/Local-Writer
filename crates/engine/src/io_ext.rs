@@ -49,6 +49,15 @@ pub fn save(ext: &str, doc: &Document, opts: &crate::io::ExportOptions) -> Optio
     }
 }
 
+/// [`save`] for a Markdown file, whose pictures `place` puts beside it.
+pub fn save_markdown(
+    doc: &Document,
+    opts: &crate::io::ExportOptions,
+    place: &mut dyn FnMut(&localwriter_formats::model::Img) -> Result<String, String>,
+) -> Result<Vec<u8>, String> {
+    localwriter_formats::export_markdown_with(doc, &localwriter_formats::ExportOptions { comments: opts.markup && opts.comments }, place)
+}
+
 /// Render page `page` as PNG at `scale` px/pt. With Print Markup's comments the page has its
 /// markup area with the comments in balloons (page images always show tracked changes).
 pub fn render_png(doc: &Document, page: usize, scale: f32, opts: &crate::io::ExportOptions) -> Result<Vec<u8>, String> {
