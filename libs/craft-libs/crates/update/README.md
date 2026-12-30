@@ -13,6 +13,10 @@ if the user had asked, so its own "save before closing?" still runs; `Action::Op
 - An app that can hold unsaved work calls `show_if(ctx, can_start)`, with `can_start` false while it
   does. `show(ctx)` is `show_if(ctx, true)`: with it the update is scheduled first, and a close the
   user then cancels leaves the helper waiting for an app that stays open.
+- To an update asked for meanwhile, the card answers "Save or close your open work first; the update
+  restarts the app.". An app that knows what holds it (a text being typed, a job under way), or that
+  speaks another language, calls `show_unless(ctx, held_by)` instead, with that sentence translated
+  (`None` when nothing holds the update). The rest of the card is in English.
 - The offer and the result of a check are `egui::Modal`: the widgets behind them get no click and no
   focus, and the crate keeps the keyboard from the app too (see "The keyboard and the cards").
 - An offer nobody asked for waits until the person pauses, and `tick` shows it then: `prompt_open()`

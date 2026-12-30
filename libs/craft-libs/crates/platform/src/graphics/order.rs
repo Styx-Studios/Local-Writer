@@ -21,31 +21,21 @@ pub(super) struct Candidate {
     pub meets_limits: bool,
     /// Whether it can draw on the window.
     pub draws_window: bool,
-    /// Whether it is the one an earlier start failed on.
-    pub failed: bool,
 }
 
 impl Candidate {
-    /// `without` is the adapter an earlier start failed on, if one did.
-    pub fn new(info: &AdapterInfo, meets_limits: bool, draws_window: bool, without: Option<&AdapterInfo>) -> Self {
+    pub fn new(info: &AdapterInfo, meets_limits: bool, draws_window: bool) -> Self {
         // OpenGL tells no device type, so wgpu guesses it from the name: WARP behind Microsoft's
         // OpenGL-on-DirectX 12 layer comes out as `Other`.
         let software = info.device_type == DeviceType::Cpu || info.name.to_lowercase().contains("microsoft basic render");
-        Self {
-            backend: info.backend,
-            device_type: info.device_type,
-            software,
-            meets_limits,
-            draws_window,
-            failed: without.is_some_and(|failed| same(failed, info)),
-        }
+        Self { backend: info.backend, device_type: info.device_type, software, meets_limits, draws_window }
     }
 
     /// The lower goes first; `None` can't draw the window. DirectX 12 on a GPU, OpenGL on a GPU,
     /// WARP, and then whatever else an app put in the instance. `preference` only decides between
     /// two GPUs of the same kind, in wgpu's own order.
     pub fn rank(&self, preference: PowerPreference) -> Option<(u8, u8)> {
-        if !self.meets_limits || !self.draws_window || self.failed {
+        if !self.meets_limits || !self.draws_window {
             return None;
         }
         let kind = match (self.backend, self.software) {
@@ -89,34 +79,37 @@ impl Order {
 /// Makes eframe pick the window's adapter in this order. An app's own selector stays. The power
 /// preference and the device descriptor are the ones `create` has now.
 pub(super) fn install(create: &mut WgpuSetupCreateNew) {
-    if create.native_adapter_selector.is_none() {
-        put(create, None);
+    if create.native_adapter_selector.is_some() {
+        return;
     }
+    let (descriptor, order) = (Arc::clone(&create.device_descriptor), Order::of(create));
+    create.native_adapter_selector = Some(Arc::new(move |adapters: &[Adapter], surface: Option<&Surface<'_>>| {
+        let candidate = |adapter: &Adapter| {
+            let meets_limits = meets_limits(&descriptor(adapter).required_limits, &adapter.limits());
+            let draws_window = surface.is_none_or(|surface| adapter.is_surface_supported(surface));
+            Candidate::new(&adapter.get_info(), meets_limits, draws_window)
+        };
+        let candidates: Vec<_> = adapters.iter().map(candidate).collect();
+        let picked = order.pick(&candidates).and_then(|place| adapters.get(place));
+        picked.cloned().ok_or_else(|| format!("none of the {} adapters found can draw the window", adapters.len()))
+    }));
 }
 
-/// Changes the order [`install`] left in `create` to one that passes over `failed`.
+/// Makes the selector of `create`, the order of [`install`] or the app's own, choose among the adapters
+/// besides `failed`, which it is not shown.
 pub(super) fn leave_out(create: &mut WgpuSetupCreateNew, failed: AdapterInfo) {
-    put(create, Some(failed));
+    if let Some(select) = create.native_adapter_selector.take() {
+        create.native_adapter_selector = Some(Arc::new(move |adapters: &[Adapter], surface: Option<&Surface<'_>>| {
+            let left: Vec<_> = adapters.iter().filter(|adapter| !same(&failed, &adapter.get_info())).cloned().collect();
+            select(&left, surface)
+        }));
+    }
 }
 
 /// Whether `a` and `b`, each listed by an instance of its own, are one adapter. Two cards of the same
 /// model are one here: Windows gives wgpu nothing to tell them apart by.
 pub(super) fn same(a: &AdapterInfo, b: &AdapterInfo) -> bool {
     (a.backend, a.vendor, a.device, &a.name) == (b.backend, b.vendor, b.device, &b.name)
-}
-
-fn put(create: &mut WgpuSetupCreateNew, without: Option<AdapterInfo>) {
-    let (descriptor, order) = (Arc::clone(&create.device_descriptor), Order::of(create));
-    create.native_adapter_selector = Some(Arc::new(move |adapters: &[Adapter], surface: Option<&Surface<'_>>| {
-        let candidate = |adapter: &Adapter| {
-            let meets_limits = meets_limits(&descriptor(adapter).required_limits, &adapter.limits());
-            let draws_window = surface.is_none_or(|surface| adapter.is_surface_supported(surface));
-            Candidate::new(&adapter.get_info(), meets_limits, draws_window, without.as_ref())
-        };
-        let candidates: Vec<_> = adapters.iter().map(candidate).collect();
-        let picked = order.pick(&candidates).and_then(|place| adapters.get(place));
-        picked.cloned().ok_or_else(|| format!("none of the {} adapters found can draw the window", adapters.len()))
-    }));
 }
 
 /// What the selector of `create`, whoever's it is, picks: there once a start used it.

@@ -3,6 +3,7 @@
 
 use super::{
     Basis, Choice, Dx12Adapter, Platform, configure_build, env,
+    last_start::{self, Last},
     notice::{self, FailureText},
     opengl::{Answer, OpenGlProbe},
     order,
@@ -28,10 +29,13 @@ use std::{cell::RefCell, io::Write, path::PathBuf, process::ExitCode, rc::Rc, sy
 ///
 /// A start that fails with a graphics error before the app exists is tried once more, on what is left:
 /// after DirectX 12 on a GPU, another GPU of DirectX 12, OpenGL's or else WARP; after OpenGL, DirectX 12;
-/// after both, WARP.
-/// When that fails too, the person is told: on stderr, or in a message box on Windows when stderr goes
-/// nowhere, as for an app opened from the desktop. The error is returned in every case, for the exit
-/// code; any other error comes back as `run_native` returns it, unsaid.
+/// after both, WARP. An app's own adapter selector picks in both starts, and in the second it is not
+/// shown the adapter that failed.
+///
+/// When that fails too, and so does a start of the app's own ([`Self::last_start`]) if it has one, the
+/// person is told: on stderr, or in a message box on Windows when stderr goes nowhere, as for an app
+/// opened from the desktop. The error is returned in every case, for the exit code; any other error
+/// comes back as `run_native` returns it, unsaid.
 #[derive(Clone, Debug)]
 #[must_use = "`run` opens the window"]
 pub struct Launch {
@@ -102,18 +106,19 @@ impl Launch {
     /// The second start needs eframe to come back from the first: leave `run_and_return` on, its
     /// default (without it, eframe itself ends the process when a start fails).
     pub fn run(self, options: NativeOptions, creator: AppCreator<'_>) -> eframe::Result {
-        self.run_here(options, creator).0
+        self.run_here(options, creator, None).0
     }
 
     /// [`Self::run`] for the end of a `main` that returns an [`ExitCode`]. An error [`Self::run`] would
     /// return unsaid goes to stderr; one the person was already told is not said again, as it is by
     /// a `main` that returns the error itself.
     pub fn run_to_exit_code(self, options: NativeOptions, creator: AppCreator<'_>) -> ExitCode {
-        let (result, told) = self.run_here(options, creator);
+        let (result, told) = self.run_here(options, creator, None);
         exit_code(&result, told, &mut std::io::stderr())
     }
 
-    fn run_here(mut self, options: NativeOptions, creator: AppCreator<'_>) -> (eframe::Result, bool) {
+    /// Also returns whether the person was told of the error.
+    pub(super) fn run_here<'app>(mut self, options: NativeOptions, creator: AppCreator<'app>, last: Option<Last<'app>>) -> (eframe::Result, bool) {
         let automated = self.automated;
         let tell = |title: &str, body: &str| {
             let place = notice::place(cfg!(windows), stderr::is_lost(), automated);
@@ -122,6 +127,7 @@ impl Launch {
         let build = Build {
             enabled: Instance::enabled_backend_features(),
             try_opengl: self.opengl.take().map(|probe| Box::new(move || probe.ask()) as TryOpenGl),
+            last,
         };
         self.run_with(options, creator, build, configure_recorded, eframe::run_native, tell)
     }
@@ -132,7 +138,7 @@ impl Launch {
         self,
         options: NativeOptions,
         creator: AppCreator<'app>,
-        build: Build,
+        build: Build<'app>,
         configure: impl FnOnce(&mut NativeOptions, &Record) -> Configured,
         open: impl FnMut(&str, NativeOptions, AppCreator<'app>) -> eframe::Result,
         tell: impl FnOnce(&str, &str),
@@ -164,11 +170,13 @@ pub(super) fn exit_code(result: &eframe::Result, told: bool, stderr: &mut dyn Wr
 pub(super) type TryOpenGl = Box<dyn FnOnce() -> Answer>;
 
 /// What the build and the app bring to the starts.
-pub(super) struct Build {
+pub(super) struct Build<'app> {
     /// The backends wgpu has in it.
     pub enabled: Backends,
     /// `None` in an app that gave [`Launch`] no [`OpenGlProbe`].
     pub try_opengl: Option<TryOpenGl>,
+    /// The app's own start, after the others.
+    pub last: Option<Last<'app>>,
 }
 
 /// Keeps out of the starts an OpenGL whose driver can't be loaded.
@@ -268,20 +276,76 @@ pub(super) struct Failure {
     pub attempts: Vec<Attempt>,
     /// `WGPU_BACKEND` chose the backends, so nothing else was tried.
     pub chosen_by_user: bool,
+    /// The start of the app's own that came after them ([`Launch::last_start`]) and failed too.
+    pub last: Option<LastAttempt>,
+}
+
+/// The app's own start, failed before the app existed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct LastAttempt {
+    pub name: String,
+    pub error: String,
+}
+
+/// The app's creator, until a start gets as far as creating the app; one that fails before leaves it
+/// for the next.
+pub(super) struct Creator<'app> {
+    waiting: Rc<RefCell<Option<AppCreator<'app>>>>,
+    pub record: Rc<Record>,
+}
+
+impl<'app> Creator<'app> {
+    /// A creator for one start, which takes the app's if it is still here.
+    pub fn for_a_start(&self) -> AppCreator<'app> {
+        let (waiting, record) = (Rc::clone(&self.waiting), Rc::clone(&self.record));
+        Box::new(move |cc| {
+            let by = cc.wgpu_render_state.as_ref().map(|state| format!(", drawn by {}", record::adapter(&state.adapter.get_info())));
+            record.line(&format!("The window opened{}", by.unwrap_or_default()));
+            // Taken before it runs, so nothing of it is borrowed while the app is created.
+            let creator = waiting.borrow_mut().take();
+            creator.ok_or("the app was already created")?(cc)
+        })
+    }
+
+    /// Whether no start got as far as creating the app.
+    pub fn is_waiting(&self) -> bool {
+        self.waiting.borrow().is_some()
+    }
 }
 
 /// [`Launch::run`] with what the build and the app have, the configuration and eframe passed in. The
-/// [`Failure`] comes with a graphics error from before the app existed, and with no other.
+/// [`Failure`] comes with a graphics error from before the app existed, and with no other but one of the
+/// app's own last start, from before it too.
 pub(super) fn start<'app>(
     app_name: &str,
-    mut options: NativeOptions,
+    options: NativeOptions,
     creator: AppCreator<'app>,
-    Build { enabled, try_opengl }: Build,
+    Build { enabled, try_opengl, last }: Build<'app>,
     configure: impl FnOnce(&mut NativeOptions) -> Configured,
-    mut open: impl FnMut(&str, NativeOptions, AppCreator<'app>) -> eframe::Result,
+    open: impl FnMut(&str, NativeOptions, AppCreator<'app>) -> eframe::Result,
     record: &Rc<Record>,
 ) -> (eframe::Result, Option<Failure>) {
-    let app_selects = matches!(&options.wgpu_options.wgpu_setup, WgpuSetup::CreateNew(create) if create.native_adapter_selector.is_some());
+    let creator = Creator { waiting: Rc::new(RefCell::new(Some(creator))), record: Rc::clone(record) };
+    let mut opengl = OpenGl { ask: try_opengl, refused: false };
+    let (result, failure) = starts(app_name, options, &creator, enabled, &mut opengl, configure, open);
+    match (failure, last) {
+        // Whoever chose with `WGPU_BACKEND` gets just that.
+        (Some(failure), Some(last)) if !failure.chosen_by_user => last_start::run(last, result, failure, opengl.refused, &creator),
+        (failure, _) => (result, failure),
+    }
+}
+
+/// The starts of this crate.
+fn starts<'app>(
+    app_name: &str,
+    mut options: NativeOptions,
+    creator: &Creator<'app>,
+    enabled: Backends,
+    opengl: &mut OpenGl,
+    configure: impl FnOnce(&mut NativeOptions) -> Configured,
+    mut open: impl FnMut(&str, NativeOptions, AppCreator<'app>) -> eframe::Result,
+) -> (eframe::Result, Option<Failure>) {
+    let record = &creator.record;
     let configured = configure(&mut options);
     let shader_compiler = match &options.wgpu_options.wgpu_setup {
         WgpuSetup::CreateNew(create) if configured.choice.is_some() => {
@@ -293,7 +357,6 @@ pub(super) fn start<'app>(
     record.line(&format!("Backends: {}{shader_compiler}", record::chosen(&configured, instance_backends(&options, enabled))));
     let Configured { mut choice, chosen_by_user } = configured;
     let mut attempts = Vec::new();
-    let mut opengl = OpenGl { ask: try_opengl, refused: false };
     // Whoever chose with `WGPU_BACKEND` gets just that.
     if let Some(choice) = choice.as_mut().filter(|choice| choice.basis != Basis::Override) {
         let left = opengl.checked(choice.backends, &mut attempts, record);
@@ -303,7 +366,7 @@ pub(super) fn start<'app>(
             record.line("No start: nothing is left to draw the window");
             return (
                 Err(Error::Wgpu(WgpuError::CustomNativeAdapterSelectionError(format!("OpenGL: {error}")))),
-                Some(Failure { attempts, chosen_by_user }),
+                Some(Failure { attempts, chosen_by_user, last: None }),
             );
         }
         if left != choice.backends {
@@ -325,29 +388,15 @@ pub(super) fn start<'app>(
         WgpuSetup::CreateNew(create) => order::watch(create),
         WgpuSetup::Existing(_) => Arc::default(),
     };
-    // The app's creator waits here until a start gets as far as creating the app; one that fails
-    // before leaves it for the next.
-    let waiting = Rc::new(RefCell::new(Some(creator)));
     let mut left_out = None;
     let mut number = 0;
     loop {
         let backends = instance_backends(&options, enabled);
         number += 1;
         record.line(&record::start(number, backends, left_out.as_ref()));
-        let (creator, opened) = (Rc::clone(&waiting), Rc::clone(record));
-        let result = open(
-            app_name,
-            options,
-            Box::new(move |cc| {
-                let by = cc.wgpu_render_state.as_ref().map(|state| format!(", drawn by {}", record::adapter(&state.adapter.get_info())));
-                opened.line(&format!("The window opened{}", by.unwrap_or_default()));
-                // Taken before it runs, so nothing of it is borrowed while the app is created.
-                let creator = creator.borrow_mut().take();
-                creator.ok_or("the app was already created")?(cc)
-            }),
-        );
+        let result = open(app_name, options, creator.for_a_start());
         let error = match &result {
-            Err(Error::Wgpu(error)) if waiting.borrow().is_some() => error.to_string(),
+            Err(Error::Wgpu(error)) if creator.is_waiting() => error.to_string(),
             Err(error) => {
                 record.line(&ending(error));
                 return (result, None);
@@ -357,13 +406,13 @@ pub(super) fn start<'app>(
         record.line(&format!("Start {number} failed: {error}"));
         log::error!("graphics: the window did not open with {backends:?}: {error}");
         attempts.push(Attempt { backends, error });
-        let second = choice.as_ref().and_then(|choice| second_start(choice, app_selects, picked.get()));
+        let second = choice.as_ref().and_then(|choice| second_start(choice, picked.get()));
         let second = second.and_then(|second| {
             let backends = opengl.checked(second.backends, &mut attempts, record);
             (!backends.is_empty()).then_some(Second { backends, ..second })
         });
         let (Some(mut again), Some(Second { backends, without })) = (again.take(), second) else {
-            return (result, Some(Failure { attempts, chosen_by_user }));
+            return (result, Some(Failure { attempts, chosen_by_user, last: None }));
         };
         set_backends(&mut again, backends);
         if let (Some(failed), WgpuSetup::CreateNew(create)) = (&without, &mut again.wgpu_options.wgpu_setup) {
@@ -377,7 +426,7 @@ pub(super) fn start<'app>(
 
 /// What the record says of an error that is returned as it is. The app's own may name the person's
 /// files, so only its kind is kept.
-fn ending(error: &Error) -> String {
+pub(super) fn ending(error: &Error) -> String {
     match error {
         Error::AppCreation(_) => "Ended with an error of the app".into(),
         error => format!("Ended with an error: {error}"),
@@ -398,19 +447,19 @@ pub(super) struct Second {
 ///
 /// - After DirectX 12 alone, OpenGL, with whatever DirectX 12 has besides `picked`: another GPU, WARP.
 ///   When nothing was picked, no adapter of DirectX 12 draws on the window, and when WARP was, no other
-///   one does: only OpenGL is left. An app with an adapter
-///   selector of its own (`app_selects`) could pick the same one again, so there it is OpenGL alone.
+///   one does: only OpenGL is left. An app's own adapter selector is not shown `picked`
+///   ([`order::leave_out`]), so it can't pick the same one again.
 /// - After OpenGL alone, DirectX 12.
 /// - After both, DirectX 12 alone: OpenGL's GPU went before WARP, and an adapter that is listed can
 ///   still fail to draw. Nothing when WARP is what failed.
-pub(super) fn second_start(choice: &Choice, app_selects: bool, picked: Option<&AdapterInfo>) -> Option<Second> {
+pub(super) fn second_start(choice: &Choice, picked: Option<&AdapterInfo>) -> Option<Second> {
     let Basis::Probed(found) = &choice.basis else {
         return None;
     };
     let gl_alone = Some(Second { backends: Backends::GL, without: None });
     match (choice.backends, picked) {
         (Backends::DX12, None) => gl_alone,
-        (Backends::DX12, Some(picked)) if app_selects || order::is_warp(picked) => gl_alone,
+        (Backends::DX12, Some(picked)) if order::is_warp(picked) => gl_alone,
         (Backends::DX12, Some(picked)) => {
             let draws = found.iter().filter(|adapter| adapter.meets_limits || adapter.device_type == DeviceType::Cpu);
             if draws.count() > 1 { Some(Second { backends: Backends::DX12 | Backends::GL, without: Some(picked.clone()) }) } else { gl_alone }

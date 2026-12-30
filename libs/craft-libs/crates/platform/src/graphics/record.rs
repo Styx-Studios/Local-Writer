@@ -14,16 +14,28 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// The record of this start. Without a path, or once a write fails, it writes nothing: it never
-/// stops the app from opening.
+/// The record of this start, for an app that opens the window by itself; [`Launch`](super::Launch) keeps
+/// its own ([`Launch::record_in`](super::Launch::record_in)). Without a path, or once a write fails, it writes
+/// nothing: it never stops the app from opening.
+///
+/// ```no_run
+/// # fn folder() -> Option<std::path::PathBuf> { None }
+/// use craft_platform::graphics::Record;
+/// let record = Record::start(folder().map(|folder| folder.join("graphics.log")), "Local App 1.2.3");
+/// record.line("Trying DirectX 12"); // before the driver is touched
+/// ```
+///
+/// It is what a person attaches to a report: renderers, graphics cards, drivers and their errors, and
+/// nothing that names the person's files.
 #[derive(Debug)]
-pub(super) struct Record {
+pub struct Record {
     path: Option<PathBuf>,
     lost: Cell<bool>,
 }
 
 impl Record {
-    /// Starts the file at `path` over, the folder too if it isn't there yet.
+    /// Starts the file at `path` over, the folder too if it isn't there yet. `app_name` is for its first
+    /// line, with the version if the app wants it there.
     pub fn start(path: Option<PathBuf>, app_name: &str) -> Self {
         let record = Self { path, lost: Cell::new(false) };
         record.write(|path| {
@@ -35,7 +47,16 @@ impl Record {
         record
     }
 
-    /// Adds a line. It is in the file when this returns.
+    /// Goes on with the file at `path`, in an app that started again, in another process, after a start that
+    /// failed: what that one wrote stays. A file that isn't there is started.
+    pub fn resume(path: Option<PathBuf>, app_name: &str) -> Self {
+        let record = if path.as_deref().is_some_and(Path::is_file) { Self { path, lost: Cell::new(false) } } else { Self::start(path, app_name) };
+        record.line("Started again after a failure");
+        record
+    }
+
+    /// Adds a line, shortened if it is a long one. It is in the file when this returns, so write it before
+    /// the step it announces: a driver that ends the process leaves it as the last.
     pub fn line(&self, text: &str) {
         // Opened and closed each time: a second copy of the app may start the file over meanwhile.
         self.write(|path| writeln!(OpenOptions::new().append(true).open(path)?, "{}", shortened(text, 1000)));

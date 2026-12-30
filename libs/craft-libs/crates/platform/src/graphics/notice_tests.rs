@@ -10,7 +10,7 @@ use std::{cell::RefCell, path::Path};
 
 fn failure(attempts: &[(Backends, &str)], chosen_by_user: bool) -> Failure {
     let attempts = attempts.iter().map(|(backends, error)| Attempt { backends: *backends, error: (*error).into() }).collect();
-    Failure { attempts, chosen_by_user }
+    Failure { attempts, chosen_by_user, last: None }
 }
 
 #[test]

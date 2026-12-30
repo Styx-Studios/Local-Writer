@@ -92,6 +92,9 @@ pub struct Updater {
     restart_args: Vec<OsString>,
 }
 
+/// What the card says to an app that can't start the update and doesn't say why ([`Updater::show_if`]).
+const OPEN_WORK: &str = "Save or close your open work first; the update restarts the app.";
+
 /// What the card says while an installed update waits for the app to close. On Windows nothing is
 /// installed yet: the helper runs the installer once the app has closed.
 fn waiting_text(app: &str) -> String {
@@ -500,14 +503,40 @@ impl Updater {
     /// Like [`Self::show`], but an installation only starts when `can_start` is true. An app passes
     /// `false` while it holds unsaved work: the restart helper is scheduled before the app closes,
     /// and a close that the user then cancels would leave it waiting for an exit that never comes.
+    ///
+    /// The card then asks, in English, to save or close the open work first. An app that knows what it
+    /// is, or that speaks another language, calls [`Self::show_unless`].
     pub fn show_if(&mut self, ctx: &egui::Context, can_start: bool) -> Action {
+        self.show_unless(ctx, (!can_start).then_some(OPEN_WORK))
+    }
+
+    /// Like [`Self::show_if`], in the app's words: `held_by` is what keeps the update from starting,
+    /// as a whole sentence that says what to do about it, or `None` when nothing does. The card shows it
+    /// as it is when the user asks for the update, so it comes translated and in letters the app's fonts
+    /// have; the rest of the card is in English.
+    ///
+    /// ```no_run
+    /// # fn tr(text: &'static str) -> &'static str { text }
+    /// # fn ui(updater: &mut craft_update::updater::Updater, ctx: &egui::Context, typing: bool, unsaved: bool) {
+    /// let held_by = if typing {
+    ///     Some(tr("Finish the text you are typing first; the update restarts the app."))
+    /// } else if unsaved {
+    ///     Some(tr("Save or close your documents first; the update restarts the app."))
+    /// } else {
+    ///     None
+    /// };
+    /// let action = updater.show_unless(ctx, held_by);
+    /// # let _ = action;
+    /// # }
+    /// ```
+    pub fn show_unless(&mut self, ctx: &egui::Context, held_by: Option<&str>) -> Action {
         // An offer that still waits steps aside too, or it would come up over "save before closing?".
         if window_closing(ctx) {
             self.drop_postponed();
         }
         // The close waits for the app to hold no unsaved work: the user may have edited while the
         // update installed, and a close they cancel is asked again once the work is saved.
-        if self.restart && can_start {
+        if self.restart && held_by.is_none() {
             self.restart = false;
             return Action::Close;
         }
@@ -515,7 +544,7 @@ impl Updater {
         match prompt.show(ctx) {
             StartupPromptResponse::Pending => Action::None,
             StartupPromptResponse::UpdateAndRestart => {
-                self.request_install(ctx, can_start);
+                self.request_install(ctx, held_by);
                 Action::None
             }
             StartupPromptResponse::Download => {
@@ -644,11 +673,10 @@ impl Updater {
         }
     }
 
-    fn request_install(&mut self, ctx: &egui::Context, can_start: bool) {
-        if can_start {
-            self.start_install(ctx);
-        } else if let Some(prompt) = &mut self.prompt {
-            prompt.status_message = Some("Save or close your open work first; the update restarts the app.".into());
+    fn request_install(&mut self, ctx: &egui::Context, held_by: Option<&str>) {
+        let Some(held_by) = held_by else { return self.start_install(ctx) };
+        if let Some(prompt) = &mut self.prompt {
+            prompt.status_message = Some(held_by.to_owned());
         }
     }
 
@@ -1202,9 +1230,53 @@ mod tests {
         let ctx = egui::Context::default();
         let mut u = updater(Ok(None));
         u.offer(newer());
-        u.request_install(&ctx, false);
+        u.request_install(&ctx, Some(OPEN_WORK));
         assert!(u.install.is_none(), "nothing is scheduled while there is unsaved work");
         assert!(u.prompt.as_ref().is_some_and(|p| !p.is_installing && p.status_message.is_some()));
+    }
+
+    /// Pressing UPDATE AND RESTART while the app holds work open: the card says what the app says holds it, as the app
+    /// wrote it, and today's sentence to an app that only says it can't start.
+    #[test]
+    fn the_card_says_what_holds_the_update() {
+        use egui_kittest::kittest::Queryable as _;
+        let ours = "Termine o texto que está digitando; a atualização reinicia o aplicativo.";
+        for (held_by, said) in [(Some(ours), ours), (None, "Save or close your open work first; the update restarts the app.")] {
+            let mut u = updater(Ok(None));
+            u.offer_without_a_pause(newer());
+            if let Some(prompt) = &mut u.prompt {
+                prompt.is_self_updating = true;
+            }
+            // Only its accessibility tree is read: the text needs no glyphs.
+            let mut h = egui_kittest::Harness::builder().allow_missing_glyphs().build_ui_state(
+                |ui, u: &mut Updater| {
+                    let action = if held_by.is_some() { u.show_unless(ui.ctx(), held_by) } else { u.show_if(ui.ctx(), false) };
+                    assert_eq!(action, Action::None);
+                },
+                u,
+            );
+            h.run_steps(2);
+            assert!(h.query_by_label(said).is_none(), "said before it was asked");
+            h.get_by_label("UPDATE AND RESTART").click();
+            h.run_steps(3);
+            assert!(h.query_by_label(said).is_some(), "the card doesn't say {said:?}");
+            assert!(h.state().install.is_none() && h.state().prompt_open());
+        }
+    }
+
+    /// With nothing held it is `show`: a finished installation asks the app to close at once, and one that waits asks when
+    /// the app lets go.
+    #[test]
+    fn an_app_that_holds_nothing_lets_the_update_go() {
+        let ctx = egui::Context::default();
+        let mut u = updater(Ok(None));
+        let (tx, rx) = channel();
+        u.install = Some((rx, newer()));
+        assert!(tx.send(Ok(())).is_ok());
+        u.tick(&ctx);
+        assert_eq!(u.show_unless(&ctx, Some("Finish your text first.")), Action::None);
+        assert_eq!(u.show_unless(&ctx, None), Action::Close);
+        assert_eq!(u.show_unless(&ctx, None), Action::None);
     }
 
     // ── A card nobody asked for waits for a pause ────────────────────────────────────────────────

@@ -128,6 +128,24 @@ fn each_line_is_in_the_file_before_the_step_it_announces() {
     assert_eq!(read(&folder.file()), header() + "Start 1: OpenGL\n");
 }
 
+/// An app that opens itself again, in another process, after a start that failed.
+#[test]
+fn a_start_after_a_failed_one_goes_on_with_its_record() {
+    let folder = Folder::new();
+    Record::start(Some(folder.file()), "test-app").line("Trying DirectX 12");
+    let record = Record::resume(Some(folder.file()), "test-app");
+    record.line("Trying OpenGL");
+    let first = header() + "Trying DirectX 12\n";
+    assert_eq!(read(&folder.file()), first + "Started again after a failure\nTrying OpenGL\n");
+    assert_eq!(record.path(), Some(folder.file().as_path()));
+    // With no file of the one before, or none it can write.
+    let folder = Folder::new();
+    Record::resume(Some(folder.file()), "test-app");
+    assert_eq!(read(&folder.file()), header() + "Started again after a failure\n");
+    assert_eq!(Record::resume(None, "test-app").path(), None);
+    assert_eq!(Record::resume(Some(folder.0.clone()), "test-app").path(), None, "a folder in the place of the file");
+}
+
 #[test]
 fn without_a_path_nothing_is_written() {
     let record = Record::start(None, "test-app");

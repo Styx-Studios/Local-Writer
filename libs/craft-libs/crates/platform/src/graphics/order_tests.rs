@@ -8,7 +8,7 @@ use eframe::wgpu::{AdapterInfo, Backend, PowerPreference};
 use std::sync::Arc;
 
 const fn candidate(backend: Backend, device_type: DeviceType, meets_limits: bool) -> Candidate {
-    Candidate { backend, device_type, software: matches!(device_type, DeviceType::Cpu), meets_limits, draws_window: true, failed: false }
+    Candidate { backend, device_type, software: matches!(device_type, DeviceType::Cpu), meets_limits, draws_window: true }
 }
 
 const DX12_DISCRETE: Candidate = candidate(Backend::Dx12, DeviceType::DiscreteGpu, true);
@@ -120,9 +120,10 @@ fn after_a_failure_everything_but_that_adapter_is_left_in_the_same_order() {
         (&[&warp, &nvidia], &nvidia, Some(&warp)),
         (&[&warp], &warp, None),
     ] {
-        let candidates: Vec<_> = adapters.iter().map(|info| Candidate::new(info, true, true, Some(failed))).collect();
+        let left: Vec<_> = adapters.iter().filter(|info| !same(failed, info)).collect();
+        let candidates: Vec<_> = left.iter().map(|info| Candidate::new(info, true, true)).collect();
         for preference in PREFERENCES {
-            let picked = Order { preference }.pick(&candidates).map(|place| adapters[place]);
+            let picked = Order { preference }.pick(&candidates).map(|place| *left[place]);
             assert_eq!(picked, expected, "without {}, {preference:?}", failed.name);
         }
     }
@@ -163,7 +164,7 @@ fn a_backend_the_app_added_is_still_an_adapter() {
 #[test]
 fn warp_behind_the_opengl_layer_is_software() {
     let named =
-        |name: &str, device_type| Candidate::new(&AdapterInfo { name: name.into(), ..AdapterInfo::new(device_type, Backend::Gl) }, true, true, None);
+        |name: &str, device_type| Candidate::new(&AdapterInfo { name: name.into(), ..AdapterInfo::new(device_type, Backend::Gl) }, true, true);
     assert!(named("D3D12 (Microsoft Basic Render Driver)", DeviceType::Other).software);
     assert!(named("llvmpipe (LLVM 15.0.7, 256 bits)", DeviceType::Cpu).software);
     assert!(!named("D3D12 (Intel(R) UHD Graphics 630)", DeviceType::IntegratedGpu).software);

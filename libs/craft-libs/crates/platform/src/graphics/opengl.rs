@@ -16,7 +16,10 @@ use std::{
     fmt,
     io::{self, Read, Write},
     process::{Child, Command, Stdio},
-    sync::mpsc::{self, RecvTimeoutError},
+    sync::{
+        Arc, OnceLock,
+        mpsc::{self, RecvTimeoutError},
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -47,17 +50,20 @@ pub(super) const NO_ADAPTER: &str = "craft-opengl-probe: loaded, with no adapter
 /// More than any answer: a line this long is none, and the rest of it is not kept.
 const LONGEST: usize = 64;
 
-/// Proof that this program answers the OpenGL probe, for [`Launch::probe_opengl`](super::Launch::probe_opengl).
+/// Proof that this program answers the OpenGL probe, for [`Launch::probe_opengl`](super::Launch::probe_opengl)
+/// or, in an app that opens the window by itself, for [`Self::refusal`].
 /// Only [`answer_opengl_probe`] makes one, and in the copy that the probe starts it never returns: an app
 /// that has this value can't open a second time in the place of the copy.
 ///
 /// ```compile_fail
-/// let forged = craft_platform::graphics::OpenGlProbe { inside: false };
+/// let forged = craft_platform::graphics::OpenGlProbe { inside: false, answer: Default::default() };
 /// ```
 #[derive(Clone, Debug)]
 pub struct OpenGlProbe {
     /// This process descends from a copy.
     pub(super) inside: bool,
+    /// What the copy told, once it ran; the clones of this value have it too.
+    pub(super) answer: Arc<OnceLock<Answer>>,
 }
 
 /// The first line of `main`, before `craft_update::self_update::finish`, the arguments, the
@@ -83,7 +89,7 @@ pub fn answer_opengl_probe() -> OpenGlProbe {
     if cfg!(windows) && is_request(std::env::args_os().skip(1)) {
         std::process::exit(answer(DEADLINE + Duration::from_secs(5), || std::process::abort(), opengl_has_an_adapter));
     }
-    OpenGlProbe { inside: std::env::var_os(GUARD).is_some() }
+    OpenGlProbe { inside: std::env::var_os(GUARD).is_some(), answer: Arc::default() }
 }
 
 /// Whether `args`, without the program's name, ask for the probe and nothing else.
@@ -217,8 +223,54 @@ fn exit_code(code: Option<i32>) -> String {
 }
 
 impl OpenGlProbe {
-    /// Starts the copy and waits for its answer.
+    /// Why OpenGL has to stay out of this app, or `None` when it may be used. For an app that opens the window
+    /// by itself, without [`Launch`](super::Launch), which asks by its own: right before it makes an instance
+    /// that has OpenGL, or opens eframe's glow renderer. On Windows this starts a copy of the app and waits for
+    /// it to load the driver, as described in the [module's documentation](super).
+    ///
+    /// ```no_run
+    /// # use eframe::wgpu::Backends;
+    /// // The first line of `main`:
+    /// let opengl = craft_platform::graphics::answer_opengl_probe();
+    /// // … and where the window's backends are chosen:
+    /// let mut backends = Backends::DX12 | Backends::GL;
+    /// if let Some(why) = opengl.refusal() {
+    ///     log::warn!("no OpenGL here: {why}");
+    ///     backends.remove(Backends::GL);
+    /// }
+    /// ```
+    ///
+    /// It takes 0.1 to 0.3 s with a driver that works and 10 s with one that hangs, so an app asks it only
+    /// when OpenGL is what comes next. The copy runs once: the next calls, and a [`Launch`](super::Launch) that
+    /// is given this value, have the same answer. `None` too when the copy could not run, since nothing is known
+    /// of the driver then, and off Windows, where there is no copy. The text is in English, for the log and for
+    /// what the person reads of the failure.
+    pub fn refusal(&self) -> Option<String> {
+        self.refusal_on(cfg!(windows), || self.run_copy())
+    }
+
+    /// [`Self::refusal`] with the system and the copy passed in.
+    pub(super) fn refusal_on(&self, windows: bool, run_copy: impl FnOnce() -> Answer) -> Option<String> {
+        if !windows {
+            return None;
+        }
+        self.once(run_copy).refusal()
+    }
+
+    /// What the copy told: starts it and waits for its answer, the first time.
     pub(super) fn ask(&self) -> Answer {
+        self.once(|| self.run_copy()).clone()
+    }
+
+    fn once(&self, run_copy: impl FnOnce() -> Answer) -> &Answer {
+        self.answer.get_or_init(|| {
+            let answer = run_copy();
+            log::info!("graphics: OpenGL driver, tried in a copy of the app: {answer}");
+            answer
+        })
+    }
+
+    fn run_copy(&self) -> Answer {
         if self.inside {
             return Answer::Unasked("this process comes from a probe".into());
         }

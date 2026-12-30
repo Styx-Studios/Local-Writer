@@ -91,7 +91,8 @@ pub(super) fn body(text: &FailureText, app: &str, enabled: Backends, failure: &F
         backends if backends.is_empty() => format!("\n- {}", one_line(&attempt.error)),
         backends => format!("\n- {}: {}", names(backends), one_line(&attempt.error)),
     });
-    let tried = format!("{}{}", text.tried, tried.collect::<String>());
+    let last = failure.last.iter().map(|last| format!("\n- {}: {}", last.name, one_line(&last.error)));
+    let tried = format!("{}{}", text.tried, tried.chain(last).collect::<String>());
     let summary = if failure.chosen_by_user { &text.summary_chosen } else { &text.summary };
     let driver = if is_windows(enabled) { &text.driver } else { &text.driver_elsewhere };
     // `WGPU_BACKEND` is no way out in an app that brings an instance of its own.

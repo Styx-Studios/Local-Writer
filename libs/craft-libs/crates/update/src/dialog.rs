@@ -248,19 +248,7 @@ impl StartupPrompt {
                                 if call_off.clicked() {
                                     response = StartupPromptResponse::Later;
                                 }
-                                let (rect, close) = ui.allocate_exact_size(Vec2::splat(18.0), egui::Sense::click());
-                                close.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, close_label));
-                                let color = if close.hovered() { pal.text_primary } else { pal.text_muted };
-                                // Keyboard focus: the buttons' 2 px ring, as the card's "What's new" link.
-                                if close.has_focus() {
-                                    let ring = egui::Stroke::new(2.0, pal.text_primary);
-                                    ui.painter().rect_stroke(rect.expand(2.0), egui::CornerRadius::ZERO, ring, egui::StrokeKind::Outside);
-                                }
-                                let (center, reach) = (rect.center(), 4.5);
-                                let stroke = egui::Stroke::new(1.5, color);
-                                ui.painter().line_segment([center + Vec2::new(-reach, -reach), center + Vec2::new(reach, reach)], stroke);
-                                ui.painter().line_segment([center + Vec2::new(-reach, reach), center + Vec2::new(reach, -reach)], stroke);
-                                if close.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                                if close_button(ui, &pal, close_label) {
                                     response = StartupPromptResponse::Later;
                                 }
                             });
@@ -396,20 +384,27 @@ fn card_header(ui: &mut egui::Ui, app: &App, pal: &Palette, pill: Option<&str>, 
         });
 
         ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-            // Two strokes, not a "✕" glyph: none of the bundled faces has U+2715.
-            let (rect, close) = ui.allocate_exact_size(Vec2::splat(18.0), egui::Sense::click());
-            close.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Close"));
-            let color = if close.hovered() { text_primary } else { text_muted };
-            let (center, reach) = (rect.center(), 4.5);
-            let stroke = egui::Stroke::new(1.5, color);
-            ui.painter().line_segment([center + Vec2::new(-reach, -reach), center + Vec2::new(reach, reach)], stroke);
-            ui.painter().line_segment([center + Vec2::new(-reach, reach), center + Vec2::new(reach, -reach)], stroke);
-            if close.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                closed = true;
-            }
+            closed = close_button(ui, pal, "Close");
         });
     });
     closed
+}
+
+/// The X of the cards and of the strip, which a screen reader calls `label`. True when it was clicked.
+fn close_button(ui: &mut egui::Ui, pal: &Palette, label: &str) -> bool {
+    let (rect, close) = ui.allocate_exact_size(Vec2::splat(18.0), egui::Sense::click());
+    close.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+    // Keyboard focus: the buttons' 2 px ring, as the card's "What's new" link.
+    if close.has_focus() {
+        let ring = egui::Stroke::new(2.0, pal.text_primary);
+        ui.painter().rect_stroke(rect.expand(2.0), egui::CornerRadius::ZERO, ring, egui::StrokeKind::Outside);
+    }
+    // Two strokes, not a "✕" glyph: none of the bundled faces has U+2715.
+    let (center, reach) = (rect.center(), 4.5);
+    let stroke = egui::Stroke::new(1.5, if close.hovered() { pal.text_primary } else { pal.text_muted });
+    ui.painter().line_segment([center + Vec2::new(-reach, -reach), center + Vec2::new(reach, reach)], stroke);
+    ui.painter().line_segment([center + Vec2::new(-reach, reach), center + Vec2::new(reach, -reach)], stroke);
+    close.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
 /// What the user chose in the result dialog of a manual update check.
@@ -861,6 +856,41 @@ mod tests {
             rect_strokes(&out).iter().any(|(r, s)| r.contains(link) && s.width == 2.0 && s.color == Color32::from_rgb(245, 245, 248))
         });
         assert!(ringed, "tabbing to the link shows the focus ring");
+    }
+
+    /// The card's X shows the buttons' ring when tabbed to, in both cards and both themes, and nothing before.
+    #[test]
+    fn a_focused_x_shows_a_ring() {
+        // The X is 18 points a side, and the ring 2 points off it.
+        let ringed = |out: &FullOutput, ink: Color32| {
+            let square = |r: &Rect| (r.width() - 22.0).abs() < 1.0 && (r.height() - 22.0).abs() < 1.0;
+            rect_strokes(out).iter().any(|(r, s)| square(r) && s.width == 2.0 && s.color == ink)
+        };
+        let tab = Event::Key { key: Key::Tab, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE };
+        let themes = [(egui::ThemePreference::Dark, Color32::from_rgb(245, 245, 248)), (egui::ThemePreference::Light, Color32::from_rgb(20, 20, 25))];
+        for (theme, ink) in themes {
+            for offer in [true, false] {
+                let ctx = dark_context();
+                ctx.set_theme(theme);
+                // Painted in its final colours from the first frame, in either theme.
+                ctx.all_styles_mut(|style| style.animation_time = 0.0);
+                let (mut prompt, result) = (prompt_for(false), CheckResultDialog::new(&PHOTOCRAFT, "0.1.0"));
+                let mut draw = |events: Vec<Event>| {
+                    let mut output = ctx.run_ui(RawInput { screen_rect: Some(screen()), events, ..RawInput::default() }, |ui| {
+                        if offer {
+                            prompt.show(ui.ctx());
+                        } else {
+                            result.show(ui.ctx(), &Status::UpToDate);
+                        }
+                    });
+                    output.textures_delta.clear();
+                    output
+                };
+                draw(Vec::new());
+                assert!(!ringed(&draw(Vec::new()), ink), "a ring with no focus (offer: {offer}, {theme:?})");
+                assert!((0..8).any(|_| ringed(&draw(vec![tab.clone()]), ink)), "tabbing to the X shows no ring (offer: {offer}, {theme:?})");
+            }
+        }
     }
 
     #[test]

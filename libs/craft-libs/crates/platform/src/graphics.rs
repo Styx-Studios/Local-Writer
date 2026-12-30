@@ -60,7 +60,15 @@
 //! | what `WGPU_BACKEND` chose   | nothing                                                         |
 //!
 //! The first row is `GL` alone when DirectX 12 has no other adapter, or none that draws on the window
-//! (WARP was already what failed, or nothing was), and in an app with an adapter selector of its own.
+//! (WARP was already what failed, or nothing was).
+//!
+//! An app with an adapter selector of its own picks by it in both starts. In the second one the selector is
+//! shown everything there is but the adapter that failed, which includes what it may never have seen in
+//! this app: OpenGL's adapters and WARP. One that refuses WARP has only the others.
+//!
+//! An app with another way to draw (eframe's other renderer, a copy of itself that draws on the processor)
+//! gives it to [`Launch::last_start`]: it is tried after these starts, before the person is told, and the
+//! message has it too when it fails. Not when `WGPU_BACKEND` chose.
 //!
 //! # The OpenGL driver, tried in a copy of the app
 //!
@@ -94,9 +102,15 @@
 //!
 //! An app that has to call eframe itself uses the pieces: [`configure`] on the
 //! `eframe::NativeOptions`, once, before `eframe::run_native`, which returns what it chose
-//! ([`Choice`]), and [`fallback_backends`] with [`set_backends`] for a second start.
+//! ([`Choice`]), and [`fallback_backends`] with [`set_backends`] for a second start. One that chooses the
+//! backends by itself, or goes on in another process after a failure, asks [`OpenGlProbe::refusal`] before
+//! it uses OpenGL, keeps its [`Record`], and learns from [`stderr_is_lost`] whether a message has to go in a
+//! box. The message is its own: it knows what it tried and what there is to offer.
 
 mod env;
+mod last_start;
+#[cfg(test)]
+mod last_start_tests;
 mod launch;
 #[cfg(test)]
 mod launch_tests;
@@ -129,11 +143,14 @@ use eframe::{
     egui_wgpu::WgpuSetup,
     wgpu::{Backends, DeviceType, Dx12Compiler, Instance},
 };
+pub use last_start::{LastStart, LaunchWithLastStart};
 pub use launch::Launch;
 pub use main_source::main_answers_first;
 pub use notice::FailureText;
 pub use opengl::{OpenGlProbe, answer_opengl_probe};
 pub use probe::probe_dx12;
+pub use record::Record;
+pub use stderr::is_lost as stderr_is_lost;
 
 /// What the probe learned about one DirectX 12 adapter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -5,8 +5,13 @@ use std::io::IsTerminal;
 /// Whether what the app writes to stderr goes nowhere. So it is for whoever opens the app from the
 /// Explorer, the Start menu or the system's autostart (no handle at all), after an update or from
 /// another app, which start it with the null device, and at a prompt that a windowed program does
-/// not write to. A terminal, a file and a pipe have somebody at the other end, or will.
-pub(super) fn is_lost() -> bool {
+/// not write to. A terminal, a file and a pipe have somebody at the other end, or will. Off Windows it is
+/// never lost: there an app is started with a stderr that leads somewhere.
+///
+/// [`Launch`](super::Launch) asks this by itself. It is for an app with other things to tell before there is
+/// a window, such as a command line it refuses: a message box when this is true and no program drives the
+/// app, stderr otherwise.
+pub fn is_lost() -> bool {
     lost(std::io::stderr().is_terminal(), character_device())
 }
 

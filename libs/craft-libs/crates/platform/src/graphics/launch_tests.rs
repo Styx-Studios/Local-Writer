@@ -58,8 +58,8 @@ pub(super) const LINUX_BUILD: Backends = Backends::VULKAN.union(Backends::GL);
 pub(super) const MAC_BUILD: Backends = Backends::METAL;
 
 /// An app that gave no OpenGL probe, in a build that has `enabled`.
-pub(super) fn build(enabled: Backends) -> Build {
-    Build { enabled, try_opengl: None }
+pub(super) fn build<'app>(enabled: Backends) -> Build<'app> {
+    Build { enabled, try_opengl: None, last: None }
 }
 
 struct Run {
@@ -157,7 +157,7 @@ fn two_failures_say_what_each_start_tried() {
         Attempt { backends: Backends::DX12, error: "Adapter selection failed: no luck 1".into() },
         Attempt { backends: Backends::GL, error: "Adapter selection failed: no luck 2".into() },
     ];
-    assert_eq!(run.failure, Some(Failure { attempts, chosen_by_user: false }));
+    assert_eq!(run.failure, Some(Failure { attempts, chosen_by_user: false, last: None }));
 }
 
 #[test]
@@ -179,33 +179,29 @@ fn the_second_start_has_what_the_first_left_to_try() {
     let (dx12, both) = (Backends::DX12, Backends::DX12 | Backends::GL);
     let second = |backends| Some(Second { backends, without: None });
     let without_gpu = Some(Second { backends: both, without: Some(gpu.clone()) });
-    for (first, found, app_selects, picked, expected) in [
+    for (first, found, picked, expected) in [
         // DirectX 12 has another GPU, or WARP.
-        (dx12, &[GPU, GPU, WARP][..], false, Some(&gpu), without_gpu.clone()),
-        (dx12, &[GPU, GPU], false, Some(&gpu), without_gpu.clone()),
-        (dx12, &[GPU, WARP], false, Some(&gpu), without_gpu),
+        (dx12, &[GPU, GPU, WARP][..], Some(&gpu), without_gpu.clone()),
+        (dx12, &[GPU, GPU], Some(&gpu), without_gpu.clone()),
+        (dx12, &[GPU, WARP], Some(&gpu), without_gpu),
         // Or nothing that could draw.
-        (dx12, &[GPU], false, Some(&gpu), second(Backends::GL)),
-        (dx12, &[GPU, weak], false, Some(&gpu), second(Backends::GL)),
-        (dx12, &[GPU, WARP], false, None, second(Backends::GL)),
+        (dx12, &[GPU], Some(&gpu), second(Backends::GL)),
+        (dx12, &[GPU, weak], Some(&gpu), second(Backends::GL)),
+        (dx12, &[GPU, WARP], None, second(Backends::GL)),
         // WARP was picked: no GPU of DirectX 12 draws on the window.
-        (dx12, &[GPU, WARP], false, Some(&warp), second(Backends::GL)),
-        (dx12, &[GPU, GPU, WARP], false, Some(&warp), second(Backends::GL)),
-        // The app's own selector could pick the same one again.
-        (dx12, &[GPU, GPU, WARP], true, Some(&gpu), second(Backends::GL)),
-        (both, &[WARP], false, Some(&gl), second(dx12)),
-        (both, &[WARP], true, Some(&gl), second(dx12)),
-        (both, &[WARP], false, None, second(dx12)),
-        (both, &[WARP], false, Some(&gl_software), second(dx12)),
-        (both, &[WARP], false, Some(&warp), None),
-        (both, &[WARP], true, Some(&warp), None),
-        (Backends::GL, &[], false, Some(&gl), second(dx12)),
+        (dx12, &[GPU, WARP], Some(&warp), second(Backends::GL)),
+        (dx12, &[GPU, GPU, WARP], Some(&warp), second(Backends::GL)),
+        (both, &[WARP], Some(&gl), second(dx12)),
+        (both, &[WARP], None, second(dx12)),
+        (both, &[WARP], Some(&gl_software), second(dx12)),
+        (both, &[WARP], Some(&warp), None),
+        (Backends::GL, &[], Some(&gl), second(dx12)),
     ] {
         let choice = Choice { backends: first, basis: Basis::Probed(found.to_vec()) };
-        assert_eq!(second_start(&choice, app_selects, picked), expected, "{first:?}, {found:?}, {app_selects}, {picked:?}");
+        assert_eq!(second_start(&choice, picked), expected, "{first:?}, {found:?}, {picked:?}");
     }
     for basis in [Basis::Override, Basis::NoDx12Graphics] {
-        assert_eq!(second_start(&Choice { backends: Backends::GL, basis }, false, Some(&gl)), None);
+        assert_eq!(second_start(&Choice { backends: Backends::GL, basis }, Some(&gl)), None);
     }
 }
 
@@ -219,7 +215,7 @@ fn picked(found: &[Dx12Adapter], configure_app: impl FnOnce(&mut NativeOptions))
 #[cfg(windows)]
 fn picked_in(
     record: &Rc<Record>,
-    build: Build,
+    build: Build<'static>,
     found: &[Dx12Adapter],
     configure_app: impl FnOnce(&mut NativeOptions),
 ) -> Vec<(Backends, Result<DeviceType, String>)> {
@@ -275,12 +271,44 @@ fn the_adapter_that_failed_is_not_picked_again() {
 #[cfg(windows)]
 #[test]
 fn an_opengl_that_does_not_load_leaves_warp_for_the_second_start() {
-    let dead = Build { enabled: WINDOWS_BUILD, try_opengl: Some(Box::new(|| opengl::Answer::Ended(None))) };
+    let dead = Build { enabled: WINDOWS_BUILD, try_opengl: Some(Box::new(|| opengl::Answer::Ended(None))), last: None };
     let picks = picked_in(&no_record(), dead, &[GPU, WARP], |_| {});
     assert_eq!(picks.last(), Some(&(Backends::DX12, Ok(DeviceType::Cpu))), "{picks:?}");
 }
 
-/// The way of `examples/no_graphics.rs`.
+/// An app that picks by itself, a GPU before WARP: after a GPU, its selector is asked again, in an instance that has WARP
+/// and OpenGL too, and is not offered the adapter that failed.
+#[cfg(windows)]
+#[test]
+fn an_apps_own_selector_picks_among_what_the_first_start_left() {
+    let offered = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = std::sync::Arc::clone(&offered);
+    let picks = picked(&[GPU, WARP], |options| {
+        if let WgpuSetup::CreateNew(create) = &mut options.wgpu_options.wgpu_setup {
+            create.native_adapter_selector = Some(std::sync::Arc::new(move |adapters: &[eframe::wgpu::Adapter], _| {
+                let infos: Vec<_> = adapters.iter().map(|adapter| adapter.get_info()).collect();
+                let pick = infos.iter().position(|info| info.device_type != DeviceType::Cpu).unwrap_or_default();
+                log.lock().expect("the log").push((infos, pick));
+                adapters.get(pick).cloned().ok_or_else(|| "nothing was offered".into())
+            }));
+        }
+    });
+    let offered = offered.lock().expect("the log").clone();
+    assert_eq!((picks.len(), offered.len()), (2, 2), "{picks:?}");
+    assert_eq!(picks[0].0, Backends::DX12);
+    let (mut left, failed) = offered[0].clone();
+    let failed = left.remove(failed);
+    if failed.device_type == DeviceType::Cpu {
+        // The build machines: with WARP already gone, only OpenGL is left.
+        assert_eq!(picks[1].0, Backends::GL);
+        return;
+    }
+    assert_eq!(picks[1].0, Backends::DX12 | Backends::GL);
+    assert!(picks[1].1.is_ok(), "{picks:?}");
+    assert_eq!(offered[1].0, left, "everything but the adapter that failed, in the same order");
+}
+
+/// The way of `examples/no_graphics.rs`. It picks nothing, so DirectX 12 has nothing more to offer it.
 #[cfg(windows)]
 #[test]
 fn an_apps_own_selector_is_used_in_both_starts() {
@@ -349,7 +377,7 @@ fn an_apps_own_instance_is_tried_once() {
     );
     assert!(result.is_err());
     let attempts = vec![Attempt { backends: Backends::empty(), error: "Adapter selection failed: no luck".into() }];
-    assert_eq!(failure, Some(Failure { attempts, chosen_by_user: false }));
+    assert_eq!(failure, Some(Failure { attempts, chosen_by_user: false, last: None }));
 }
 
 #[test]

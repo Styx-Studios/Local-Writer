@@ -101,9 +101,26 @@ make `main` return `ExitCode` (its early `Ok(())` become `ExitCode::SUCCESS`), d
   second start. A value that names no backend counts as unset; a list keeps the names it got right.
 - **Second start.** When the first start fails with a graphics error before the app is created, what is
   left is tried once: after DirectX 12 on a GPU, the computer's other GPU on DirectX 12, OpenGL on a GPU
-  or else WARP; after OpenGL, DirectX 12; after both, WARP, unless it is what just failed. An app with an adapter selector of its own keeps it,
-  and gets OpenGL alone after DirectX 12. The app's creator runs at most once, and a
+  or else WARP; after OpenGL, DirectX 12; after both, WARP, unless it is what just failed. An app with an adapter selector of its own keeps it:
+  in the second start it is asked again, and is shown all of these but the adapter that failed. The app's creator runs at most once, and a
   `window_builder` hook is kept (`NativeOptions::clone` drops it). Leave `run_and_return` on.
+- **A last start of the app's own** (optional). An app that can also draw without wgpu, or on the processor, gives
+  that way to `last_start`, before `run` or `run_to_exit_code`:
+
+  ```rust
+  launch
+      .last_start("OpenGL without wgpu", |last| {
+          (!last.opengl_refused).then(|| eframe::run_native(APP.name, glow_options, last.creator))
+      })
+      .run_to_exit_code(options, creator)
+  ```
+
+  It is called once at most, when the starts above failed and before the person is told, on any system. When it
+  returns `Some(Ok(()))` nobody is told anything; when it fails before the app is created, the message and the
+  record have it, by the name given, after the others; `None` says there was nothing to try. `last.creator` is the
+  app's creator, still not run, `last.error` what failed so far, for the log, and `last.opengl_refused` whether the
+  copy of the app did not survive the OpenGL driver: loading it here, by any renderer, would end the app with
+  nothing said. With `WGPU_BACKEND` it is not called, as there is no second start either.
 - **The OpenGL driver, tried in a copy of the app** (Windows, with `probe_opengl`). wgpu loads the
   driver while it creates the instance, and one that faults there (a Radeon older than GCN, a
   hypervisor's) ends the process before the window, with nothing said. So the first time a start is
@@ -156,6 +173,17 @@ the struct may gain lines, so it can't be written out whole.
 
 An app that brings a wgpu instance of its own (`WgpuSetup::Existing`) gets the message and the record,
 with no choice of backends, no second start and no word about `WGPU_BACKEND`.
+
+An app that keeps a start of its own (it chooses the backends by a preference of the person, or goes on in
+another process after a failure) has these pieces, and tells the person in its own words:
+
+- `answer_opengl_probe()`, still the first line of `main`, and `refusal()` on what it returns, asked right before
+  the first instance with OpenGL or eframe's glow renderer: why OpenGL has to stay out, or `None`. It may start a
+  copy of the app (Windows only), which runs once however many times it is asked, by a `Launch` given the same
+  value too.
+- `Record`: `start(path, "Local App 1.2.3")`, `line(..)` before each step, `path()` for the message, and
+  `resume(..)` in the process that goes on after a failed one.
+- `stderr_is_lost()`: whether what the app writes to stderr is read by nobody, so that a person needs a box.
 
 The requirement, for the README of each app: "Windows 10 version 1709 or later, 64-bit; without DirectX
 12 and without OpenGL 3.3, the window is drawn by the CPU."
