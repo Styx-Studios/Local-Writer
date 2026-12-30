@@ -149,6 +149,30 @@ pub(crate) fn document_hears(app: &WordApp, ctx: &egui::Context) -> bool {
         }
 }
 
+/// Whether an open menu keeps this pass's keys from the page, which has the keyboard still when the menu came from a click
+/// with the right button. What is typed, Delete and the arrows are not for the text behind it. A shortcut puts the menu away
+/// and runs: F7 goes from one mistake to the next with the suggestions open.
+pub(crate) fn menu_keeps_keys(app: &mut WordApp, ctx: &egui::Context) -> bool {
+    if !app.canvas.context_menu_open && !crate::answer_keys::menu_was_open(ctx) {
+        return false;
+    }
+    let shortcut = ctx.input(|i| {
+        // AltGr is Ctrl+Alt on Windows, and what it types is text.
+        let typed = i.events.iter().any(|e| matches!(e, egui::Event::Text(_) | egui::Event::Ime(_)));
+        !typed
+            && i.events.iter().any(|e| match e {
+                egui::Event::Copy | egui::Event::Cut | egui::Event::Paste(_) => true,
+                egui::Event::Key { key, pressed: true, modifiers, .. } => key_name(*key).is_some() && is_global_shortcut(*key, *modifiers),
+                _ => false,
+            })
+    });
+    if shortcut {
+        egui::Popup::close_all(ctx);
+        app.canvas.context_menu_open = false;
+    }
+    !shortcut
+}
+
 /// Whether a key held down goes on running command `id`: what moves, writes or erases, undoes and redoes, and changes a size
 /// or the zoom. Any other command runs once for each press: a held Mod+W closed one document after the other, and a held
 /// Mod+S wrote the file many times a second.

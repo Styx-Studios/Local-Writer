@@ -148,6 +148,8 @@ struct Start {
     pass: u64,
     /// A list or menu was open: Enter and Escape are its own.
     list: bool,
+    /// A menu or a list of the kind egui counts was open.
+    menu: bool,
     /// Where the widget with the keyboard is.
     focus_layer: Option<LayerId>,
 }
@@ -237,7 +239,8 @@ pub(crate) fn begin_pass(ctx: &Context, in_dialog: bool) {
     let pass = ctx.cumulative_pass_nr();
     let focus_layer = ctx.memory(|m| m.focused()).and_then(|id| ctx.read_response(id)).map(|r| r.layer_id);
     let own_list = ctx.data(|d| d.get_temp::<u64>(list_id(window))).is_some_and(|at| at + 1 >= pass);
-    let start = Start { pass, list: own_list || egui::Popup::is_any_open(ctx), focus_layer };
+    let menu = egui::Popup::is_any_open(ctx);
+    let start = Start { pass, list: own_list || menu, menu, focus_layer };
     let on_button = focused_button(ctx).is_some();
     let mut held = ctx.data(|d| d.get_temp::<Held>(held_id())).unwrap_or_default();
     ctx.input_mut(|i| {
@@ -303,6 +306,12 @@ fn start_of(ctx: &Context) -> Option<Start> {
 /// Whether a list or menu was open when this pass started: Escape closes it and nothing else.
 pub(crate) fn list_was_open(ctx: &Context) -> bool {
     start_of(ctx).is_some_and(|s| s.list)
+}
+
+/// Whether a menu was open when this pass started. A group of the ribbon that dropped down is none: the page is worked on
+/// beside it.
+pub(crate) fn menu_was_open(ctx: &Context) -> bool {
+    start_of(ctx).is_some_and(|s| s.menu)
 }
 
 fn asked_at(ctx: &Context, place: Id) -> Option<Asked> {

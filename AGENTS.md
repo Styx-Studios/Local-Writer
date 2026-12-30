@@ -90,8 +90,10 @@ changing anything:** the rules below are the summary, not the whole.
   one on top gets `Enter` (`enter`) and `Escape` (`escape`). A key held since before it came up does not answer it. A new
   dialog uses `dialogs.rs`'s `default_key_pressed` and `cancel_key_pressed`, never `key_pressed` on its own.
 - **`keys::document_hears`** is the one place that says whether the page and the shortcuts hear the keyboard: not behind a
-  dialog, a question, a menu or the update card. `file.*` and what needs no document also run from the File page.
-- **A dialog takes the keyboard as it opens** (its first control), but for Find and Replace, which shares it with the page.
+  dialog, a question or the update card. An open menu keeps what is typed, Delete and the arrows from the page, and a
+  shortcut puts it away and runs (`menu_keeps_keys`). `file.*` and what needs no document also run from the File page.
+- **A dialog takes the keyboard as it opens** (its first control), but for Find and Replace, which shares it with the page:
+  the shortcuts work beside it unless one of its controls has the keyboard.
 - **A held shortcut runs once**, but for what `keys::repeats` lists: moving, erasing, undo and redo, size and zoom.
 
 ## Saving as Markdown (`crates/engine/src/io/pictures.rs`)

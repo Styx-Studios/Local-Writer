@@ -1089,7 +1089,7 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) {
     // Keys first, so this frame lays out and paints what was typed (handled after painting, a
     // keystroke showed one frame later). Focus is the canvas's from the last frame.
     // While something is over the document, keys answer it rather than edit what is behind.
-    if app.canvas.focused && crate::keys::document_hears(app, ui.ctx()) {
+    if app.canvas.focused && crate::keys::document_hears(app, ui.ctx()) && !crate::keys::menu_keeps_keys(app, ui.ctx()) {
         let window = app.windows.shown();
         crate::keys::canvas_events(app, ui.ctx());
         // A key brought another window's state in (New, Close): the rest of this pass would be about

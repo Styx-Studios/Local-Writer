@@ -438,6 +438,50 @@ fn full_screen_and_focus_silence_nothing() {
     }
 }
 
+/// The menu that the right button opens leaves the keyboard with the page: what is typed over it does not reach the text, and
+/// a shortcut puts it away and runs.
+#[test]
+fn keys_over_the_menu_of_the_page_leave_the_text_alone() {
+    let open = || {
+        let mut h = harness("One two three.");
+        run(&mut h, "select.all", json!({}));
+        h.run_steps(2);
+        // On the selected text, which stays selected.
+        let app = h.state_mut();
+        let caret = app.session.layout().caret(&localwriter_doc::Pos::body(0, 5)).unwrap();
+        let at = crate::canvas::page_to_screen(app, caret.page, caret.x, caret.top + caret.height / 2.0).unwrap();
+        h.event(Event::PointerMoved(at));
+        for pressed in [true, false] {
+            h.event(Event::PointerButton { pos: at, button: egui::PointerButton::Secondary, pressed, modifiers: Modifiers::NONE });
+            h.run_steps(1);
+        }
+        h.run_steps(3);
+        assert!(h.state().canvas.context_menu_open && h.state().canvas.focused, "the menu, with the keyboard still on the page");
+        h
+    };
+    let mut h = open();
+    let (before, sel) = (body(&h), h.state().session.sel.clone());
+    h.event(Event::Text("x".into()));
+    h.run_steps(2);
+    for key in [Key::Delete, Key::Backspace, Key::Enter, Key::ArrowLeft] {
+        press(&mut h, key);
+        assert_eq!(body(&h), before, "{key:?}");
+    }
+    assert_eq!(h.state().session.sel, sel, "the caret moved behind the menu");
+    press(&mut h, Key::Escape);
+    assert!(!h.state().canvas.context_menu_open);
+    run(&mut h, "select.all", json!({}));
+    press(&mut h, Key::Delete);
+    assert_eq!(body(&h).trim(), "", "with no menu the page hears again");
+
+    let mut h = open();
+    let undo = h.state().session.undo_depth();
+    h.key_press_modifiers(Modifiers::COMMAND, Key::B);
+    h.run_steps(3);
+    assert!(!h.state().canvas.context_menu_open, "the menu stayed over what the shortcut did");
+    assert_eq!(h.state().session.undo_depth(), undo + 1);
+}
+
 /// Escape closes the open list of a dialog, and the next one the dialog.
 #[test]
 fn escape_closes_the_list_and_then_the_dialog() {
