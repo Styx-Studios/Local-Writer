@@ -105,6 +105,12 @@ pub struct Windows {
     driven: bool,
 }
 
+/// Have the windows drawn though none is seen: with all of them minimized only the logic runs.
+pub(crate) fn draw_hidden(ctx: &egui::Context) {
+    ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::RequestPaintWhileHidden);
+    ctx.request_repaint_of(ViewportId::ROOT);
+}
+
 impl Windows {
     /// One window, showing document `doc`.
     pub(crate) fn new(doc: u64) -> Windows {
@@ -755,6 +761,8 @@ impl WordApp {
             }
         }
         self.after_windows();
+        // A window goes from the taskbar as the windows are drawn without it, which waits for one to come back otherwise.
+        draw_hidden(ctx);
     }
 
     /// The control channel's next input, for the active window when it has a viewport of its own:
@@ -1225,6 +1233,9 @@ mod tests {
         hidden_frame(&ctx, &mut a);
         assert_eq!((a.window_count(), prompt(&a), text(&a).as_str()), (1, None, "First"));
         assert!(!sent(ViewportId::ROOT, &ViewportCommand::Minimized(false)));
+        assert!(sent(ViewportId::ROOT, &ViewportCommand::RequestPaintWhileHidden), "nothing takes the window off the taskbar");
+        frame(&ctx, &mut a);
+        assert!(DRAWN.with(|d| !d.borrow().contains(&child)), "the closed window is still there");
     }
 
     /// A request an agent's command makes for the document of another window is that window's:

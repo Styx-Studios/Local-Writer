@@ -254,8 +254,7 @@ impl WordApp {
         let Some(ctx) = self.ctx.clone().filter(|_| self.closing.fields < FIELDS) else { return false };
         self.closing.again = Some(Again { what, window, let_go: false });
         // Minimized, the window would draw when the person brings it back.
-        ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::RequestPaintWhileHidden);
-        ctx.request_repaint_of(egui::ViewportId::ROOT);
+        crate::windows::draw_hidden(&ctx);
         true
     }
 
