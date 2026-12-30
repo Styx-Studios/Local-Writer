@@ -167,11 +167,13 @@ fn repeats(id: &str) -> bool {
         "format.shrinkFont",
         "format.shrinkFont1",
         "para.demote",
+        "para.hangingIndent",
         "para.indent",
         "para.moveDown",
         "para.moveUp",
         "para.outdent",
         "para.promote",
+        "para.removeHanging",
         "references.nextFootnote",
         "view.zoomIn",
         "view.zoomOut",
@@ -1634,6 +1636,20 @@ mod tests {
         assert_eq!(ui_shortcut(Key::F1, ctrl), expect);
         assert_eq!(ui_shortcut(Key::F1, Modifiers::NONE), None);
         assert_eq!(ui_shortcut(Key::F1, Modifiers { shift: true, ..ctrl }), None);
+    }
+
+    /// Every shortcut that goes one step further each time repeats while it is held, and nothing that switches, opens, saves
+    /// or closes does.
+    #[test]
+    fn held_shortcuts_repeat_only_what_goes_step_by_step() {
+        let a = WordApp::new(localwriter_engine::Session::new(localwriter_doc::Document::new()), crate::Services::default());
+        let bound = |keys: &str| a.session.keymap.resolve(&a.session.registry, keys).map(|spec| spec.id).unwrap_or_else(|| panic!("{keys}"));
+        for keys in ["Mod+T", "Mod+Shift+T", "Mod+M", "Mod+Shift+M", "Mod+Z", "Mod+Y", "Mod+]", "Mod+[", "F3", "Delete", "Left"] {
+            assert!(repeats(bound(keys)), "{keys}: {}", bound(keys));
+        }
+        for keys in ["Mod+S", "Mod+W", "Mod+N", "Mod+O", "Mod+B", "Mod+Enter", "F12"] {
+            assert!(!repeats(bound(keys)), "{keys}: {}", bound(keys));
+        }
     }
 
     /// #1678: a Ctrl+F1 the user binds runs their command instead of collapsing the ribbon.
