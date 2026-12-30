@@ -1583,6 +1583,10 @@ impl WordApp {
         if self.held_by_a_dialog(closing::Close::App) {
             return false;
         }
+        // What is in a field of a document that has nothing to save goes to it first: then it may have.
+        if self.a_saved_document_has_a_field_in_use() && self.waits_for_a_field(closing::Close::App) {
+            return false;
+        }
         // Nothing to save, also with no document open in this window (#1129) and none elsewhere.
         if !self.has_unsaved_documents() {
             return !self.waits_for_a_field(closing::Close::App);

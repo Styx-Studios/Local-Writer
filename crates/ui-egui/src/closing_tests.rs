@@ -548,6 +548,47 @@ fn an_unchanged_field_does_not_stop_the_close() {
     assert!(h.state().quit_requested);
 }
 
+/// Quitting asks about the unsaved document of one window, and not before the field in use in the window of another has
+/// given its text: that document is asked about too.
+#[test]
+fn quitting_takes_the_text_of_a_field_in_another_window_first() {
+    let mut h = harness(app());
+    run(h.state_mut(), "insert.table", json!({"rows": 2, "cols": 2}));
+    h.state_mut().session.view.alt_text_pane = true;
+    h.run_steps(3);
+    h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Title:").focus();
+    h.run_steps(2);
+    h.event(egui::Event::Text("Prices".into()));
+    h.run_steps(2);
+    assert!(h.state().begun.field, "the field has the keyboard");
+    h.state_mut().session.dirty = false;
+    let table = h.state().session.document_id();
+
+    another_window(h.state_mut());
+    change(h.state_mut());
+    let changed = h.state().session.document_id();
+    assert_ne!(changed, table);
+    assert!(!h.state_mut().close_requested());
+    assert!(h.state().dialog.is_none(), "it asked with the text still in the field");
+    h.run_steps(4);
+    let mut asked = Vec::new();
+    for _ in 0..2 {
+        assert!(matches!(h.state().dialog, Some(Dialog::SaveChanges { .. })), "asked about {asked:?} only");
+        let id = h.state().session.document_id();
+        if id == table {
+            assert!(serde_json::to_string(&h.state().session.doc).unwrap().contains("Prices"), "the text is lost");
+        }
+        asked.push(id);
+        run(h.state_mut(), "ui.saveChanges", json!({"answer": "dontSave"}));
+        h.run_steps(3);
+    }
+    asked.sort_unstable();
+    let mut both = [table, changed];
+    both.sort_unstable();
+    assert_eq!(asked, both);
+    assert!(h.state().quit_requested);
+}
+
 /// The menu of the page would be over the question, and take its keys.
 #[test]
 fn a_close_puts_the_open_menu_away() {

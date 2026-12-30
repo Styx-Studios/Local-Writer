@@ -146,6 +146,14 @@ impl WordApp {
         out
     }
 
+    /// Whether a text field is in use in the window of a document that quitting would not ask about: the field gives its
+    /// text to the document only as it loses the keyboard, and the question about another document would not make it.
+    pub(crate) fn a_saved_document_has_a_field_in_use(&self) -> bool {
+        let unsaved = self.unsaved_documents();
+        (self.begun.field && !unsaved.contains(&self.shown_document))
+            || self.windows.others().any(|w| w.begun.field && !unsaved.contains(&w.shown_document))
+    }
+
     /// Whether an open document has work that quitting would lose.
     pub(crate) fn has_unsaved_documents(&self) -> bool {
         !self.unsaved_documents().is_empty()

@@ -140,6 +140,11 @@ impl Windows {
         self.native
     }
 
+    /// Whether every window is drawn, each in a viewport of its own, and not the active one alone.
+    pub(crate) fn each_is_drawn(&self) -> bool {
+        self.driven
+    }
+
     /// One window for every document, as when the viewports are embedded.
     #[cfg(test)]
     pub(crate) fn single(&mut self) {

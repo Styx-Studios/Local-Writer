@@ -254,6 +254,10 @@ impl WordApp {
         let Some(ctx) = self.ctx.clone().filter(|_| self.closing.fields < FIELDS) else { return false };
         self.closing.again = Some(Again { what, window, let_go: false });
         // Minimized, the window would draw when the person brings it back.
+        if !self.windows.each_is_drawn() {
+            // One window alone is drawn, and the field lets go as its own is.
+            self.show_window(window);
+        }
         crate::windows::draw_hidden(&ctx);
         true
     }
