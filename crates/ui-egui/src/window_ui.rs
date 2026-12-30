@@ -198,6 +198,8 @@ impl WordApp {
             read_aloud_error: _,
             saves_in_flight: _,
             recovery_seen: _,
+            recovery_told: _,
+            recovery_notice: _,
             no_document: _,
             windows: _,
             print_document: _,

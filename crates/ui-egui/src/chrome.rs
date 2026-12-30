@@ -486,6 +486,33 @@ impl Screen {
 /// Focus's background around the page, in both themes (our own value, #1678).
 pub const FOCUS_CANVAS: egui::Color32 = egui::Color32::BLACK;
 
+/// Under the ribbon of the window that has it, until it is answered or closed: there are recovery copies, and the way to them.
+/// It takes neither the keyboard nor the place of the document.
+pub fn recovery_notice(app: &mut WordApp, ui: &mut Ui) {
+    if app.recovery_notice != Some(app.windows.shown()) {
+        return;
+    }
+    if app.session.recovery_documents().is_empty() {
+        app.recovery_notice = None;
+        return;
+    }
+    let t = Tokens::get(ui.ctx());
+    let frame = egui::Frame::NONE.fill(t.title_bar).inner_margin(egui::Margin::symmetric(12, 6));
+    egui::Panel::top("recovery_notice").frame(frame).show(ui, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            let said = ui.label(tl!("There are copies of documents that were not saved."));
+            ui.ctx().accesskit_node_builder(said.id, |node| node.set_live(egui::accesskit::Live::Polite));
+            if ui.button(tl!("Recover Unsaved Documents")).clicked() {
+                app.recovery_notice = None;
+                let _ = app.run("file.recover", json!({}));
+            } else if ui.button(tl!("Close")).clicked() {
+                app.recovery_notice = None;
+                app.canvas.want_focus = app.has_document();
+            }
+        });
+    });
+}
+
 /// Height of the slim bar Focus and Full Screen View show in place of the chrome (#1678).
 pub const SCREEN_BAR_HEIGHT: f32 = 30.0;
 

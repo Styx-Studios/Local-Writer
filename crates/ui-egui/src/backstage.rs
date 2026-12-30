@@ -174,6 +174,7 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) {
 
 /// Recovery is a separate copy. Leaving this page never discards it.
 fn recovery_page(app: &mut WordApp, ui: &mut Ui) {
+    app.recovery_notice = None;
     heading(ui, "Recover documents");
     ui.label(tl!("Restore opens an unsaved copy. Your original file stays unchanged."));
     ui.add_space(20.0);
@@ -996,6 +997,10 @@ mod tests {
             assert_eq!(h.state().session.document_id(), document);
             assert_eq!(h.state().session.doc.plain_text(localwriter_doc::StoryRef::Body), text);
             assert_eq!(h.state().session.recovery_documents().len(), 1, "older copies remain available");
+            h.get_by_label("There are copies of documents that were not saved.");
+            h.get_by_label("Close").click();
+            h.run_steps(4);
+            assert!(h.query_by_label("There are copies of documents that were not saved.").is_none(), "it was closed");
             h.state_mut().ui.backstage = true;
             h.run_steps(4);
             h.get_by_label("Recover").click();
@@ -1029,11 +1034,15 @@ mod tests {
         assert_eq!(h.state().session.document_id(), document);
         assert_eq!(h.state().session.doc.plain_text(localwriter_doc::StoryRef::Body), "Requested synthetic document");
         assert_eq!(h.state().session.recovery_documents().len(), 1);
-        h.state_mut().ui.backstage = true;
-        h.run_steps(4);
-        h.get_by_label("Recover").click();
+        // The file came first: the copies are told of beside it, and one press goes to them.
+        h.get_by_label("There are copies of documents that were not saved.");
+        h.get_by_label("Recover Unsaved Documents").click();
         h.run_steps(4);
         assert!(h.state().ui.backstage && h.state().ui.backstage_page == "recover");
+        h.get_by_label("Continue without restoring").click();
+        h.run_steps(4);
+        assert!(!h.state().ui.backstage);
+        assert!(h.query_by_label("There are copies of documents that were not saved.").is_none(), "it says it once");
         drop(h);
         let _ = std::fs::remove_dir_all(root);
     }

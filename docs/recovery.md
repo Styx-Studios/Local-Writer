@@ -4,8 +4,8 @@ Desktop LocalWriter periodically keeps a local copy of unsaved work, including n
 File › Recover lists available copies, each with how long ago it was saved (the whole date, in local
 time, is the tooltip). The page opens at startup when copies are found, over the Start screen too,
 unless a document was explicitly created or opened before the startup scan completed.
-In particular, a window launched for New/Open keeps the requested document visible;
-older copies remain available through File › Recover. Recovery uses the regular interface
+In particular, a window launched for New/Open keeps the requested document visible, with a line under the
+ribbon that says there are copies and leads to the page; closed, they remain available through File › Recover. Recovery uses the regular interface
 palette so its labels and buttons stay readable in light and dark themes.
 Restore opens the copy as another unsaved document with no file path, beside the open
 documents. It replaces only an untouched blank document, so it never replaces work and asks

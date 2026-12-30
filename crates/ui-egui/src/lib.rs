@@ -721,6 +721,10 @@ pub struct WordApp {
     /// between, such as an Undo, starts a new one).
     pub(crate) info_editing: Option<(&'static str, u64)>,
     recovery_seen: bool,
+    /// The copies found at the start were looked at, once.
+    recovery_told: bool,
+    /// The window that says there are recovery copies, over the document that kept their page from opening.
+    recovery_notice: Option<u64>,
     /// Started on the Start screen with nothing to open (#1129): the id of the placeholder
     /// blank document the session holds until the user creates or opens one. While it is still
     /// the session's document, no document is open: the window shows no page and only the File
@@ -880,6 +884,8 @@ impl WordApp {
             saves_in_flight: Vec::new(),
             font_generation: localwriter_fonts::FontDb::global().generation(),
             recovery_seen: false,
+            recovery_told: false,
+            recovery_notice: None,
             no_document: None,
             comment_drafts: Default::default(),
             parked: Default::default(),
@@ -2560,12 +2566,18 @@ impl WordApp {
         if let Some(unsent) = self.session.take_unsent_comments() {
             panes::take_back_comments(self, unsent);
         }
-        if !self.recovery_seen && self.session.recovery_ready() {
-            self.recovery_seen = true;
-            if !self.session.recovery_documents().is_empty() && !self.session.dirty {
-                self.ui.backstage = true;
-                self.ui.backstage_page = "recover".into();
+        if !self.recovery_told && self.session.recovery_ready() {
+            self.recovery_told = true;
+            if !self.session.recovery_documents().is_empty() {
+                if self.recovery_seen || self.session.dirty {
+                    // The person has something else before them: a file opened from the system, above all.
+                    self.recovery_notice = Some(self.windows.shown());
+                } else {
+                    self.ui.backstage = true;
+                    self.ui.backstage_page = "recover".into();
+                }
             }
+            self.recovery_seen = true;
         }
         if let Some(wait) = self.session.recovery_wait() {
             ctx.request_repaint_after(wait);
@@ -2936,6 +2948,7 @@ impl WordApp {
             // No document open (#1129): the ribbon greyed out but for Help, and no page.
             chrome::title_bar(self, ui);
             ribbon::show(self, ui);
+            chrome::recovery_notice(self, ui);
             chrome::status_bar(self, ui);
             egui::CentralPanel::default().frame(egui::Frame::NONE.fill(t.canvas)).show(ui, |_| {});
         } else {
@@ -2953,6 +2966,7 @@ impl WordApp {
                 if moved(self) {
                     return;
                 }
+                chrome::recovery_notice(self, ui);
                 chrome::status_bar(self, ui);
                 panes::show(self, ui);
                 // The AI panel is the suite's chat panel, anchored on the right before the page.
