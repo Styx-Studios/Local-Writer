@@ -108,7 +108,9 @@ changing anything:** the rules below are the summary, not the whole.
 ## Closing the app (`crates/ui-egui/src/closing.rs`)
 - **A person's close** (the window's button, `Ctrl+W`, Quit) puts menus and lists away. A text field in use gives its text to the
   document first (`waits_for_a_field`: the close is asked again after a pass without the keyboard there). A dialog changed since
-  it came up holds the close (`Begun::changed`), and `hold_close` says why over the page, not on the status bar alone. With every window
+  it came up holds the close, whichever way it was asked: `run()` asks `held_by_a_dialog` for every close of a document. What counts
+  is what was typed or chosen (`content`), not the tab shown nor what is on the clipboard. `hold_close` says why over the page, not on
+  the status bar alone. With every window
   minimized no UI runs: `close_while_hidden` answers from the logic and brings back the window that asks.
 - **An update** closes through the normal path, whose question covers documents alone, so it waits while
   `open_work` gives a reason, which the update card shows (`show_unless`): an unsaved document (a comment being typed included); in any window, the question about saving, a dialog
