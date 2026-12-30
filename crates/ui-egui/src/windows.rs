@@ -140,6 +140,11 @@ impl Windows {
         self.native
     }
 
+    /// Whether window `key` is open.
+    pub(crate) fn has(&self, key: u64) -> bool {
+        self.get(key).is_some()
+    }
+
     /// Whether every window is drawn, each in a viewport of its own, and not the active one alone.
     pub(crate) fn each_is_drawn(&self) -> bool {
         self.driven
@@ -853,6 +858,7 @@ mod tests {
     use localwriter_engine::Session;
     use serde_json::json;
 
+    use crate::closing::Close;
     use crate::{Services, WordApp};
 
     /// The visible name is "Local Writer", with the space: the window's title, with or without a
@@ -1241,6 +1247,31 @@ mod tests {
         assert!(sent(ViewportId::ROOT, &ViewportCommand::RequestPaintWhileHidden), "nothing takes the window off the taskbar");
         frame(&ctx, &mut a);
         assert!(DRAWN.with(|d| !d.borrow().contains(&child)), "the closed window is still there");
+    }
+
+    /// A close that waits for a field ends with the window of the field: the close of the document is done, and the one of the
+    /// app goes on.
+    #[test]
+    fn a_close_does_not_wait_for_a_window_that_is_gone() {
+        for what in [Close::Document, Close::App] {
+            let ctx = backend();
+            let mut a = app("First");
+            a.session.dirty = false;
+            frames(&ctx, &mut a, 2);
+            a.run("file.new", json!({})).unwrap();
+            frames(&ctx, &mut a, 2);
+            let document = a.session.document_id();
+            a.begun.field = true;
+            assert!(a.waits_for_a_field(what) && a.waits_to_close(), "{what:?}");
+            // An agent's close, which asks nobody.
+            a.session.close_document(document).unwrap();
+            a.sync_document();
+            frames(&ctx, &mut a, 2);
+            assert_eq!(a.window_count(), 1, "{what:?}");
+            assert!(!a.waits_to_close(), "{what:?}: it waits for good");
+            assert_eq!(a.quit_requested, what == Close::App, "{what:?}");
+            assert!(a.has_document() && text(&a) == "First", "{what:?}: the other document closed too");
+        }
     }
 
     /// A request an agent's command makes for the document of another window is that window's:

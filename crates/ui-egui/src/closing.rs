@@ -288,6 +288,10 @@ impl WordApp {
 
     /// After the windows have drawn: the close that waited for a field is asked again.
     pub(crate) fn close_again(&mut self) {
+        // The window it waited for closed meanwhile, field and all (an agent closes documents too): nothing is left to let go.
+        if let Some(again) = self.closing.again.as_mut().filter(|again| !self.windows.has(again.window)) {
+            again.let_go = true;
+        }
         let Some(again) = self.closing.again.take_if(|again| again.let_go) else { return };
         self.closing.fields += 1;
         match again.what {
@@ -295,6 +299,7 @@ impl WordApp {
                 self.quit();
             }
             Close::Document => {
+                // Nothing more to close when the window is gone.
                 if self.enter_window(again.window)
                     && let Err(e) = self.run("file.close", serde_json::json!({}))
                 {
