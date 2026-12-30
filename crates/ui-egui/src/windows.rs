@@ -453,10 +453,15 @@ impl WordApp {
         self.windows.settle(self.ctx.as_ref());
         let Some(adopted) = root(&self.windows).filter(|r| before.is_some_and(|b| b != *r)) else { return };
         let Some(key) = self.windows.list.get(adopted).copied() else { return };
+        // So does the keyboard: the page had it in the viewport that closed.
+        let settle = |canvas: &mut crate::canvas::CanvasState| {
+            canvas.scroll_request = Some(canvas.scroll_offset);
+            canvas.want_focus |= canvas.focused;
+        };
         if key == self.windows.shown {
-            self.canvas.scroll_request = Some(self.canvas.scroll_offset);
+            settle(&mut self.canvas);
         } else if let Some(w) = self.windows.get_mut(key).and_then(|w| w.ui.as_mut()) {
-            w.canvas.scroll_request = Some(w.canvas.scroll_offset);
+            settle(&mut w.canvas);
         }
     }
 
@@ -660,6 +665,10 @@ impl WordApp {
         // Drawing can close the window or bring another forward: the fields then hold another
         // window's state.
         if self.windows.shown != key {
+            // The pass ended before the page, and egui takes the keyboard from a widget a pass leaves out.
+            if let Some(left) = self.windows.get_mut(key).and_then(|w| w.ui.as_mut()) {
+                left.canvas.want_focus |= left.canvas.focused;
+            }
             return;
         }
         let title = self.sent_title.clone();
@@ -813,6 +822,8 @@ mod tests {
         static UPLOADS: RefCell<usize> = const { RefCell::new(0) };
         /// Each viewport's last input-method output.
         static IME: RefCell<HashMap<ViewportId, Option<egui::output::IMEOutput>>> = RefCell::new(HashMap::new());
+        /// What has the keyboard in each viewport after its last pass.
+        static FOCUSED: RefCell<HashMap<ViewportId, Option<egui::Id>>> = RefCell::new(HashMap::new());
     }
 
     fn input(id: ViewportId) -> RawInput {
@@ -851,7 +862,13 @@ mod tests {
             let mut raw = input(id);
             raw.viewports.entry(id).or_default().parent = Some(viewport.ids.parent);
             let mut cb = viewport.viewport_ui_cb;
-            keep(ctx.run_ui(raw, |ui| cb(ui)), id);
+            let mut focused = None;
+            let out = ctx.run_ui(raw, |ui| {
+                cb(ui);
+                focused = ui.memory(|m| m.focused());
+            });
+            FOCUSED.with(|f| f.borrow_mut().insert(id, focused));
+            keep(out, id);
         });
         ctx
     }
@@ -943,6 +960,76 @@ mod tests {
         focus(child);
         frames(&ctx, &mut a, 2);
         assert_eq!((text(&a), a.ui.tab.as_str(), prompt(&a)), ("Second".into(), crate::DEFAULT_TAB, None));
+    }
+
+    fn push(id: ViewportId, events: Vec<egui::Event>) {
+        EVENTS.with(|e| e.borrow_mut().entry(id).or_default().extend(events));
+    }
+
+    fn typed(id: ViewportId, text: &str) {
+        push(id, vec![egui::Event::Text(text.into())]);
+    }
+
+    fn shortcut(key: egui::Key, pressed: bool) -> egui::Event {
+        egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::COMMAND }
+    }
+
+    /// Ctrl+N on the page, then typing with no click in between: the new window's page has the keyboard,
+    /// and so has the first one's when it comes back.
+    #[test]
+    fn typing_right_after_ctrl_n_goes_to_the_new_document() {
+        let ctx = backend();
+        let mut a = app("First");
+        let first = a.session.document_id();
+        focus(ViewportId::ROOT);
+        frames(&ctx, &mut a, 4);
+        assert!(a.canvas.focused, "the first page has the keyboard");
+        push(ViewportId::ROOT, vec![shortcut(egui::Key::N, true), shortcut(egui::Key::N, false)]);
+        frames(&ctx, &mut a, 2);
+        assert_eq!(a.window_count(), 2);
+        let child = a.active_viewport();
+        assert_ne!(child, ViewportId::ROOT);
+        focus(child);
+        frames(&ctx, &mut a, 3);
+        typed(child, "Second");
+        frames(&ctx, &mut a, 2);
+        assert_ne!(a.session.document_id(), first);
+        assert_eq!(text(&a), "Second", "what was typed was lost");
+
+        focus(ViewportId::ROOT);
+        frames(&ctx, &mut a, 3);
+        assert_eq!(a.session.document_id(), first);
+        typed(ViewportId::ROOT, "!");
+        frames(&ctx, &mut a, 2);
+        assert_eq!(text(&a), "First!", "the page left behind lost the keyboard");
+    }
+
+    /// A dialog of one window keeps Tab and the keyboard while the other windows, with none, draw too.
+    #[test]
+    fn a_dialog_keeps_the_keyboard_with_another_window_open() {
+        let ctx = backend();
+        let mut a = app("First");
+        focus(ViewportId::ROOT);
+        frames(&ctx, &mut a, 3);
+        a.run("file.new", json!({})).unwrap();
+        frames(&ctx, &mut a, 2);
+        let child = a.active_viewport();
+        focus(child);
+        frames(&ctx, &mut a, 3);
+        a.run("ui.dialog", json!({"name": "paragraph"})).unwrap();
+        frames(&ctx, &mut a, 4);
+        let focused = || FOCUSED.with(|f| f.borrow().get(&child).copied().flatten());
+        let first = focused().expect("a control has the keyboard");
+        let tab = |pressed| egui::Event::Key { key: egui::Key::Tab, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::NONE };
+        push(child, vec![tab(true), tab(false)]);
+        frames(&ctx, &mut a, 3);
+        let second = focused().expect("Tab went somewhere");
+        assert_ne!(second, first, "the first control took the keyboard back");
+        frames(&ctx, &mut a, 3);
+        assert_eq!(focused(), Some(second));
+        typed(child, "z");
+        frames(&ctx, &mut a, 2);
+        assert_eq!((prompt(&a), text(&a).as_str()), (Some("paragraph"), ""));
     }
 
     fn docx_on_disk(name: &str, body: &str) -> std::path::PathBuf {

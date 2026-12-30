@@ -451,6 +451,29 @@ fn escape_closes_the_result_of_a_check_and_ctrl_w_waits() {
     assert_eq!(dialog(&h), Some("saveChanges"));
 }
 
+/// Insert › Table by the grid leaves the caret in the first cell, and the keyboard with the page.
+#[test]
+fn typing_after_the_table_grid_goes_to_the_first_cell() {
+    let mut h = harness("");
+    h.state_mut().ui.tab = "Insert".into();
+    h.run_steps(3);
+    h.get_by_label("Table").click();
+    h.run_steps(3);
+    let title = h.get_by_label("Insert Table").rect();
+    let square = title.left_bottom() + egui::vec2(8.0, 14.0);
+    h.hover_at(square);
+    h.run_steps(2);
+    for pressed in [true, false] {
+        h.event(Event::PointerButton { pos: square, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE });
+        h.run_steps(1);
+    }
+    h.run_steps(3);
+    assert!(h.state().canvas.focused, "the page does not have the keyboard");
+    h.event(Event::Text("cell".into()));
+    h.run_steps(2);
+    assert!(body(&h).contains("cell"), "what was typed was lost");
+}
+
 // ── A shortcut held down ───────────────────────────────────────────────
 
 /// A held key as a system repeats it, with the modifiers of its shortcut.

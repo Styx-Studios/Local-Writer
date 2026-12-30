@@ -1560,7 +1560,11 @@ pub fn table_grid_picker(ui: &mut Ui, app: &mut WordApp) {
         ui.ctx().request_repaint();
     }
     if let Some((r, c)) = clicked {
-        let _ = app.run("insert.table", json!({"rows": r, "cols": c}));
+        if let Err(e) = app.run("insert.table", json!({"rows": r, "cols": c})) {
+            app.status(e);
+        }
+        // The caret is in the table's first cell: what is typed next goes there.
+        app.canvas.want_focus = true;
         ui.close();
     } else if new_hover.0 > 0 {
         // Word's Live Preview: the page shows the hovered table until a square is clicked.

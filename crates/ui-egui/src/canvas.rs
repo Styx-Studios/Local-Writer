@@ -1090,7 +1090,13 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) {
     // keystroke showed one frame later). Focus is the canvas's from the last frame.
     // While something is over the document, keys answer it rather than edit what is behind.
     if app.canvas.focused && crate::keys::document_hears(app, ui.ctx()) {
+        let window = app.windows.shown();
         crate::keys::canvas_events(app, ui.ctx());
+        // A key brought another window's state in (New, Close): the rest of this pass would be about
+        // it, and the page here would take from it the keyboard it has yet to ask for in its own window.
+        if app.windows.shown() != window {
+            return;
+        }
     } else {
         // Alt+numpad entry doesn't survive the canvas losing the keyboard.
         app.canvas.alt_code.clear();
