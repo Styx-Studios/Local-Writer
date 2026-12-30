@@ -2488,3 +2488,7 @@ preview	Title	Titel
 	Finish or cancel what you are drawing or typing first; the update restarts the app.	Afslut eller annuller først det, du tegner eller skriver; opdateringen genstarter appen.
 	Save or close your documents first; the update restarts the app.	Gem eller luk først dine dokumenter; opdateringen genstarter appen.
 	Wait for the work in progress to finish first; the update restarts the app.	Vent først på, at det igangværende arbejde bliver færdigt; opdateringen genstarter appen.
+	less than a minute ago	for under et minut siden
+	{n} min ago	for {n} min. siden
+	{n} h ago	for {n} t. siden
+	{n} days ago	for {n} dage siden

@@ -2839,3 +2839,7 @@ preview	Title	Titlu
 	Finish or cancel what you are drawing or typing first; the update restarts the app.	Terminați sau anulați mai întâi ceea ce desenați sau scrieți; actualizarea repornește aplicația.
 	Save or close your documents first; the update restarts the app.	Salvați sau închideți mai întâi documentele; actualizarea repornește aplicația.
 	Wait for the work in progress to finish first; the update restarts the app.	Așteptați mai întâi să se termine lucrul în curs; actualizarea repornește aplicația.
+	less than a minute ago	acum mai puțin de un minut
+	{n} min ago	acum {n} min
+	{n} h ago	acum {n} h
+	{n} days ago	acum {n} zile

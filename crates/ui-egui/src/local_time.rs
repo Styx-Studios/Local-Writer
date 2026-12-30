@@ -19,6 +19,28 @@ pub(crate) fn comment_time(c: &localwriter_doc::Comment) -> String {
     stamp(&c.date, c.date_utc.as_deref(), offset_minutes)
 }
 
+/// When a recovery copy was saved (`saved_at`, in UTC): how long ago, and the whole date in local time. As written, both,
+/// when it is not a date.
+pub(crate) fn saved(saved_at: &str) -> (String, String) {
+    let now = web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
+    match parse(saved_at).filter(|t| t.timed) {
+        Some(t) => (age(t.secs - i64::from(t.zone.unwrap_or(0)) * 60, now), stamp(saved_at, Some(saved_at), offset_minutes)),
+        None => (saved_at.to_string(), saved_at.to_string()),
+    }
+}
+
+/// How long before `now` it was `then`, both in Unix seconds. A clock put back shows as no time at all.
+fn age(then: i64, now: i64) -> String {
+    let minutes = now.saturating_sub(then).max(0) / 60;
+    let (template, n) = match minutes {
+        0 => return tl!("less than a minute ago").into(),
+        1..60 => (tl!("{n} min ago"), minutes),
+        60..2880 => (tl!("{n} h ago"), minutes / 60),
+        _ => (tl!("{n} days ago"), minutes / 1440),
+    };
+    crate::i18n::fmt(template, &[("n", &n.to_string())])
+}
+
 fn stamp(date: &str, date_utc: Option<&str>, offset: impl Fn(i64) -> i32) -> String {
     let utc = date_utc.and_then(parse).filter(|t| t.timed).map(|t| Time { zone: Some(t.zone.unwrap_or(0)), ..t });
     let local_date = || parse(date).map(|t| if date.trim_end().ends_with(['Z', 'z']) { Time { zone: None, ..t } } else { t });
@@ -201,6 +223,34 @@ mod tests {
         assert_eq!(stamp("2024-02-29", None, |_| 0), "2024-02-29");
         assert_eq!(stamp("9999-12-31T23:59:59Z", Some("9999-12-31T23:59:59Z"), |_| 24 * 60), "10000-01-01 23:59");
         assert_eq!(stamp("0001-01-01T00:00:00Z", Some("0001-01-01T00:00:00Z"), |_| -24 * 60), "0000-12-31 00:00");
+    }
+
+    #[test]
+    fn an_age_is_in_the_largest_unit_that_says_it() {
+        let now = 1_800_000_000;
+        let ago = |seconds: i64| age(now - seconds, now);
+        for (seconds, says) in [
+            (-3600, "less than a minute ago"),
+            (0, "less than a minute ago"),
+            (59, "less than a minute ago"),
+            (60, "1 min ago"),
+            (3599, "59 min ago"),
+            (3600, "1 h ago"),
+            (2 * 86_400 - 1, "47 h ago"),
+            (2 * 86_400, "2 days ago"),
+            (400 * 86_400, "400 days ago"),
+        ] {
+            assert_eq!(ago(seconds), says, "{seconds}");
+        }
+    }
+
+    /// The copy's date is in UTC: its age counts from there, whatever zone the machine is in.
+    #[test]
+    fn a_copy_saved_now_says_so() {
+        let (ago, full) = saved(&localwriter_engine::cmd::now_iso());
+        assert_eq!(ago, "less than a minute ago");
+        assert_eq!(full.len(), "2026-12-18 08:58".len(), "{full}");
+        assert_eq!(saved("some day"), ("some day".into(), "some day".into()));
     }
 
     #[test]

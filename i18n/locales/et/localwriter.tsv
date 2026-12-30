@@ -2029,3 +2029,7 @@
 	Finish or cancel what you are drawing or typing first; the update restarts the app.	Lõpeta või tühista kõigepealt pooleliolev joonistamine või tippimine; värskendus taaskäivitab rakenduse.
 	Save or close your documents first; the update restarts the app.	Salvesta või sulge kõigepealt oma dokumendid; värskendus taaskäivitab rakenduse.
 	Wait for the work in progress to finish first; the update restarts the app.	Oota kõigepealt, kuni pooleliolev töö lõpeb; värskendus taaskäivitab rakenduse.
+	less than a minute ago	vähem kui minut tagasi
+	{n} min ago	{n} min tagasi
+	{n} h ago	{n} t tagasi
+	{n} days ago	{n} päeva tagasi

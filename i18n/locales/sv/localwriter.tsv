@@ -2400,3 +2400,7 @@ preview	Title	Titel
 	Finish or cancel what you are drawing or typing first; the update restarts the app.	Slutför eller avbryt det du ritar eller skriver först; uppdateringen startar om appen.
 	Save or close your documents first; the update restarts the app.	Spara eller stäng dina dokument först; uppdateringen startar om appen.
 	Wait for the work in progress to finish first; the update restarts the app.	Vänta först tills det pågående arbetet är klart; uppdateringen startar om appen.
+	less than a minute ago	för mindre än en minut sedan
+	{n} min ago	för {n} min sedan
+	{n} h ago	för {n} h sedan
+	{n} days ago	för {n} dagar sedan

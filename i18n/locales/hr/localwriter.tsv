@@ -2397,3 +2397,7 @@ preview	Title	Naslov
 	Finish or cancel what you are drawing or typing first; the update restarts the app.	Najprije dovršite ili odbacite ono što crtate ili upisujete; ažuriranje ponovno pokreće aplikaciju.
 	Save or close your documents first; the update restarts the app.	Najprije spremite ili zatvorite dokumente; ažuriranje ponovno pokreće aplikaciju.
 	Wait for the work in progress to finish first; the update restarts the app.	Najprije pričekajte da rad u tijeku završi; ažuriranje ponovno pokreće aplikaciju.
+	less than a minute ago	prije manje od minute
+	{n} min ago	prije {n} min
+	{n} h ago	prije {n} h
+	{n} days ago	prije {n} dana

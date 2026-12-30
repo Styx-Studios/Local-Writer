@@ -2842,3 +2842,7 @@ preview	Title	სათაური
 	Finish or cancel what you are drawing or typing first; the update restarts the app.	ჯერ დაასრულეთ ან გააუქმეთ ის, რასაც ხატავთ ან წერთ; განახლება აპს გადატვირთავს.
 	Save or close your documents first; the update restarts the app.	ჯერ შეინახეთ ან დახურეთ დოკუმენტები; განახლება აპს გადატვირთავს.
 	Wait for the work in progress to finish first; the update restarts the app.	ჯერ დაელოდეთ მიმდინარე სამუშაოს დასრულებას; განახლება აპს გადატვირთავს.
+	less than a minute ago	ერთ წუთზე ნაკლები ხნის წინ
+	{n} min ago	{n} წთ-ის წინ
+	{n} h ago	{n} სთ-ის წინ
+	{n} days ago	{n} დღის წინ

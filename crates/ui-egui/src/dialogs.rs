@@ -4352,7 +4352,7 @@ const SEARCH_NAMES: [(&str, &str); 1] = [("review.language", "Set Proofing Langu
 
 /// Search's filter: every word of the query is in the command's label, its name in the menus,
 /// location or id, in English or in the interface language, so "insert table" finds Insert ›
-/// Tables › Table (#819).
+/// Tables › Table (#819). Accents don't count: "revisao" finds Revisão.
 fn command_matches(c: &localwriter_engine::CommandSpec, query: &str) -> bool {
     if query.trim().is_empty() {
         return false;
@@ -4368,7 +4368,9 @@ fn command_matches(c: &localwriter_engine::CommandSpec, query: &str) -> bool {
         crate::i18n::lowercase(tl!(c.label)),
         crate::i18n::lowercase(&crate::i18n::location(c.location))
     );
-    query.split_whitespace().all(|w| hay.contains(&w.to_lowercase()) || hay.contains(&crate::i18n::lowercase(w)))
+    use localwriter_doc::collate::without_marks;
+    let hay = without_marks(&hay);
+    query.split_whitespace().all(|w| hay.contains(&without_marks(&w.to_lowercase())) || hay.contains(&without_marks(&crate::i18n::lowercase(w))))
 }
 
 /// The Find and Replace dialog's Go To tab (#712): a page (a number, or `+2` / `-1` from the
@@ -4805,6 +4807,23 @@ mod tests {
         assert!(!command_matches(table, "   "));
     }
 
+    /// Typed without the accents, or with them, a query finds the label that has them.
+    #[test]
+    fn command_search_ignores_accents() {
+        const LABELS: &str = "\tReview\tRevisão\n\tItalic\tNghiêng ĐẬM\n\tTable\tTabela\n";
+        let reg = app_with("").session.registry.clone();
+        let review = reg.all().iter().find(|c| c.location.starts_with("Review")).unwrap();
+        crate::i18n::set_current(crate::i18n::fixture_lang("x-fixture", LABELS));
+        for query in ["revisao", "Revisão", "REVISAO", "revisa\u{303}o"] {
+            assert!(command_matches(review, query), "{query}");
+        }
+        let italic = reg.get("format.italic").unwrap();
+        assert!(command_matches(italic, "nghieng dam") && command_matches(italic, "nghiêng đậm"));
+        assert!(command_matches(reg.get("insert.table").unwrap(), "tabéla"));
+        assert!(!command_matches(review, "revisor"));
+        crate::i18n::set_current(crate::i18n::Lang::EN);
+    }
+
     /// Ordinary Turkish queries must find dotted-I labels, while canonical English labels and
     /// ASCII command IDs retain their old case-insensitive search in every interface language.
     #[test]
@@ -4830,7 +4849,7 @@ mod tests {
         assert_eq!(crate::i18n::lowercase("Iİıi"), "ıiıi");
         // The same labels under another language's code use Unicode's default casing.
         crate::i18n::set_current(crate::i18n::fixture_lang("x-fixture", LABELS));
-        assert!(!command_matches(italic, "italik"), "İ lowercases to i plus a combining dot");
+        assert!(command_matches(italic, "italik"), "İ lowercases to i plus a combining dot, a mark like any other");
         assert_eq!(crate::i18n::lowercase("Iİıi"), "ii\u{307}ıi");
         crate::i18n::set_current(crate::i18n::Lang::EN);
 

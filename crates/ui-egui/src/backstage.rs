@@ -199,7 +199,8 @@ fn recovery_page(app: &mut WordApp, ui: &mut Ui) {
         }
         for doc in documents {
             ui.label(&doc.name);
-            ui.label(&doc.saved_at);
+            let (ago, full) = crate::local_time::saved(&doc.saved_at);
+            ui.label(ago).on_hover_text(full);
             ui.add_enabled_ui(!busy, |ui| {
                 ui.horizontal(|ui| {
                     if ui.button(tl!("Restore")).clicked() {
@@ -1043,6 +1044,7 @@ mod tests {
         let mut h = recovery_harness(app);
         settle_recovery(&mut h);
         assert!(h.state().ui.backstage && h.state().ui.backstage_page == "recover");
+        h.get_by_label("less than a minute ago");
         h.get_by_label("Continue without restoring").click();
         h.run_steps(4);
         assert!(!h.state().ui.backstage);

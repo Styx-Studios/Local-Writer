@@ -2009,3 +2009,7 @@
 	Finish or cancel what you are drawing or typing first; the update restarts the app.	Прво завршите или откажите оно што цртате или куцате; ажурирање поново покреће апликацију.
 	Save or close your documents first; the update restarts the app.	Прво сачувајте или затворите документе; ажурирање поново покреће апликацију.
 	Wait for the work in progress to finish first; the update restarts the app.	Прво сачекајте да се заврши посао који је у току; ажурирање поново покреће апликацију.
+	less than a minute ago	пре мање од минута
+	{n} min ago	пре {n} мин
+	{n} h ago	пре {n} ч
+	{n} days ago	пре {n} дана

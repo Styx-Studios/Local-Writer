@@ -111,6 +111,30 @@ const DECOMP: &[(char, &str, u16)] = &[
     ('ž', "z", 7),
 ];
 
+/// Lowercase `text` with every letter as its base letter, for a search that finds `revisão` from `revisao`: the Latin letters
+/// of [`DECOMP`], the Vietnamese ones and `ё`. Combining marks are left out.
+pub fn without_marks(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            _ if c.is_ascii() => out.push(c),
+            '\u{300}'..='\u{36F}' => {}
+            '\u{1EA0}'..='\u{1EB7}' => out.push('a'),
+            '\u{1EB8}'..='\u{1EC7}' => out.push('e'),
+            '\u{1EC8}'..='\u{1ECB}' => out.push('i'),
+            '\u{1ECC}'..='\u{1EE3}' | 'ơ' => out.push('o'),
+            '\u{1EE4}'..='\u{1EF1}' | 'ư' => out.push('u'),
+            '\u{1EF2}'..='\u{1EF9}' => out.push('y'),
+            'ё' => out.push('е'),
+            _ => match DECOMP.iter().find(|(letter, ..)| *letter == c) {
+                Some((_, base, _)) => out.push_str(base),
+                None => out.push(c),
+            },
+        }
+    }
+    out
+}
+
 /// A letter (or letter group) a language sorts as a letter of its own: right after `after`
 /// (`rank` places after it), with secondary weight `sec` among letters of the same place.
 struct Tailor {
