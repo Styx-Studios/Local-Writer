@@ -2531,6 +2531,9 @@ impl WordApp {
             self.ui.backstage = false;
             self.sync_document();
         }
+        if let Some(unsent) = self.session.take_unsent_comments() {
+            panes::take_back_comments(self, unsent);
+        }
         if !self.recovery_seen && self.session.recovery_ready() {
             self.recovery_seen = true;
             if !self.session.recovery_documents().is_empty() && !self.session.dirty {

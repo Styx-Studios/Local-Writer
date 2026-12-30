@@ -370,6 +370,57 @@ fn nothing_else_opens_the_question_about_saving() {
 
 // ── The end of the session of the system ────────────────────────────────────────────────────────────────
 
+/// The next run brings a comment and a reply that were being typed back to their fields, said to be not sent, and the
+/// document has only what was sent.
+#[test]
+fn comments_being_typed_come_back_to_their_fields() {
+    let folder = Folder::new();
+    let root = folder.0.join("recovery");
+    let mut before = app();
+    before.session.enable_recovery(root.clone(), std::sync::Arc::new(|| {})).unwrap();
+    run(&mut before, "select.all", json!({}));
+    run(&mut before, "review.newComment", json!({"text": "First"}));
+    let id = *before.session.doc.comments.keys().next().unwrap();
+    crate::panes::draft_for_test(&mut before, id, "Being typed");
+    crate::panes::reply_for_test(&mut before, id, "An answer");
+    let left = before.save_for_session_end(Instant::now() + Duration::from_secs(20), || {});
+    assert_eq!(left, SessionEndCopies::default());
+    drop(before);
+
+    let mut app = app();
+    app.session.enable_recovery(root, std::sync::Arc::new(|| {})).unwrap();
+    let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1440.0, 900.0)).build_ui_state(
+        |ui, app: &mut WordApp| {
+            let ctx = ui.ctx().clone();
+            app.logic(&ctx);
+            app.ui(ui);
+        },
+        app,
+    );
+    let until = |h: &mut egui_kittest::Harness<'_, WordApp>, what: &str, done: fn(&WordApp) -> bool| {
+        let end = Instant::now() + Duration::from_secs(20);
+        while !done(h.state()) {
+            assert!(Instant::now() < end, "{what}");
+            h.run_steps(1);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        h.run_steps(4);
+    };
+    until(&mut h, "no copy", |app| !app.session.recovery_documents().is_empty());
+    let copy = h.state().session.recovery_documents().remove(0).id;
+    run(h.state_mut(), "file.recover", json!({"restore": copy}));
+    until(&mut h, "never restored", |app| !app.session.doc.comments.is_empty());
+
+    let app = h.state();
+    let texts: Vec<_> = app.session.doc.comments.values().map(|c| app.session.doc.plain_text(localwriter_doc::StoryRef::Part(c.part))).collect();
+    assert_eq!(texts, ["First"], "a comment nobody sent is in the document");
+    assert_eq!(crate::panes::comment_draft(app, id).as_deref(), Some("Being typed"));
+    let marks = egui_kittest::kittest::Queryable::query_all_by_label(&h, "Not sent").count();
+    assert!(marks >= 2, "{marks} of the two fields say so");
+    crate::panes::flush_comment_drafts(h.state_mut()).unwrap();
+    assert_eq!(h.state().session.doc.comments.len(), 2, "sent when the person sends them");
+}
+
 /// Comments typed and not yet sent, in the window drawn and in another, are in the copies, and only
 /// there: the end may be cancelled, and nobody sent them.
 #[test]

@@ -1,4 +1,4 @@
-use super::{RecoveryInfo, Unsent};
+use super::{RecoveryInfo, UnsentComments};
 use localwriter_doc::Document;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -25,6 +25,9 @@ pub(crate) struct Snapshot {
     pub info: RecoveryInfo,
     generation: u64,
     pub document: Document,
+    /// Comments that were being typed: in no document, as nobody sent them. Older copies have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unsent: Option<UnsentComments>,
 }
 /// A failed snapshot write. `permanent` failures come from the snapshot itself (its size, the
 /// folder or disk budget, a value the format cannot keep): writing the same document again would
@@ -369,7 +372,7 @@ impl Store {
             // The copy was written and synchronized; one that does not decode back to the same
             // document fails the same way every time.
             let check = read_snapshot(&tmp).map_err(SaveError::permanent)?;
-            if check.document != s.document {
+            if check.document != s.document || check.unsent != s.unsent {
                 return Err(SaveError::permanent("recovery format did not preserve the full document"));
             }
             // A new generation is never written over the last valid file.
@@ -605,7 +608,7 @@ pub(crate) struct DocRecovery<'a> {
     /// It has a password: a copy would be plain text.
     pub protected: bool,
     /// Comments being typed, for the copy alone: only the end of the session has them.
-    pub unsent: Option<Unsent<'a>>,
+    pub unsent: Option<UnsentComments>,
     pub slot: &'a mut Slot,
 }
 impl DocRecovery<'_> {
@@ -644,6 +647,8 @@ pub(crate) struct Recovery {
     closed: Vec<Closed>,
     /// A loaded copy that replaces its (untouched blank) document once that document is active.
     pub held: Option<(Box<Snapshot>, Request)>,
+    /// The comments that were being typed in the copy opened last, until its window takes them.
+    pub unsent: Option<UnsentComments>,
 }
 impl Recovery {
     pub fn start(root: PathBuf, wake: Arc<dyn Fn() + Send + Sync>) -> Result<Self, String> {
@@ -700,7 +705,19 @@ impl Recovery {
                 }
             })
             .map_err(|e| e.to_string())?;
-        Ok(Self { tx, rx, documents: Vec::new(), ready: false, busy: true, error: None, alive: true, saving: None, closed: Vec::new(), held: None })
+        Ok(Self {
+            tx,
+            rx,
+            documents: Vec::new(),
+            ready: false,
+            busy: true,
+            error: None,
+            alive: true,
+            saving: None,
+            closed: Vec::new(),
+            held: None,
+            unsent: None,
+        })
     }
     fn queue(&mut self, job: Job) -> Result<(), String> {
         if !self.alive {
@@ -892,11 +909,7 @@ impl Recovery {
         };
         let name = d.path.and_then(|p| p.file_name()).map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "Untitled draft".into());
         let info = RecoveryInfo { id: id.clone(), name, saved_at: crate::cmd::now_iso() };
-        let mut document = d.doc.clone();
-        if let Some(unsent) = &d.unsent {
-            unsent.write(d.doc, &mut document);
-        }
-        self.queue(Job::Save(Box::new(Snapshot { version: 1, info, generation: 0, document }), d.id))?;
+        self.queue(Job::Save(Box::new(Snapshot { version: 1, info, generation: 0, document: d.doc.clone(), unsent: d.unsent }), d.id))?;
         self.saving = Some(d.id);
         d.slot.id = Some(id);
         d.slot.revision = Some(d.rev);
@@ -966,7 +979,7 @@ impl Recovery {
 mod tests {
     use super::*;
     use crate::Session;
-    use crate::recovery::{SessionEndCopies, UnsentComments};
+    use crate::recovery::SessionEndCopies;
     use localwriter_doc::StoryRef;
     use serde_json::json;
 
@@ -1018,6 +1031,7 @@ mod tests {
             info: RecoveryInfo { id: id.into(), name: "Synthetic draft".into(), saved_at: crate::cmd::now_iso() },
             generation: 0,
             document: Document::from_text(text),
+            unsent: None,
         }
     }
     fn settle(s: &mut Session) {
@@ -2001,7 +2015,7 @@ mod tests {
         doc.comments.values().map(|c| (c.parent, doc.plain_text(StoryRef::Part(c.part)))).collect()
     }
 
-    /// The comments being typed go to the copy and not to the document. One with nothing else to copy
+    /// The comments being typed go to the copy, beside the document it has, and not to the open one. One with nothing else to copy
     /// has its copy for a while, in case the process ends, and no longer.
     #[test]
     fn comments_being_typed_are_only_in_the_copy() {
@@ -2017,8 +2031,9 @@ mod tests {
         assert!(s.doc == doc && s.rev() == rev && !s.dirty, "the document was changed");
         let record = records(&t.0).remove(0);
         let newest = Store::read(&t.0.join(&record), &record).unwrap().0.unwrap();
-        let copy = read_snapshot(&newest.path).unwrap().document;
-        assert_eq!(comments(&copy), [(None, "Being typed".into()), (Some(id), "A longer answer".into())]);
+        let copy = read_snapshot(&newest.path).unwrap();
+        assert_eq!(comments(&copy.document), [(None, "Sent".into())], "the copy has as sent what nobody sent");
+        assert_eq!(copy.unsent, Some(UnsentComments { document: 0, ..unsent.clone() }));
         // The next frames of a session that goes on.
         s.recovery_tick();
         settle(&mut s);
@@ -2029,6 +2044,29 @@ mod tests {
         s.recovery_tick();
         settle(&mut s);
         assert!(records(&t.0).is_empty(), "the document needs none");
+    }
+
+    /// A later run gives them back as what is being typed, for the document the copy opens as, and once.
+    #[test]
+    fn comments_being_typed_come_back_unsent() {
+        let t = Temp::new();
+        let mut s = session(&t.0);
+        let unsent = commented(&mut s);
+        s.save_recovery_now(std::slice::from_ref(&unsent), soon(), || {});
+        drop(s);
+
+        let mut s = session(&t.0);
+        let copy = s.recovery_documents().remove(0);
+        s.run("file.recover", &json!({"restore": copy.id})).unwrap();
+        let end = Instant::now() + Duration::from_secs(5);
+        while s.doc.comments.is_empty() {
+            assert!(Instant::now() < end, "never restored");
+            s.recovery_tick();
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert_eq!(comments(&s.doc), [(None, "Sent".into())]);
+        assert_eq!(s.take_unsent_comments(), Some(UnsentComments { document: s.document_id(), ..unsent }));
+        assert_eq!(s.take_unsent_comments(), None);
     }
 
     /// What is typed and changes nothing makes no copy, nor does what a protected document refuses; one

@@ -789,7 +789,7 @@ fn comments(app: &mut WordApp, ui: &mut Ui) {
                 });
                 // Editable comment text (one undo step per edit, like the balloons).
                 comment_editor(app, ui, id as u32, None, false);
-                let open_key = egui::Id::unique(("comment_reply_open", document, id));
+                let open_key = reply_open_key(document, id);
                 let mut replying = ui.data(|d| d.get_temp::<bool>(open_key)).unwrap_or(false);
                 ui.horizontal(|ui| {
                     if ui.small_button(tl!("Go to")).clicked()
@@ -856,6 +856,30 @@ impl CommentDrafts {
     }
 }
 
+/// Whether the reply field under comment `id` of `document` is open in the Comments pane.
+fn reply_open_key(document: u64, id: u64) -> egui::Id {
+    egui::Id::unique(("comment_reply_open", document, id))
+}
+
+/// A copy brought `unsent` back with its document: they are in the fields again, in the Comments pane, and still not sent.
+pub(crate) fn take_back_comments(app: &mut WordApp, unsent: UnsentComments) {
+    if unsent.document != app.session.document_id() {
+        log::warn!("recovery: the comments being typed are not of the document that is open");
+        return;
+    }
+    app.session.view.comments_pane = true;
+    if let Some(ctx) = &app.ctx {
+        ctx.data_mut(|d| {
+            for id in unsent.replies.keys() {
+                d.insert_temp(reply_open_key(unsent.document, u64::from(*id)), true);
+            }
+        });
+    }
+    let drafts = drafts(app);
+    drafts.edits.extend(unsent.edits);
+    drafts.replies.extend(unsent.replies);
+}
+
 /// The pending draft of comment `id`'s text in the open document, if any.
 #[cfg(test)]
 pub(crate) fn comment_draft(app: &WordApp, id: u32) -> Option<String> {
@@ -912,6 +936,7 @@ pub(crate) fn comment_editor(app: &mut WordApp, ui: &mut Ui, id: u32, font: Opti
     if r.changed() {
         drafts(app).edits.insert(id, text);
     }
+    not_sent(ui, r.has_focus() || r.lost_focus() || !drafts(app).edits.contains_key(&id));
     if r.lost_focus() {
         if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             // Escape throws the draft away: the field shows the comment's text again.
@@ -920,6 +945,15 @@ pub(crate) fn comment_editor(app: &mut WordApp, ui: &mut Ui, id: u32, font: Opti
             // A refusal is on the status line, and the draft stays in the field.
             let _ = commit_comment(app, id);
         }
+    }
+}
+
+/// Under a field with a text that is in no document and that nobody is typing (one a recovery copy brought back, one the
+/// document refused): it is not a comment yet, whoever and whenever the line above says. `quiet`: this field has none.
+fn not_sent(ui: &mut Ui, quiet: bool) {
+    if !quiet {
+        let color = Tokens::get(ui.ctx()).red;
+        ui.label(egui::RichText::new(tl!("Not sent")).small().color(color));
     }
 }
 
@@ -972,6 +1006,7 @@ pub(crate) fn reply_editor(app: &mut WordApp, ui: &mut Ui, id: u32, font: Option
     if r.changed() {
         drafts(app).replies.insert(id, text);
     }
+    not_sent(ui, r.has_focus() || r.lost_focus() || !drafts(app).replies.contains_key(&id));
     if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
         // Escape throws the reply away and closes the field.
         drafts(app).replies.remove(&id);
