@@ -100,7 +100,10 @@ changing anything:** the rules below are the summary, not the whole.
 - The text only has paths, so the pictures go in a folder beside it with the file's name (`notes/image1.png` for `notes.md`). Nothing
   there is replaced: a file with the same bytes is used, any other keeps its name and the picture takes the next free one.
   The pictures are written before the text, and one that can't be written fails the save. Only a save to a path does this:
-  the bytes that the web and the CLI ask for name the pictures and leave them out. Opening a `.md` does not load them yet.
+  the bytes that the web and the CLI ask for name the pictures and leave them out.
+- Opening a `.md` loads the pictures it leads to, as for HTML: files inside its folder only, never the network (`LocalImages`). One that
+  isn't loaded stays in the document as a field with its description and its link (`missing_picture`), and is written as it was. A
+  picture that the file being saved leads to already keeps its link, so opening and saving adds no folder.
 
 ## Closing the app (`crates/ui-egui/src/closing.rs`)
 - **A person's close** (the window's button, `Ctrl+W`, Quit) puts menus and lists away. A text field in use gives its text to the

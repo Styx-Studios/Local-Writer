@@ -4,14 +4,15 @@
 //! style), fenced and indented code (→ one Code paragraph per line), thematic breaks (→ a
 //! bottom-border paragraph), bullet and ordered lists (nested by indentation), GFM pipe tables,
 //! and inlines: emphasis/strong (the CommonMark delimiter algorithm), `~~strike~~`, code spans,
-//! inline links, autolinks, images (`data:` URIs become pictures, others their alt text),
+//! inline links, autolinks, images (`data:` URIs become pictures, and so do the files that [`import_with`]'s caller reads;
+//! the others are kept as their link, with their alt text),
 //! backslash escapes, entities, HTML comments (`<!-- ... -->`), `<br>` and `<a id>` anchors,
 //! and inline HTML tags: `<a href>` links, `<b>`/`<i>`/`<u>`/`<s>`/`<code>`/`<sub>`/`<sup>`
-//! emphasis, `<img>` alt text, and the block tags README files are written with
+//! emphasis, `<img>` as an image, and the block tags README files are written with
 //! (`<p align="center">` paragraphs, `<hN>` headings, `<picture>`/`<source>`/`<table>`
 //! scaffolding) read as what they hold, not as raw markup.
 //!
-//! Export writes the same constructs; pictures become `![alt](media-name)` placeholders.
+//! Export writes the same constructs; pictures become `![alt](link)`, or `![alt](media-name)` placeholders without a link.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -37,6 +38,22 @@ pub fn import(text: &str) -> Document {
 pub fn import_on(text: &str, page: &localwriter_doc::SectionProps) -> Document {
     model::begin_import();
     model::to_doc_in(&parse(text), page.clone())
+}
+
+/// [`import_on`] with the pictures that `load` reads for their links, as the text has them.
+pub fn import_with(text: &str, load: &dyn Fn(&str) -> Option<Arc<Vec<u8>>>, page: &localwriter_doc::SectionProps) -> Document {
+    model::begin_import();
+    let mut flow = parse(text);
+    model::load_pictures(&mut flow.blocks, load);
+    let mut doc = model::to_doc_in(&flow, page.clone());
+    doc.ensure_nonempty();
+    doc
+}
+
+/// The links of `text` to pictures, in order and as the text has them.
+pub fn picture_links(text: &str) -> Vec<Arc<str>> {
+    model::begin_import();
+    model::picture_links(&mut parse(text).blocks)
 }
 
 /// Link reference definitions: the normalised label to its destination.
@@ -371,7 +388,7 @@ fn flush_para(lines: &mut Vec<String>, out: &mut Vec<FBlock>, depth: usize, refs
     lines.clear();
     let inlines = parse_inlines(&text, &Fmt::default(), depth, refs);
     // HTML scaffolding lines leave nothing but the spaces between their tags.
-    if inlines.is_empty() || inlines.iter().all(|x| matches!(x, Inline::Text(t, _) if t.trim().is_empty())) {
+    if inlines.is_empty() || inlines.iter().all(|x| matches!(x, Inline::Text(t, f) if t.trim().is_empty() && f.picture.is_none())) {
         return;
     }
     let p = Para { inlines, align, ..Default::default() };
@@ -782,6 +799,22 @@ fn push_text(nodes: &mut Vec<Node>, s: &str, f: &Fmt) {
         return;
     }
     nodes.push(Node::Text(s.to_string(), f.clone()));
+}
+
+/// The image at `dest`: a picture when the text holds it, else its description with the link to it.
+fn push_image(nodes: &mut Vec<Node>, alt: &str, dest: &Arc<str>, base: &Fmt) {
+    if let Some(mut img) = model::data_uri(dest).and_then(|d| make_img(d, None, None, alt)) {
+        img.href = base.link.clone();
+        nodes.push(Node::Inl(Inline::Image(img)));
+    } else if dest.trim().is_empty() {
+        push_text(nodes, alt, base);
+    } else if dest.len() > model::MAX_LINK {
+        model::dropped(model::Dropped::Link);
+        push_text(nodes, alt, base);
+    } else {
+        // Two in a row are two, however alike.
+        nodes.push(Node::Text(alt.to_string(), Fmt { picture: Some(dest.clone()), ..base.clone() }));
+    }
 }
 
 /// The closing `]` matching the `[` at byte `open` (escapes and code spans respected). Gives up
@@ -1202,10 +1235,7 @@ fn tokenize(s: &str, base: &Fmt, depth: usize, refs: &Refs) -> Vec<Node> {
                             .iter()
                             .filter_map(|x| if let Inline::Text(t, _) = x { Some(t.as_str()) } else { None })
                             .collect();
-                        match model::data_uri(&dest).and_then(|d| make_img(d, None, None, &alt)) {
-                            Some(im) => nodes.push(Node::Inl(Inline::Image(im))),
-                            None => push_text(&mut nodes, &alt, base),
-                        }
+                        push_image(&mut nodes, &alt, &dest, base);
                         i = end;
                         text_start = i;
                     }
@@ -1301,10 +1331,7 @@ fn tokenize(s: &str, base: &Fmt, depth: usize, refs: &Refs) -> Vec<Node> {
                             flush!();
                             let alt = tag_attr(inner, "alt").map(|a| decode_entities(&a)).unwrap_or_default();
                             let src = tag_attr(inner, "src").map(|a| decode_entities(&a)).unwrap_or_default();
-                            match model::data_uri(&Arc::from(src.as_str())).and_then(|d| make_img(d, None, None, &alt)) {
-                                Some(im) => nodes.push(Node::Inl(Inline::Image(im))),
-                                None => push_text(&mut nodes, &alt, base),
-                            }
+                            push_image(&mut nodes, &alt, &Arc::from(src.as_str()), base);
                             i = after;
                             text_start = i;
                         }
@@ -1441,7 +1468,7 @@ fn emit(mut nodes: Vec<Node>) -> Vec<Inline> {
     let mut out: Vec<Inline> = Vec::new();
     let (mut em, mut strong, mut strike) = (0usize, 0usize, 0usize);
     let push = |out: &mut Vec<Inline>, t: &str, f: &Fmt, em: usize, strong: usize, strike: usize| {
-        if t.is_empty() {
+        if t.is_empty() && f.picture.is_none() {
             return;
         }
         let mut f = f.clone();
@@ -1450,6 +1477,7 @@ fn emit(mut nodes: Vec<Node>) -> Vec<Inline> {
         f.strike |= strike > 0;
         if let Some(Inline::Text(pt, pf)) = out.last_mut()
             && *pf == f
+            && f.picture.is_none()
         {
             pt.push_str(t);
             return;
@@ -1478,7 +1506,7 @@ fn emit(mut nodes: Vec<Node>) -> Vec<Inline> {
                 }
                 if *left > 0 {
                     let lit: String = std::iter::repeat_n(*ch, *left).collect();
-                    let f = last_text.map_or_else(Fmt::default, |f| Fmt { bold: false, italic: false, strike: false, ..f.clone() });
+                    let f = last_text.map_or_else(Fmt::default, |f| Fmt { bold: false, italic: false, strike: false, picture: None, ..f.clone() });
                     push(&mut out, &lit, &f, em, strong, strike);
                 }
                 for e in opens {
@@ -1594,8 +1622,19 @@ fn inlines_md_impl(inlines: &[Inline], in_table: bool) -> String {
     let eq = crate::model::equations_as_text(inlines);
     // Markdown keeps no ruby: its base text goes through the text path below.
     let inlines = crate::model::ruby_as_text(&eq);
+    // A picture in a link is the text of the link.
+    let picture = |alt: &str, target: &str, href: Option<&Arc<str>>| {
+        let target = if in_table { target.replace('|', "\\|") } else { target.to_owned() };
+        let picture = format!("![{}]({target})", escape(alt));
+        let linked = match href.filter(|l| localwriter_doc::link::is_safe_href(l)) {
+            Some(l) => format!("[{picture}]({})", link_target(l)),
+            None => picture,
+        };
+        (String::new(), Fmt::default(), Some(linked))
+    };
     for i in inlines.iter() {
         match i {
+            Inline::Text(alt, Fmt { picture: Some(link), link: href, .. }) => pieces.push(picture(alt, &link_target(link), href.as_ref())),
             Inline::Text(t, f) => {
                 let has_emph = f.bold || f.italic || f.strike;
                 if has_emph && !f.code {
@@ -1618,7 +1657,7 @@ fn inlines_md_impl(inlines: &[Inline], in_table: bool) -> String {
             }
             Inline::Image(img) => {
                 let link = img.link.as_deref().map_or_else(|| format!("image.{}", img.ext), link_target);
-                pieces.push((String::new(), Fmt::default(), Some(format!("![{}]({link})", escape(&img.alt)))));
+                pieces.push(picture(&img.alt, &link, img.href.as_ref()));
             }
             Inline::Anchor(a) => {
                 let safe: String = a.chars().filter(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '.' | ':')).collect();

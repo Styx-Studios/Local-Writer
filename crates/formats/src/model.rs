@@ -122,6 +122,9 @@ pub struct Fmt {
     pub lang: Option<Arc<str>>,
     /// Whether spelling and grammar are left unchecked, when it isn't as in the document; as `lang`.
     pub no_proof: Option<bool>,
+    /// The text stands for a picture that was not read, and is its description: where the picture is, as the file has it
+    /// (Markdown; [`missing_picture`]). Other formats have the text alone.
+    pub picture: Option<Arc<str>>,
     /// Tracked insertion of this text (formats that keep revisions: RTF).
     pub ins: Option<RevMark>,
     /// Tracked deletion of this text. Only [`from_doc_tracked`] keeps deleted text in a flow.
@@ -161,6 +164,8 @@ pub struct Img {
     pub alt: String,
     /// Where the picture is, for a format that holds only the path to it (Markdown). `None`: nowhere yet.
     pub link: Option<String>,
+    /// What a click on it opens, as [`Fmt::link`] for text.
+    pub href: Option<Arc<str>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -274,11 +279,12 @@ impl Para {
     }
     /// Append text, merging with the previous span when the formatting matches.
     pub fn push_text(&mut self, s: &str, f: &Fmt) {
-        if s.is_empty() {
+        if s.is_empty() && f.picture.is_none() {
             return;
         }
         if let Some(Inline::Text(t, pf)) = self.inlines.last_mut()
             && pf == f
+            && f.picture.is_none()
         {
             t.push_str(s);
             return;
@@ -316,7 +322,7 @@ impl Para {
         s
     }
     pub fn is_empty(&self) -> bool {
-        self.inlines.iter().all(|i| matches!(i, Inline::Text(t, _) if t.is_empty()))
+        self.inlines.iter().all(|i| matches!(i, Inline::Text(t, f) if t.is_empty() && f.picture.is_none()))
     }
 
     /// Remove whitespace at the very start and end of the paragraph's text.
@@ -330,16 +336,21 @@ impl Para {
     pub fn trim_with(&mut self, start: &[char], end: &[char]) {
         // The leading spans that trim to nothing go in one `drain`: removing them one at a time
         // shifted the rest each time, quadratic in a run of separately formatted line breaks.
-        let k = self.inlines.iter().take_while(|i| matches!(i, Inline::Text(t, _) if t.trim_start_matches(start).is_empty())).count();
+        let k = self
+            .inlines
+            .iter()
+            .take_while(|i| matches!(i, Inline::Text(t, f) if t.trim_start_matches(start).is_empty() && f.picture.is_none()))
+            .count();
         self.inlines.drain(..k);
         if let Some(Inline::Text(t, _)) = self.inlines.first_mut() {
             let cut = t.len() - t.trim_start_matches(start).len();
             t.replace_range(..cut, "");
         }
-        while let Some(Inline::Text(t, _)) = self.inlines.last_mut() {
+        while let Some(Inline::Text(t, f)) = self.inlines.last_mut() {
+            let unread = f.picture.is_some();
             let n = t.trim_end_matches(end).len();
             t.truncate(n);
-            if t.is_empty() {
+            if t.is_empty() && !unread {
                 self.inlines.pop();
             } else {
                 break;
@@ -465,25 +476,83 @@ pub struct Flow {
     pub meta: Meta,
 }
 
-/// Runs `each` on every picture in `blocks`, in the order of the text, until one fails.
-pub fn for_each_picture<E>(blocks: &mut [FBlock], each: &mut dyn FnMut(&mut Img) -> Result<(), E>) -> Result<(), E> {
+/// Runs `each` on every inline of `blocks`, in the order of the text, until one fails.
+fn for_each_inline<E>(blocks: &mut [FBlock], each: &mut dyn FnMut(&mut Inline) -> Result<(), E>) -> Result<(), E> {
     for block in blocks {
         match block {
-            FBlock::Para(p) => {
-                for inline in &mut p.inlines {
-                    if let Inline::Image(img) = inline {
-                        each(img)?;
-                    }
-                }
-            }
+            FBlock::Para(p) => p.inlines.iter_mut().try_for_each(&mut *each)?,
             FBlock::Table(t) => {
                 for cell in t.rows.iter_mut().flatten() {
-                    for_each_picture(&mut cell.blocks, each)?;
+                    for_each_inline(&mut cell.blocks, each)?;
                 }
             }
         }
     }
     Ok(())
+}
+
+/// Runs `each` on every picture in `blocks`, in the order of the text, until one fails.
+pub fn for_each_picture<E>(blocks: &mut [FBlock], each: &mut dyn FnMut(&mut Img) -> Result<(), E>) -> Result<(), E> {
+    for_each_inline(blocks, &mut |inline| if let Inline::Image(img) = inline { each(img) } else { Ok(()) })
+}
+
+/// Puts in `blocks` the pictures that `load` has for their links ([`Fmt::picture`]). The others stay as links.
+pub fn load_pictures(blocks: &mut [FBlock], load: &dyn Fn(&str) -> Option<Arc<Vec<u8>>>) {
+    let Ok(()) = for_each_inline::<std::convert::Infallible>(blocks, &mut |inline| {
+        if let Inline::Text(alt, f) = inline
+            && let Some(mut img) = f.picture.as_deref().and_then(load).and_then(|data| make_img(data, None, None, alt))
+        {
+            img.href = f.link.clone();
+            *inline = Inline::Image(img);
+        }
+        Ok(())
+    });
+}
+
+/// The links of the pictures in `blocks` that were not read ([`Fmt::picture`]).
+pub fn picture_links(blocks: &mut [FBlock]) -> Vec<Arc<str>> {
+    let mut links = Vec::new();
+    let Ok(()) = for_each_inline::<std::convert::Infallible>(blocks, &mut |inline| {
+        if let Inline::Text(_, Fmt { picture: Some(link), .. }) = inline {
+            links.push(link.clone());
+        }
+        Ok(())
+    });
+    links
+}
+
+/// What ends the code of the field of a picture that was not read. In Word it says that the picture is not in the document.
+const MISSING_PICTURE: &str = "\" \\d";
+
+/// A picture that was not read, in a document: Word's field for a picture elsewhere, which shows the description. Nothing here
+/// follows the link.
+fn missing_picture(link: &str, alt: String) -> InlineObject {
+    let link = link.replace('\\', "\\\\").replace('"', "\\\"");
+    InlineObject::Field {
+        instr: format!("INCLUDEPICTURE \"{link}{MISSING_PICTURE}"),
+        result: alt,
+        locked: false,
+        dirty: false,
+        code: false,
+        form: String::new(),
+    }
+}
+
+/// The link of a field that [`missing_picture`] made. `None` for any other, a picture field written elsewhere included: its
+/// text is all it gives another format, whatever computer it names.
+fn missing_picture_link(o: &InlineObject) -> Option<Arc<str>> {
+    let InlineObject::Field { instr, .. } = o else { return None };
+    let quoted = instr.trim().strip_prefix("INCLUDEPICTURE \"")?.strip_suffix(MISSING_PICTURE)?;
+    let mut link = String::with_capacity(quoted.len());
+    let mut chars = quoted.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' => return None,
+            '\\' => link.push(chars.next()?),
+            _ => link.push(c),
+        }
+    }
+    Some(link.into())
 }
 
 /// `inlines` with equations as their linear text (default formatting), for formats that have no
@@ -670,16 +739,20 @@ impl<'a> Builder<'a> {
     /// over budget.
     fn budget(&mut self, mut cp: CharProps) -> CharProps {
         let n = cp.link.as_ref().map_or(0, String::len).saturating_add(cp.font.as_ref().map_or(0, String::len));
-        match self.run_strings.checked_add(n).filter(|&t| t <= MAX_RUN_STRINGS) {
-            Some(t) => self.run_strings = t,
-            None => {
-                if cp.link.is_some() || cp.font.is_some() {
-                    dropped(Dropped::RunStrings);
-                }
-                (cp.link, cp.font) = (None, None);
-            }
+        if (cp.link.is_some() || cp.font.is_some()) && !self.spend(n) {
+            (cp.link, cp.font) = (None, None);
         }
         cp
+    }
+
+    /// Whether `n` more bytes copied into the runs are within their budget.
+    fn spend(&mut self, n: usize) -> bool {
+        let total = self.run_strings.checked_add(n).filter(|&t| t <= MAX_RUN_STRINGS);
+        match total {
+            Some(t) => self.run_strings = t,
+            None => dropped(Dropped::RunStrings),
+        }
+        total.is_some()
     }
 
     fn para(&mut self, p: &Para, list_num: Option<u32>) -> Paragraph {
@@ -725,13 +798,19 @@ impl<'a> Builder<'a> {
                             c.old.font = None;
                         }
                     }
+                    // As with a hyperlink, many images can share one long definition.
+                    if let Some(link) = f.picture.as_ref().filter(|link| self.spend(link.len())) {
+                        append(&mut out, "", &cp, Some(missing_picture(link, t.to_string())));
+                        continue;
+                    }
                     append(&mut out, &t, &cp, None);
                 }
                 Inline::Image(img) => {
                     let key = self.doc.add_media(img.data.to_vec(), &img.ext);
                     let (w, h) = (finite_or(img.w, 72.0).clamp(1.0, 1584.0), finite_or(img.h, 72.0).clamp(1.0, 1584.0));
                     let obj = InlineObject::Image { media: key, w, h, alt: img.alt.clone(), float: Default::default(), crop: [0.0; 4], ole: None };
-                    append(&mut out, "", &CharProps::default(), Some(obj));
+                    let cp = self.budget(char_props(&Fmt { link: img.href.clone(), ..Default::default() }));
+                    append(&mut out, "", &cp, Some(obj));
                 }
                 Inline::Anchor(name) => {
                     append(&mut out, "", &CharProps::default(), Some(InlineObject::BookmarkStart { name: name.clone() }));
@@ -1024,6 +1103,7 @@ fn fmt_of(doc: &Document, cp: &CharProps, in_code: bool) -> Fmt {
         background: e.highlight.and_then(|h| h.rgb()).or(e.shading),
         lang: None,
         no_proof: None,
+        picture: None,
         ins: None,
         del: None,
         fmt_change: None,
@@ -1199,6 +1279,7 @@ fn flow_paras_in(doc: &Document, p: &Paragraph, keep: Keep) -> Vec<Para> {
                             h: *h,
                             alt: alt.to_string(),
                             link: None,
+                            href: f.link.clone(),
                         })),
                         None if !alt.is_empty() => buf.push_str(alt),
                         None => {}
@@ -1235,7 +1316,13 @@ fn flow_paras_in(doc: &Document, p: &Paragraph, keep: Keep) -> Vec<Para> {
                     }
                     out.inlines.push(Inline::Anchor(name.clone()));
                 }
-                Some(o) => buf.push_str(o.plain_text()),
+                Some(o) => match missing_picture_link(o) {
+                    Some(link) => {
+                        out.push_text(&std::mem::take(&mut buf), &f);
+                        out.inlines.push(Inline::Text(o.plain_text().to_owned(), Fmt { picture: Some(link), ..f.clone() }));
+                    }
+                    None => buf.push_str(o.plain_text()),
+                },
                 None => {}
             }
         }
@@ -1391,7 +1478,7 @@ pub fn make_img(data: impl Into<Arc<Vec<u8>>>, w: Option<f32>, h: Option<f32>, a
         h *= 468.0 / w;
         w = 468.0;
     }
-    Some(Img { data, ext: ext.to_string(), w: w.clamp(1.0, 1584.0), h: h.clamp(1.0, 1584.0), alt: alt.to_string(), link: None })
+    Some(Img { data, ext: ext.to_string(), w: w.clamp(1.0, 1584.0), h: h.clamp(1.0, 1584.0), alt: alt.to_string(), link: None, href: None })
 }
 
 const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";

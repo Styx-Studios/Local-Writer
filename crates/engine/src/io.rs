@@ -410,6 +410,16 @@ pub fn open_path_in(path: &std::path::Path, password: Option<&str>, region: &loc
         opened(&mut doc);
         return Ok((doc, false));
     }
+    // So do those of a Markdown file. One that can't be read stays in the document as its link.
+    let ext = ext_of(&name);
+    if matches!(ext.as_str(), "md" | "markdown") && !signature_contradicts(&ext, &bytes) && !bytes.starts_with(b"PK\x03\x04") {
+        let images = LocalImages::new(path.parent().unwrap_or(std::path::Path::new("")));
+        let text = localwriter_formats::txt::decode(&bytes);
+        let mut doc = localwriter_formats::markdown::import_with(&text, &|src| images.load(src), &region_page(region));
+        fit_pictures(&mut doc);
+        opened(&mut doc);
+        return Ok((doc, false));
+    }
     open_bytes_in(&name, &bytes, password, region)
 }
 
@@ -437,10 +447,10 @@ pub fn read_document(path: &std::path::Path) -> Result<Vec<u8>, String> {
     }
 }
 
-/// The pictures an HTML file names by a path relative to its folder.
+/// The pictures an HTML or Markdown file names by a path relative to its folder.
 ///
 /// Only regular files inside the folder (after resolving `..` and symlinks) are read. The folder is
-/// the HTML file's own, which `open_path_with` has already checked against the automation read root. URLs
+/// the file's own, which `open_path_with` has already checked against the automation read root. URLs
 /// (`http:`, `file:`…) and absolute paths are not followed. Each file is read at most once and
 /// at most `max_file` bytes of it; every reference, cached or not, counts against a budget for
 /// the whole document, so one large picture can't be multiplied by referencing it many times.

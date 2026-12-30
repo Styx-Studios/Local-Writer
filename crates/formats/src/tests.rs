@@ -823,6 +823,28 @@ fn bounded_scans_keep_ordinary_markdown_and_entities() {
     assert!(t.contains(&"a".repeat(40)), "{t}");
 }
 
+/// An image of a Markdown text that nobody read is its description in the document and in other formats, and the image it was
+/// when it is Markdown again. A picture field that was written elsewhere is text.
+#[test]
+fn an_unread_markdown_image_keeps_its_link() {
+    let text = "One ![the *logo*](a\\\\b/logo.png) **two** ![](https://example.org/x.png)\n\n| ![cell](c.png) |\n| --- |\n| x |\n";
+    let mut doc = import("md", text.as_bytes()).unwrap().unwrap();
+    assert!(doc.plain_text(Default::default()).starts_with("One the logo two"), "{:?}", doc.plain_text(Default::default()));
+    let md = crate::markdown::export(&doc);
+    for image in ["![the logo](a\\b/logo.png)", "![](https://example.org/x.png)", "![cell](c.png)"] {
+        assert!(md.contains(image), "{image} is not in {md}");
+    }
+    assert_eq!(crate::markdown::export(&import("md", md.as_bytes()).unwrap().unwrap()), md);
+    assert!(crate::txt::export(&doc).starts_with(b"One the logo two"));
+    assert!(!crate::html::export(&doc).contains("<img"));
+
+    let para = std::sync::Arc::make_mut(&mut doc.body[0]);
+    let Block::Para(p) = para else { panic!("a paragraph") };
+    let Some(InlineObject::Field { instr, .. }) = p.objects.first_mut() else { panic!("a field") };
+    *instr = r#"INCLUDEPICTURE "\\\\host\\share.png" \* MERGEFORMAT"#.into();
+    assert!(crate::markdown::export(&doc).starts_with("One the logo **two**"));
+}
+
 /// A document's hyperlink can be `javascript:` (LocalWriter refuses to follow it); the exported
 /// HTML and Markdown must not hand it to a browser either. Web, mail, bookmark and relative links
 /// still export as links.

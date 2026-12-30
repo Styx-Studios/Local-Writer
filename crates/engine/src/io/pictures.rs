@@ -1,6 +1,7 @@
 //! The pictures of a Markdown file, which holds only the paths to them: they are written beside it, in a folder with the
 //! file's name. Nothing that is there already is replaced: a file with the same bytes is used as it is, so that saving again
-//! writes no second copy, and any other keeps its name.
+//! writes no second copy, and any other keeps its name. A picture that the text there leads to already, wherever that is
+//! beside it, keeps its link: a file opened and saved has the links it had.
 use std::fs::{self, OpenOptions};
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
@@ -23,9 +24,14 @@ struct Folder {
     found: Vec<Found>,
 }
 
+/// The largest text read for the links it has.
+const MAX_TEXT: u64 = 64 << 20;
+
 /// The pictures of one save of the file `beside`.
 pub(super) struct Pictures<'a> {
     beside: &'a Path,
+    /// Those the file leads to before this save, with the link to each as its name. Read for the first picture.
+    linked: Option<Vec<Found>>,
     folder: Option<Folder>,
     /// Those written or found, with the link to each.
     placed: Vec<(Arc<Vec<u8>>, String)>,
@@ -35,13 +41,19 @@ pub(super) struct Pictures<'a> {
 
 impl<'a> Pictures<'a> {
     pub fn new(beside: &'a Path) -> Self {
-        Self { beside, folder: None, placed: Vec::new(), last: 0 }
+        Self { beside, linked: None, folder: None, placed: Vec::new(), last: 0 }
     }
 
-    /// Puts a picture in the folder. Returns the link to it from the text: relative, with `/`, escaped as in a URL.
+    /// Puts a picture in the folder, unless the file leads to it already. Returns the link to it from the text: as it was, or
+    /// relative, with `/`, escaped as in a URL.
     pub fn place(&mut self, data: &Arc<Vec<u8>>, ext: &str) -> Result<String, String> {
         if let Some((_, link)) = self.placed.iter().find(|(placed, _)| Arc::ptr_eq(placed, data) || placed == data) {
             return Ok(link.clone());
+        }
+        let linked = self.linked.get_or_insert_with(|| linked_from(self.beside));
+        if let Some(found) = linked.iter().find(|f| f.len == data.len() as u64 && same(&f.path, data)) {
+            self.placed.push((data.clone(), found.name.clone()));
+            return Ok(found.name.clone());
         }
         let folder = match self.folder.take() {
             Some(folder) => folder,
@@ -103,6 +115,20 @@ fn found_in(folder: &Path) -> Result<Vec<Found>, String> {
         Some(Found { path: entry.path(), name: entry.file_name().into_string().ok()?, len: meta.len() })
     });
     Ok(files.collect())
+}
+
+/// The pictures that the text at `file` leads to, inside its folder. None when there is no such file, or it can't be read:
+/// they are written again then.
+fn linked_from(file: &Path) -> Vec<Found> {
+    let Ok(text) = super::read_file_capped(&file.to_string_lossy(), MAX_TEXT, "text") else { return Vec::new() };
+    let images = super::LocalImages::new(file.parent().unwrap_or(Path::new("")));
+    let links = localwriter_formats::markdown::picture_links(&localwriter_formats::txt::decode(&text));
+    let found = links.iter().take(MAX_NAMES).filter_map(|link| {
+        let path = images.resolve(link)?;
+        let len = fs::metadata(&path).ok().filter(fs::Metadata::is_file)?.len();
+        Some(Found { path, name: link.to_string(), len })
+    });
+    found.collect()
 }
 
 /// Whether the file at `path` is `data`. One that can't be read is not.
@@ -253,6 +279,89 @@ mod tests {
         assert_eq!(fs::read(t.0.join("list")).unwrap(), b"a file");
         assert_eq!(linked(&path), [picture(3)]);
         assert!(t.0.join("list-2/image1.png").is_file());
+    }
+
+    /// The pictures in a document, in order.
+    fn embedded(doc: &Document) -> Vec<Vec<u8>> {
+        let paras = doc.body.iter().filter_map(|b| b.as_para());
+        let images = paras.flat_map(|p| &p.objects).filter_map(|o| if let InlineObject::Image { media, .. } = o { Some(media) } else { None });
+        images.map(|media| doc.media[media].to_vec()).collect()
+    }
+
+    /// A file that is opened and saved leads to what it led to: the pictures are in the document, from the files they are in,
+    /// and those that can't be read keep their links. Nothing is written beside it.
+    #[test]
+    fn a_markdown_file_opened_and_saved_keeps_its_pictures() {
+        let t = Temp::new();
+        fs::create_dir(t.0.join("img")).unwrap();
+        fs::write(t.0.join("img/my logo.png"), picture(1)).unwrap();
+        fs::write(t.0.join("own.png"), picture(2)).unwrap();
+        fs::write(t.0.join("not a picture.png"), b"text").unwrap();
+        let links = [
+            "![logo](img/my%20logo.png)",
+            "![](own.png)",
+            "[![badge](own.png)](https://example.org)",
+            "![web](https://example.org/a.png?x=1&y=2)",
+            "[![build](https://example.org/build.svg)](https://example.org/builds)",
+            "![](https://example.org/no-words.png)",
+            "![cdn](//example.org/a.png)",
+            "![gone](img/gone.png)",
+            "![other](<not a picture.png>)",
+            "![above](../outside.png)",
+            "![disk](C:\\pictures\\a.png)",
+            "![twice](gone.png)![twice](gone.png)",
+        ];
+        let path = t.0.join("notes.md");
+        fs::write(&path, links.join("\n\n")).unwrap();
+        let before = t.files();
+        for round in 1..=3 {
+            let mut doc = crate::io::open_path(&path).unwrap();
+            assert_eq!(embedded(&doc), [picture(1), picture(2), picture(2)], "round {round}");
+            doc.body.push(para_block(Paragraph::with_text("More.", CharProps::default())));
+            crate::io::save_path(&path, &doc).unwrap();
+            let text = fs::read_to_string(&path).unwrap();
+            for link in links {
+                assert!(text.contains(link), "round {round}: {link} is not in\n{text}");
+            }
+            assert_eq!(t.files(), before, "round {round}: a picture was written again");
+        }
+    }
+
+    /// What this app wrote comes back with its pictures, and saving it again makes no other folder.
+    #[test]
+    fn a_saved_markdown_file_comes_back_with_its_pictures() {
+        let t = Temp::new();
+        let path = t.0.join("My notes.md");
+        crate::io::save_path(&path, &document(&[1, 2])).unwrap();
+        let before = (t.files(), fs::read(&path).unwrap());
+        for _ in 0..2 {
+            let doc = crate::io::open_path(&path).unwrap();
+            assert_eq!(embedded(&doc), [picture(1), picture(2)]);
+            crate::io::save_path(&path, &doc).unwrap();
+            assert_eq!((t.files(), fs::read(&path).unwrap()), before);
+        }
+        // Another file has pictures of its own.
+        let copy = t.0.join("copy.md");
+        crate::io::save_path(&copy, &crate::io::open_path(&path).unwrap()).unwrap();
+        assert_eq!(linked(&copy), [picture(1), picture(2)]);
+        assert!(t.0.join("copy/image1.png").is_file());
+    }
+
+    /// Only what the file may read is read: nothing outside its folder, nor a picture over the limit.
+    #[test]
+    fn a_markdown_file_reads_no_picture_from_elsewhere() {
+        let t = Temp::new();
+        fs::create_dir(t.0.join("in")).unwrap();
+        fs::write(t.0.join("outside.png"), picture(1)).unwrap();
+        fs::write(t.0.join("in/large.png"), picture(2)).unwrap();
+        let path = t.0.join("in/notes.md");
+        let absolute = t.0.join("outside.png").to_string_lossy().replace('\\', "/");
+        fs::write(&path, format!("![a](../outside.png) ![b](<{absolute}>) ![c](<file:///{absolute}>)")).unwrap();
+        assert!(embedded(&crate::io::open_path(&path).unwrap()).is_empty());
+        let images = crate::io::LocalImages::with_limits(&t.0.join("in"), 10, 100);
+        let doc = localwriter_formats::markdown::import_with("![large](large.png)", &|src| images.load(src), &Default::default());
+        assert!(embedded(&doc).is_empty());
+        assert!(localwriter_formats::markdown::export(&doc).contains("![large](large.png)"));
     }
 
     /// The folder has a name that every system keeps as it is.
