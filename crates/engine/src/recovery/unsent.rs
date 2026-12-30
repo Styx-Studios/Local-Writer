@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct UnsentComments {
-    /// [`crate::Session::document_id`], which another run doesn't have.
+    /// [`crate::Session::document_id`], which another run doesn't have: 0 in a copy, which says so of no document.
     #[serde(skip)]
     pub document: u64,
     /// New texts, by comment.
@@ -21,7 +21,8 @@ pub struct UnsentComments {
 
 impl UnsentComments {
     /// Those a copy of `doc` without them would lose: a text that says something else than its comment does, and a reply
-    /// with a text. `None` when there are none.
+    /// with a text. `None` when there are none. They are the copy's, so they name no document: the copy is read back and
+    /// compared before it counts, and an id that is not written would have it refused.
     pub(super) fn that_matter_to(&self, doc: &Document) -> Option<Self> {
         if comments_locked(doc).is_some() {
             return None;
@@ -30,6 +31,6 @@ impl UnsentComments {
         let edits: BTreeMap<_, _> = self.edits.iter().filter(|(id, text)| new(id, text)).map(|(id, text)| (*id, text.clone())).collect();
         let typed = |id: &u32, text: &str| doc.comments.contains_key(id) && !text.trim().is_empty();
         let replies: BTreeMap<_, _> = self.replies.iter().filter(|(id, text)| typed(id, text)).map(|(id, text)| (*id, text.clone())).collect();
-        (!edits.is_empty() || !replies.is_empty()).then_some(Self { document: self.document, edits, replies })
+        (!edits.is_empty() || !replies.is_empty()).then_some(Self { document: 0, edits, replies })
     }
 }

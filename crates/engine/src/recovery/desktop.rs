@@ -2052,7 +2052,9 @@ mod tests {
         let t = Temp::new();
         let mut s = session(&t.0);
         let unsent = commented(&mut s);
-        s.save_recovery_now(std::slice::from_ref(&unsent), soon(), || {});
+        assert_ne!(unsent.document, 0, "an open document has an id, which the copy doesn't");
+        assert_eq!(s.save_recovery_now(std::slice::from_ref(&unsent), soon(), || {}), SessionEndCopies::default());
+        assert!(s.recovery_error().is_none(), "the copy was refused: {:?}", s.recovery_error());
         drop(s);
 
         let mut s = session(&t.0);
