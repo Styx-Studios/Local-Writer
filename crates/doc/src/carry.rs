@@ -18,8 +18,9 @@ use serde::{Deserialize, Serialize};
 use crate::edit::Fragment;
 use crate::embedded::{EMBEDDED_PARTS, EmbeddedManifest, MAX_EMBEDDED_PARTS};
 use crate::graphic::Embedded;
+use crate::numbering::{AbstractNum, Num, Numbering};
 use crate::refs::{Refs, walk};
-use crate::{Block, Document};
+use crate::{Block, Document, free_id};
 
 /// Which document this is, for as long as the program runs. Clones keep it: an undo step and a
 /// saved version are the same document at another time. It is not part of the content: never
@@ -50,6 +51,7 @@ pub struct Carried {
     /// The parts of charts and OLE objects, with their manifest.
     #[serde(skip_serializing_if = "BTreeMap::is_empty", with = "crate::byte_store")]
     passthrough: BTreeMap<String, Arc<Vec<u8>>>,
+    numbering: Numbering,
 }
 
 impl Carried {
@@ -69,12 +71,18 @@ impl Carried {
             b.iter().all(|(k, v)| a.get(k).is_none_or(|x| x == v))
         }
         // Every field is listed, so a new one does not build until it is joined here too.
-        let Carried { media, passthrough } = other;
+        let Carried { media, passthrough, numbering } = other;
         let manifest = |c: &Carried| c.passthrough.get(EMBEDDED_PARTS).map(|m| EmbeddedManifest::parse(m)).unwrap_or_default().parts;
         let (mut ours, theirs) = (manifest(self), manifest(other));
         let mut kept = passthrough.clone();
         kept.remove(EMBEDDED_PARTS);
-        let fits = agree(&self.media, media) && agree(&self.passthrough, &kept) && agree(&ours, &theirs);
+        let abstracts = |n: &Numbering| n.abstracts.iter().map(|a| (a.id, a.clone())).collect::<BTreeMap<_, _>>();
+        let nums = |n: &Numbering| n.nums.iter().map(|x| (x.id, x.clone())).collect::<BTreeMap<_, _>>();
+        let fits = agree(&self.media, media)
+            && agree(&self.passthrough, &kept)
+            && agree(&ours, &theirs)
+            && agree(&abstracts(&self.numbering), &abstracts(numbering))
+            && agree(&nums(&self.numbering), &nums(numbering));
         if !fits {
             return false;
         }
@@ -84,6 +92,9 @@ impl Carried {
             self.passthrough.extend(kept);
             self.passthrough.insert(EMBEDDED_PARTS.into(), Arc::new(EmbeddedManifest { parts: ours }.to_bytes()));
         }
+        self.numbering.abstracts =
+            abstracts(&self.numbering).into_iter().chain(abstracts(numbering)).collect::<BTreeMap<_, _>>().into_values().collect();
+        self.numbering.nums = nums(&self.numbering).into_iter().chain(nums(numbering)).collect::<BTreeMap<_, _>>().into_values().collect();
         true
     }
 }
@@ -93,6 +104,9 @@ struct Take<'a> {
     doc: &'a Document,
     got: Carried,
     manifest: Option<EmbeddedManifest>,
+    /// The document's lists by id, once one comes up: a file can have as many as paragraphs.
+    lists: Option<BTreeMap<u32, &'a Num>>,
+    abstracts: BTreeSet<u32>,
 }
 
 impl Take<'_> {
@@ -134,6 +148,26 @@ impl Refs for Take<'_> {
         }
         true
     }
+    fn list(&mut self, num: &mut u32) {
+        let (from, got) = (&self.doc.numbering, &mut self.got.numbering);
+        let lists = self.lists.get_or_insert_with(|| by_id(&from.nums, |n| n.id));
+        // Taken once: the next paragraph of the list finds nothing more to take.
+        let Some(n) = lists.remove(num) else { return };
+        got.nums.push(n.clone());
+        if self.abstracts.insert(n.abstract_id) {
+            got.abstracts.extend(from.abstracts.iter().find(|a| a.id == n.abstract_id).cloned());
+        }
+    }
+}
+
+/// The ids of the lists and of the definitions they show.
+fn list_ids(n: &Numbering) -> (BTreeSet<u32>, BTreeSet<u32>) {
+    (n.nums.iter().map(|n| n.id).collect(), n.abstracts.iter().map(|a| a.id).collect())
+}
+
+/// `items` by id, the first of each: the one a lookup in the list finds.
+fn by_id<T>(items: &[T], id: impl Fn(&T) -> u32) -> BTreeMap<u32, &T> {
+    items.iter().rev().map(|x| (id(x), x)).collect()
 }
 
 fn manifest_of(doc: &Document) -> EmbeddedManifest {
@@ -156,6 +190,13 @@ struct Settle<'a> {
     /// Part names, in the source → here.
     embedded: BTreeMap<String, String>,
     new_parts: bool,
+    from_lists: BTreeMap<u32, &'a Num>,
+    from_abstracts: BTreeMap<u32, &'a AbstractNum>,
+    lists: BTreeMap<u32, u32>,
+    abstracts: BTreeMap<u32, u32>,
+    /// The ids lists and their definitions use here.
+    taken_lists: BTreeSet<u32>,
+    taken_abstracts: BTreeSet<u32>,
 }
 
 impl Settle<'_> {
@@ -269,6 +310,38 @@ impl Refs for Settle<'_> {
         }
         true
     }
+    fn list(&mut self, num: &mut u32) {
+        if *num == 0 || (self.here && self.taken_lists.contains(num)) {
+            return;
+        }
+        if let Some(new) = self.lists.get(num) {
+            *num = *new;
+            return;
+        }
+        let ours = &mut self.doc.numbering;
+        let (nums, defs) = (&mut self.taken_lists, &mut self.taken_abstracts);
+        let new = self.from_lists.get(num).and_then(|n| {
+            let a = self.from_abstracts.get(&n.abstract_id)?;
+            let id = free_id(nums.last().copied(), nums.iter().copied(), 1)?;
+            let abstract_id = match self.abstracts.get(&a.id) {
+                Some(new) => *new,
+                None => {
+                    let new = free_id(defs.last().copied(), defs.iter().copied(), 0)?;
+                    ours.abstracts.push(AbstractNum { id: new, ..(*a).clone() });
+                    defs.insert(new);
+                    self.abstracts.insert(a.id, new);
+                    new
+                }
+            };
+            ours.nums.push(Num { id, abstract_id, ..(*n).clone() });
+            nums.insert(id);
+            Some(id)
+        });
+        // A list the source didn't have either is no list, rather than one of this document's.
+        let new = new.unwrap_or(0);
+        self.lists.insert(*num, new);
+        *num = new;
+    }
 }
 
 impl Document {
@@ -292,7 +365,7 @@ impl Document {
 
     /// What `blocks` and the text boxes that go with them use of this document.
     pub(crate) fn used_by(&self, blocks: &[Block], boxes: &BTreeMap<u32, crate::Part>) -> Carried {
-        let mut take = Take { doc: self, got: Carried::default(), manifest: None };
+        let mut take = Take { doc: self, got: Carried::default(), manifest: None, lists: None, abstracts: BTreeSet::new() };
         take.blocks(blocks.iter());
         take.blocks(boxes.values().flat_map(|p| &p.blocks).map(|b| &**b));
         take.finish()
@@ -316,6 +389,7 @@ impl Document {
         if here && self.has_all(&from) {
             return (frag, 0);
         }
+        let (taken_lists, taken_abstracts) = list_ids(&self.numbering);
         let mut settle = Settle {
             doc: self,
             from: &from,
@@ -326,6 +400,12 @@ impl Document {
             parts: None,
             embedded: BTreeMap::new(),
             new_parts: false,
+            from_lists: by_id(&from.numbering.nums, |n| n.id),
+            from_abstracts: by_id(&from.numbering.abstracts, |a| a.id),
+            lists: BTreeMap::new(),
+            abstracts: BTreeMap::new(),
+            taken_lists,
+            taken_abstracts,
         };
         settle.blocks(frag.blocks.iter_mut());
         settle.blocks(frag.parts.values_mut().flat_map(|p| &mut p.blocks).map(Arc::make_mut));
@@ -336,8 +416,10 @@ impl Document {
 
     /// Whether everything a fragment copied here carries is still here.
     fn has_all(&self, c: &Carried) -> bool {
+        let (lists, _) = list_ids(&self.numbering);
         c.media.iter().all(|(k, b)| self.media.get(k) == Some(b))
             && c.passthrough.iter().all(|(k, b)| k == EMBEDDED_PARTS || self.passthrough.get(k) == Some(b))
+            && c.numbering.nums.iter().all(|n| lists.contains(&n.id))
     }
 
     /// Take the pictures without bytes out of a fragment that carries nothing; how many.

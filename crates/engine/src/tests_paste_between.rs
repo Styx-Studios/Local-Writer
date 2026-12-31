@@ -8,9 +8,11 @@ use std::sync::Arc;
 
 use localwriter_doc::connector::ShapeExtra;
 use localwriter_doc::graphic::{Embedded, EmbeddedRef, Graphic, GraphicItem};
+use localwriter_doc::numbering::ListKind;
 use localwriter_doc::para::{GroupChild, NoteKind, ShapeKind};
-use localwriter_doc::props::CharProps;
-use localwriter_doc::{Block, Document, InlineObject, Paragraph, PartKind, StoryRef, Table, para_block};
+use localwriter_doc::props::{CharProps, NumRef};
+use localwriter_doc::styles::{Style, StyleKind};
+use localwriter_doc::{Block, Document, InlineObject, Paragraph, PartKind, Pos, StoryRef, Table, para_block};
 use serde_json::{Value, json};
 
 use crate::{Selection, Session};
@@ -102,6 +104,14 @@ fn paste_into(a: Document, b: Document) -> Session {
 /// The paragraphs of the body, tables' cells included.
 fn paras(doc: &Document) -> Vec<Paragraph> {
     doc.para_paths(StoryRef::Body).iter().filter_map(|p| doc.para(StoryRef::Body, p).cloned()).collect()
+}
+
+/// The pasted paragraph: the one holding `text`.
+fn para_with(doc: &Document, text: &str) -> Paragraph {
+    paras(doc)
+        .into_iter()
+        .find(|p| p.text.contains(text))
+        .unwrap_or_else(|| panic!("no paragraph with {text:?} in {:?}", doc.plain_text(StoryRef::Body)))
 }
 
 /// Every object shown from `story`: group members, and what text boxes and notes hold (each
@@ -278,6 +288,26 @@ fn the_spike_keeps_what_each_document_gave() {
     assert_eq!(shown(&s.doc), vec![Some(10), Some(90)]);
 }
 
+/// Insert › Text from File is a whole document's text put in another.
+#[test]
+fn text_from_a_file_brings_its_pictures_and_lists() {
+    let dir = std::env::temp_dir().join(format!("localwriter-text-from-file-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("a.docx");
+    let mut a = picture_doc("text", 10);
+    let num = a.numbering.add_list(ListKind::BulletChar('★'));
+    a.body.push(para_block(listed("starred", num)));
+    std::fs::write(&path, crate::io::save_bytes("a.docx", &a).unwrap()).unwrap();
+    let mut b = reopened(&picture_doc("text", 200));
+    b.numbering.add_list(ListKind::Numbered);
+    let mut s = Session::new(b);
+    caret_to_end(&mut s);
+    run(&mut s, "insert.textFromFile", json!({"path": path.to_string_lossy()}));
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(shown(&s.doc), vec![Some(200), Some(10)]);
+    assert_eq!(label(&s.doc, "starred").as_deref(), Some("★"));
+}
+
 /// What was copied is what is pasted, though the document it came from changed since.
 #[test]
 fn the_copy_does_not_depend_on_its_document_any_more() {
@@ -294,6 +324,28 @@ fn the_copy_does_not_depend_on_its_document_any_more() {
     caret_to_end(&mut s);
     run(&mut s, "edit.paste", json!({}));
     assert_eq!(shown(&s.doc), vec![Some(90), Some(10)]);
+}
+
+/// A document made from a clone of another one (a letter merged from it, a copy opened beside it)
+/// has the same names in it, but goes its own way: it is another document.
+#[test]
+fn a_document_made_from_another_is_another() {
+    for add in [false, true] {
+        let mut s = Session::new(list_doc("starred", ListKind::BulletChar('★')));
+        select_all(&mut s);
+        run(&mut s, "edit.copy", json!({}));
+        let theirs = list_doc("theirs", ListKind::Numbered);
+        let mut other = s.doc.clone();
+        (other.body, other.numbering) = (theirs.body, theirs.numbering);
+        if add {
+            s.add_document(other);
+        } else {
+            s.set_document(other);
+        }
+        caret_to_end(&mut s);
+        run(&mut s, "edit.paste", json!({}));
+        assert_eq!((label(&s.doc, "theirs").as_deref(), label(&s.doc, "starred").as_deref()), (Some("%1."), Some("★")), "added: {add}");
+    }
 }
 
 /// The Clipboard pane keeps the pictures of closed documents, so there is a limit to them.
@@ -422,6 +474,92 @@ fn a_chart_or_ole_object_brings_its_own_parts() {
             }
         }
     }
+}
+
+// ---- lists ----
+
+fn listed(text: &str, num: u32) -> Paragraph {
+    let mut p = plain(text);
+    p.props.numbering = Some(NumRef { num, level: 0 });
+    p
+}
+
+/// The label pattern of the list the paragraph holding `text` is in, its style's included.
+fn label(doc: &Document, text: &str) -> Option<String> {
+    let p = para_with(doc, text);
+    let of_style = || p.props.style.as_deref().and_then(|s| doc.styles.get(s)).and_then(|s| s.para.numbering);
+    let n = p.props.numbering.or_else(of_style)?;
+    doc.numbering.level(n.num, n.level).map(|l| l.text.clone())
+}
+
+/// Two items of a list, and a line after it.
+fn list_doc(text: &str, kind: ListKind) -> Document {
+    let mut d = Document::new();
+    let num = d.numbering.add_list(kind);
+    d.body = vec![para_block(listed(text, num)), para_block(listed(&format!("{text} two"), num)), para_block(plain("end"))];
+    d
+}
+
+#[test]
+fn a_list_stays_the_list_it_was() {
+    for b in [doc_of(vec![Block::Para(plain("B")), Block::Para(plain(""))]), list_doc("theirs", ListKind::Numbered)] {
+        let theirs = b.numbering.nums.len();
+        let mut b = b;
+        b.body.push(para_block(plain("")));
+        let s = paste_into(list_doc("starred", ListKind::BulletChar('★')), b);
+        assert_eq!(label(&s.doc, "starred two").as_deref(), Some("★"));
+        assert_eq!(label(&reopened(&s.doc), "starred two").as_deref(), Some("★"));
+        assert_eq!(s.doc.numbering.nums.len(), theirs + 1, "one list for the paragraphs of one list");
+        if theirs > 0 {
+            assert_eq!(label(&s.doc, "theirs").as_deref(), Some("%1."));
+        }
+    }
+}
+
+/// The Spike begun in one document and gone on with in another, inserted in the first: the lists
+/// of the second are not the first's of the same number.
+#[test]
+fn the_spike_keeps_the_lists_of_each_document() {
+    let mut s = Session::new(list_doc("theirs", ListKind::Numbered));
+    s.doc.body.push(para_block(plain("a word")));
+    let home = s.document_id();
+    let last = s.doc.end_of(StoryRef::Body);
+    s.sel = Selection { anchor: Pos { off: 0, ..last.clone() }, focus: last };
+    run(&mut s, "edit.spike", json!({}));
+    s.add_document(list_doc("starred", ListKind::BulletChar('★')));
+    select_all(&mut s);
+    run(&mut s, "edit.spike", json!({}));
+    s.activate(home).unwrap();
+    caret_to_end(&mut s);
+    run(&mut s, "edit.insertSpike", json!({}));
+    assert_eq!((label(&s.doc, "theirs").as_deref(), label(&s.doc, "starred").as_deref()), (Some("%1."), Some("★")));
+}
+
+/// Merge Formatting takes the list where the text lands, not a list of the source.
+#[test]
+fn merge_formatting_joins_the_list_it_lands_in() {
+    let mut a = Document::new();
+    let star = a.numbering.add_list(ListKind::BulletChar('★'));
+    a.styles.upsert(style("OnlyA", StyleKind::Paragraph, 33.0));
+    a.body = vec![para_block(listed("one", star).styled("OnlyA")), para_block(listed("two", star)), para_block(plain("end"))];
+    let mut b = Document::new();
+    let num = b.numbering.add_list(ListKind::Numbered);
+    b.body = vec![para_block(listed("theirs", num))];
+    let mut s = Session::new(a);
+    select_all(&mut s);
+    run(&mut s, "edit.copy", json!({}));
+    s.set_document(b);
+    caret_to_end(&mut s);
+    let before = s.doc.clone();
+    run(&mut s, "edit.pasteMerge", json!({}));
+    assert!(s.doc.numbering == before.numbering && s.doc.styles == before.styles, "nothing unused comes along");
+    assert!(paras(&s.doc).iter().all(|p| p.props.numbering == Some(NumRef { num, level: 0 })), "{:?}", s.doc.numbering.nums);
+}
+
+// ---- styles ----
+
+fn style(id: &str, kind: StyleKind, size: f32) -> Style {
+    Style { id: id.into(), name: id.into(), kind, chr: CharProps { size: Some(size), ..Default::default() }, ..Default::default() }
 }
 
 // ---- notes, comments, revisions ----
