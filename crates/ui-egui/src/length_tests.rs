@@ -1,7 +1,7 @@
 //! The length fields in every unit: the limits are lengths, not numbers, and showing a field changes nothing.
 
-use egui::Event;
 use egui::accesskit::Role;
+use egui::Event;
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
 use localwriter_doc::props::{HeightRule, TabStop};
@@ -60,6 +60,10 @@ fn app(pt: f32, unit: Unit) -> App {
 
     let mut session = Session::new(doc);
     session.sel = made.sel.clone();
+    shown(session, unit)
+}
+
+fn shown(session: Session, unit: Unit) -> App {
     let mut app = WordApp::new(session, Services::default());
     app.run("file.options", json!({"units": unit})).unwrap();
     // Wide enough for every group of the ribbon to be open.
@@ -267,4 +271,57 @@ fn a_width_is_typed_one_key_at_a_time() {
     let shown = h.get_by_role_and_label(Role::SpinButton, "Width:").value().unwrap_or_default();
     assert!(shown.starts_with("127"), "the next cell has 127 mm, not {shown:?}");
     assert!(near(table(&h).grid[1], WHOLE), "{}", table(&h).grid[1]);
+}
+
+/// Columns of `set` points in the 6.5 inches of a new page, and then the text has only `text` points.
+fn columns(set: &[[f32; 2]], text: f32) -> App {
+    let mut session = Session::new(Document::from_text("One."));
+    session.run("layout.columns", &json!({"widths": set})).unwrap();
+    let page = localwriter_engine::cmd::page::sect(&session).page_w;
+    session.run("layout.margins", &json!({"left": (page - text) / 2.0, "right": (page - text) / 2.0})).unwrap();
+    let section = localwriter_engine::cmd::page::sect(&session);
+    assert!(near(section.text_width(), text));
+    assert_eq!(section.columns.widths.len(), set.len());
+    assert!(section.columns.widths.iter().zip(set).all(|(a, b)| near(a.0, b[0])), "the margins leave the columns as they were");
+    shown(session, Unit::Inches)
+}
+
+fn open_columns(h: &mut App) {
+    run(h, "ui.dialog", json!({"name": "columns"}));
+    h.run_steps(4);
+}
+
+/// Columns set for a wider text: OK with nothing touched leaves them, and with a line between them it makes them fit.
+#[test]
+fn columns_wider_than_the_text_are_made_to_fit() {
+    let mut h = columns(&[[300.0, 36.0], [132.0, 0.0]], 280.0);
+    let before = h.state().session.doc.clone();
+    open_columns(&mut h);
+    ok(&mut h);
+    unchanged(&h, &before, "nothing touched");
+
+    open_columns(&mut h);
+    h.get_by_role_and_label(Role::CheckBox, "Line between").click();
+    h.run_steps(2);
+    ok(&mut h);
+    let set = localwriter_engine::cmd::page::sect(&h.state().session).columns;
+    assert!(set.separator, "the line was not applied");
+    // 18 pt each, and what is left of 280 after the space shared as they had it: 282 to 114.
+    let want = [(166.12, 36.0), (77.88, 0.0)];
+    assert!(set.widths.len() == 2 && set.widths.iter().zip(want).all(|(a, b)| near(a.0, b.0) && near(a.1, b.1)), "{:?}", set.widths);
+}
+
+/// Twelve columns have no place in 180 points: the dialog says so and stays, with the document as it was.
+#[test]
+fn columns_that_cannot_fit_keep_the_dialog_open() {
+    let mut h = columns(&[[30.0, 6.0]; 12], 180.0);
+    let before = h.state().session.doc.clone();
+    open_columns(&mut h);
+    h.get_by_role_and_label(Role::CheckBox, "Line between").click();
+    h.run_steps(2);
+    h.get_by_role_and_label(Role::Button, "OK").click();
+    h.run_steps(4);
+    assert_eq!(h.state().dialog.as_ref().map(Dialog::name), Some("columns"));
+    assert!(h.query_all_by_label_contains("wider than the text").next().is_some(), "the dialog says why");
+    unchanged(&h, &before, "refused");
 }

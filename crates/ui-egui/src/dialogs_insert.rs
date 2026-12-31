@@ -211,6 +211,8 @@ pub struct ColumnsForm {
     pub sections: bool,
     /// Text is selected that can take columns of its own (offer "Selected text", #2024).
     pub selection: bool,
+    /// Why the last OK was refused.
+    pub message: String,
 }
 
 impl ColumnsForm {
@@ -239,6 +241,7 @@ impl ColumnsForm {
             text_width: sp.text_width() / k,
             sections,
             selection,
+            message: String::new(),
         };
         if c.widths.len() == count as usize && count > 1 {
             f.equal = false;
@@ -371,6 +374,52 @@ impl ColumnsForm {
             let from_w = short.min((c.0 - min).max(0.0));
             c.0 -= from_w;
             c.1 = (c.1 - (short - from_w)).max(0.0);
+        }
+    }
+
+    /// Unequal columns as `layout.columns` takes them: 0.25" or more each, up to 300 pt apart, and no wider than the text,
+    /// which can be narrower than when they were set. Each gives up its share of what it has over the least.
+    fn fit(&mut self) {
+        let n = self.cols.len();
+        if self.equal || n < 2 {
+            return;
+        }
+        let (min, most) = (Self::min_w(), 300.0 / Self::k());
+        for (i, (w, sp)) in self.cols.iter_mut().enumerate() {
+            *w = w.max(min);
+            *sp = if i + 1 < n { sp.clamp(0.0, most) } else { 0.0 };
+        }
+        let (widths, spaces) = self.cols.iter().fold((0.0, 0.0), |(w, s), c| (w + c.0, s + c.1));
+        // The engine lets a point pass.
+        if widths + spaces <= self.text_width + 1.0 / Self::k() {
+            return;
+        }
+        let least = min * n as f32;
+        let room = (self.text_width - least).max(0.0);
+        let space = if spaces > room { room / spaces } else { 1.0 };
+        let over = widths - least;
+        let width = if over > 0.0 { ((room - spaces * space) / over).clamp(0.0, 1.0) } else { 0.0 };
+        for (w, sp) in &mut self.cols {
+            *w = min + (*w - min) * width;
+            *sp *= space;
+        }
+    }
+
+    /// OK: true when the dialog is done. With nothing changed there is nothing to apply; what is refused stays open, with why.
+    fn apply(&mut self, app: &mut WordApp) -> bool {
+        self.message.clear();
+        let now = ColumnsForm::read(app);
+        self.text_width = now.text_width;
+        if *self == now {
+            return true;
+        }
+        self.fit();
+        match app.run("layout.columns", self.params()) {
+            Ok(_) => true,
+            Err(why) => {
+                self.message = why;
+                false
+            }
         }
     }
 
@@ -553,11 +602,11 @@ fn columns_ui(app: &mut WordApp, ui: &mut Ui, f: &mut ColumnsForm) -> bool {
             .response
             .labelled_by(apply_label.id);
     });
-    let (ok, cancel) = buttons(ui, "OK", "Cancel", true);
-    if ok {
-        let _ = app.run("layout.columns", f.params());
+    if !f.message.is_empty() {
+        ui.label(egui::RichText::new(f.message.as_str()).small().color(ui.visuals().error_fg_color));
     }
-    ok || cancel
+    let (ok, cancel) = buttons(ui, "OK", "Cancel", true);
+    cancel || (ok && f.apply(app))
 }
 
 // ---------------------------------------------------------------------------------------------
