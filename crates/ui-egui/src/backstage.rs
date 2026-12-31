@@ -1045,6 +1045,11 @@ mod tests {
             "The clipboard is empty.",
             "This document is protected with a password.",
             "The document changed before what you typed in a field could be kept. You had typed: {text}",
+            "The document did not accept this text, and it will not be saved:",
+            "The document did not accept this text, and it was not kept:",
+            "The document is protected: only its editable regions can change.",
+            "The document is protected and cannot be changed.",
+            "The document is protected: only comments can be added.",
         ];
         for code in ["pt-br", "es", "de", "fr", "it", "nl"] {
             let lang = crate::i18n::Lang::from_code(code).unwrap();

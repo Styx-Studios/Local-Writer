@@ -377,8 +377,14 @@ mod tests {
         let rev = a.session.rev();
         a.ui.recent_count = 7;
         a.ui.tab = "Insert".into();
-        a.dialog =
-            Some(Dialog::SaveChanges { name: "Report".into(), then: "file.close".into(), params: json!({}), document: doc, message: String::new() });
+        a.dialog = Some(Dialog::SaveChanges {
+            name: "Report".into(),
+            then: "file.close".into(),
+            params: json!({}),
+            document: doc,
+            message: String::new(),
+            refused: Vec::new(),
+        });
         a.status_msg = Some(("Saved".into(), 1.0));
         a.canvas.ime_preedit = "ni".into();
         a.canvas.ime_preedit_range = Some(0..2);

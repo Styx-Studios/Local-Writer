@@ -1089,9 +1089,18 @@ impl WordApp {
         // line), and replacing the document asks Save / Don't Save / Cancel about it. Nor is a reply
         // still being typed part of a save by its shortcut.
         let mut refused = None;
+        let discards = discards_document(id, &params) && !self.closes_only_its_window(id, &params);
         if closing::saves(id) || flushes_comment_drafts(id, &params) {
-            self.give_typed(Some(self.session.document_id()));
+            self.give_again();
+            if discards {
+                panes::reply_goes_too(self);
+            }
             refused = panes::flush_comment_drafts(self).err();
+        }
+        // Closing now would hide the only copy there is of a text that has no place to go.
+        if discards && let Some(lost) = self.field_drafts.take_lost() {
+            self.hold_close(lost);
+            return Ok(json!({"pending": "field"}));
         }
         if id == "file.recover" && params.as_object().is_none_or(|p| p.is_empty()) {
             self.ui.backstage = true;
@@ -1104,10 +1113,7 @@ impl WordApp {
             self.dialog = dialogs::Dialog::open(name, self);
             return Ok(json!({"pending": name}));
         }
-        if (self.session.dirty || self.save_unconfirmed() || refused.is_some())
-            && discards_document(id, &params)
-            && !self.closes_only_its_window(id, &params)
-        {
+        if discards && self.is_unsaved(self.session.document_id()) {
             self.ask_to_save(id.to_string(), params, self.session.document_id(), String::new());
             return Ok(json!({"pending": "saveChanges"}));
         }
@@ -1133,6 +1139,10 @@ impl WordApp {
         let applied = applied_font(id, &params);
         let with_text = params.get("text").and_then(Value::as_str).is_some_and(|t| !t.is_empty());
         let r = self.execute_user(id, params);
+        // Whatever keeps a document open that the person closed is said where it is seen.
+        if let (Err(e), true) = (&r, discards_document(id, &Value::Null)) {
+            self.hold_close(said(e));
+        }
         // A save error already on the status line is the reason to see; the refusal shows otherwise.
         if let (Some(e), true) = (refused, r.is_ok()) {
             self.status(e);
@@ -1414,35 +1424,54 @@ impl WordApp {
                 None => params = json!({"force": true}),
             }
         }
-        let go = match choice {
-            SaveChoice::Cancel => false,
-            SaveChoice::DontSave => true,
+        match choice {
+            SaveChoice::Cancel => Ok(json!({"done": false})),
+            SaveChoice::DontSave => self.go_on(&then, params),
+            // Only texts the document refused, and the question told of them: there is nothing to write.
+            SaveChoice::Save if !self.session.dirty && !self.save_unconfirmed() => return self.go_on_saved(&then, params),
             // A new document or an import-only Word file: ask where through Save As. The command
             // runs once that has saved, on a later frame with the non-blocking dialog (#94).
             SaveChoice::Save if (self.session.path.is_none() || self.legacy_word_path()) && self.services.download.is_none() => {
-                return match self.save_as(file_dialogs::AfterSave::Continue { then, params, document }) {
+                match self.save_as(file_dialogs::AfterSave::Continue { then, params, document }) {
                     file_dialogs::Asked::Done(r) => r,
                     file_dialogs::Asked::Pending => Ok(json!({"pending": "saveAs"})),
                     file_dialogs::Asked::Busy => Ok(json!({"done": false})),
-                };
+                }
             }
             SaveChoice::Save => match self.save_for_prompt() {
-                Ok(PromptSave::Saved) => true,
-                Ok(PromptSave::NotSaved) => false,
+                Ok(PromptSave::Saved) => self.go_on_saved(&then, params),
+                Ok(PromptSave::NotSaved) => Ok(json!({"done": false})),
                 // The browser's picker finishes later: the command waits for it (#1315).
                 Ok(PromptSave::Later(ticket)) => {
                     let rev = self.session.rev();
                     self.awaiting_save = Some(AwaitingSave { ticket, then, params, document, rev });
                     self.status(tl!("Waiting for the save to finish…"));
-                    return Ok(json!({"pending": "save"}));
+                    Ok(json!({"pending": "save"}))
                 }
-                Err(error) => return Err(self.save_failed(&error, then, params, document)),
+                Err(error) => Err(self.save_failed(&error, then, params, document)),
             },
-        };
-        if !go {
-            return Ok(json!({"done": false}));
         }
-        self.execute_user(&then, params).map(|r| json!({"done": true, "result": r}))
+    }
+
+    /// The Save Changes prompt was answered: the command it held back runs, and the person sees why if it does not.
+    fn go_on(&mut self, then: &str, params: Value) -> Result<Value, String> {
+        let r = self.execute_user(then, params);
+        if let Err(e) = &r {
+            self.hold_close(said(e));
+        }
+        r.map(|r| json!({"done": true, "result": r}))
+    }
+
+    /// Answered with Save, and what can be saved is: the texts that the document refused go, since the question told of them.
+    /// What came up after the question is asked about in its turn.
+    pub(crate) fn go_on_saved(&mut self, then: &str, params: Value) -> Result<Value, String> {
+        let document = self.session.document_id();
+        self.field_drafts.forget_told(document);
+        panes::forget_told(self);
+        if self.is_unsaved(document) {
+            return self.run(then, params);
+        }
+        self.go_on(then, params)
     }
 
     /// User commands can ask for a supported Save As target or an opening password (#55).
@@ -1542,7 +1571,9 @@ impl WordApp {
         self.updates_rt.updater.dismiss_offer();
         self.begun.put_lists_away = true;
         self.bring_back();
-        self.dialog = Some(dialogs::Dialog::SaveChanges { name: self.prompt_name(), then, params, document, message });
+        let mut refused = self.field_drafts.tell_refused(self.session.document_id());
+        refused.extend(panes::tell_refused(self));
+        self.dialog = Some(dialogs::Dialog::SaveChanges { name: self.prompt_name(), then, params, document, message, refused });
     }
 
     /// The document's name as the Save Changes prompt shows it: its file's name, else its title.
@@ -1607,9 +1638,8 @@ impl WordApp {
             match outcome {
                 // Only when nothing changed since and no later save of it is still unconfirmed.
                 async_saves::SaveOutcome::Saved if !self.session.dirty && self.session.rev() == wait.rev && !self.save_unconfirmed() => {
-                    if let Err(e) = self.execute_user(&wait.then, wait.params) {
-                        self.status(e);
-                    }
+                    // An error is on the page already.
+                    let _ = self.go_on_saved(&wait.then, wait.params);
                 }
                 // Edited while the picker was open (those edits may not be written yet): ask again.
                 async_saves::SaveOutcome::Saved => {
@@ -2966,6 +2996,9 @@ impl WordApp {
             self.end_closing(&ctx);
             self.run_after_field(&ctx);
         }
+        if !moved(self) {
+            self.say_about_fields(&ctx);
+        }
         // The synthetic step this frame took is done even when drawing ended early.
         self.flush_shot_and_synthetic(&ctx);
     }
@@ -3482,9 +3515,25 @@ pub(crate) fn said(e: &str) -> String {
         tl!("The clipboard is empty.").to_string()
     } else if localwriter_engine::io::needs_password(e) {
         tl!("This document is protected with a password.").to_string()
+    } else if e.ends_with("only the editable regions of this protected document can change") {
+        tl!("The document is protected: only its editable regions can change.").to_string()
+    } else if e.ends_with("the document is protected (read only)") || e.ends_with(": the document is protected") {
+        tl!("The document is protected and cannot be changed.").to_string()
+    } else if e.ends_with("only comments are allowed in this document") {
+        tl!("The document is protected: only comments can be added.").to_string()
     } else {
         e.to_string()
     }
+}
+
+/// A text that the document refused, with the name of its field and the reason. A long text is known by its beginning.
+pub(crate) fn refused_line(field: &str, text: &str, why: &str) -> String {
+    const SHOWN: usize = 200;
+    let mut shown: String = text.trim_end().chars().take(SHOWN).collect();
+    if text.trim_end().chars().count() > SHOWN {
+        shown.push('…');
+    }
+    i18n::fmt(tl!("{field}: “{text}”. {why}"), &[("field", field), ("text", &shown), ("why", why)])
 }
 
 /// Commands that export, print, send or replace the document: comment text still being typed is

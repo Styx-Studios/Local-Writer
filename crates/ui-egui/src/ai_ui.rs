@@ -184,6 +184,12 @@ impl AiState {
         self.settings_open || self.artifact.dialog
     }
 
+    /// What the request in flight was built from.
+    #[cfg(test)]
+    pub(crate) fn based_on_for_test(&mut self, basis: crate::ai_edit::Basis) {
+        self.basis = Some(basis);
+    }
+
     /// What the requests in flight say of themselves, for a wait that ends when nothing moves: empty
     /// with none.
     pub(crate) fn progress(&self) -> String {
@@ -222,10 +228,13 @@ impl AiState {
         let result = done?;
         self.strip.finish();
         self.stream = None;
-        let basis = self.basis.take();
+        let mut basis = self.basis.take();
         match result {
             Ok(whole) => {
-                first(session);
+                match &mut basis {
+                    Some(basis) => basis.after_fields(session, first),
+                    None => first(session),
+                }
                 self.finish(session, basis, whole)
             }
             Err(error) => {
@@ -745,7 +754,6 @@ pub fn panel(app: &mut WordApp, ui: &mut egui::Ui) {
     if let Some(notice) = notice {
         app.status(notice);
     }
-    app.say_about_fields();
 }
 
 /// The connections dialog (a modal over the window), the artifact dialog and the requests in
@@ -759,7 +767,6 @@ pub fn show(app: &mut WordApp, ctx: &egui::Context) {
     for notice in notices.into_iter().flatten() {
         app.status(notice);
     }
-    app.say_about_fields();
     let WordApp { ai, session, .. } = app;
     let connection = ai.ready_connection();
     ai.artifact.dialog(session, connection, ctx);

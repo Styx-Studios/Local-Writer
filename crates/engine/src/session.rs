@@ -1527,6 +1527,14 @@ impl Session {
         self.touch();
         true
     }
+    /// Undoes the newest step for good: Redo does not bring it back.
+    pub fn take_back(&mut self) -> bool {
+        let undone = self.undo();
+        if undone {
+            self.redo.pop();
+        }
+        undone
+    }
     /// Would Undo (or Redo) take the document's protection away? Only Stop Protection lifts it.
     pub fn step_lifts_protection(&self, redo: bool) -> bool {
         let next = if redo { self.redo.last() } else { self.history.last() };

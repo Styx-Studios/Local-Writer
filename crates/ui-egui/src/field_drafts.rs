@@ -51,6 +51,18 @@ impl Place {
         }
     }
 
+    /// What its field is called.
+    fn name(&self) -> &'static str {
+        match self {
+            Place::Object(_) => tl!("Alt text"),
+            Place::TableTitle(..) => tl!("Title:"),
+            Place::TableText(..) => tl!("Description:"),
+            Place::PictureWidth(_) => tl!("Width:"),
+            Place::PictureHeight(_) => tl!("Height:"),
+        }
+        .trim_end_matches([':', ' ', '\u{a0}'])
+    }
+
     fn is_number(&self) -> bool {
         matches!(self, Place::PictureWidth(_) | Place::PictureHeight(_))
     }
@@ -129,8 +141,11 @@ struct Draft {
     given: Option<u64>,
     /// The document had nothing to save before that step, and was not saved since.
     clean: bool,
-    /// The document refused it as it is: it stays in its field, and is not offered again until it changes.
-    refused: bool,
+    /// Why the document refused it as it is: it stays in its field, and is not offered again until it changes, the person
+    /// comes back to the field, or a save or a close has to have it.
+    refused: Option<String>,
+    /// The question about closing told the person of it, as it is.
+    told: bool,
 }
 
 /// How a text was taken by its document.
@@ -175,25 +190,66 @@ impl Draft {
         // A macro has the text already, and needs the one that takes it back.
         if self.waits() && self.given == Some(session.rev()) && session.recording.is_none() {
             let saved = !session.dirty;
-            session.undo();
+            session.take_back();
             session.dirty = !self.clean || saved;
             self.now.clone_from(&self.was);
         }
     }
 }
 
+/// What the status bar has to say of a text.
+struct Said {
+    text: String,
+    /// When it happened: the status of a command that came after it is shown with it.
+    at: f64,
+    /// The text is not in its field any more, nor in the document.
+    lost: bool,
+}
+
 /// The texts begun, in every window.
 #[derive(Default)]
 pub(crate) struct FieldDrafts {
     texts: Vec<Draft>,
-    /// What the status bar has to say.
-    said: Vec<String>,
+    said: Vec<Said>,
 }
 
 impl FieldDrafts {
     /// Whether there is a text that `document` does not have yet.
     pub(crate) fn wait(&self, document: u64) -> bool {
         self.texts.iter().any(|d| d.document == document && d.waits())
+    }
+
+    /// Whether there is one that was not refused.
+    pub(crate) fn can_give(&self, document: u64) -> bool {
+        self.texts.iter().any(|d| d.document == document && d.waits() && d.refused.is_none())
+    }
+
+    fn say(&mut self, text: String, lost: bool) {
+        self.said.push(Said { text, at: crate::now_ms(), lost });
+    }
+
+    /// The texts that `document` refused, each with its reason, for the question about closing it: the person knows of them.
+    pub(crate) fn tell_refused(&mut self, document: u64) -> Vec<String> {
+        let mut lines = Vec::new();
+        for draft in self.texts.iter_mut().filter(|d| d.document == document && d.waits()) {
+            if let Some(why) = &draft.refused {
+                draft.told = true;
+                lines.push(crate::refused_line(draft.place.name(), &draft.text, why));
+            }
+        }
+        lines
+    }
+
+    /// Lets go of the texts that `document` refused and that the person was told of.
+    pub(crate) fn forget_told(&mut self, document: u64) {
+        self.texts.retain(|d| d.document != document || d.refused.is_none() || !d.told);
+    }
+
+    /// What was lost and nobody was told of yet.
+    pub(crate) fn take_lost(&mut self) -> Option<String> {
+        let (lost, rest) = std::mem::take(&mut self.said).into_iter().partition::<Vec<_>, _>(|s| s.lost);
+        self.said = rest;
+        (!lost.is_empty()).then(|| lost.into_iter().map(|s| s.text).collect::<Vec<_>>().join(" "))
     }
 
     /// Runs `change`, which moves no object, on the document of text `at`: the others typed for that document are still good.
@@ -215,15 +271,16 @@ impl FieldDrafts {
     }
 
     fn give(&mut self, at: usize, session: &mut Session) {
-        if !self.texts.get(at).is_some_and(|d| d.waits() && !d.refused) {
+        if !self.texts.get(at).is_some_and(|d| d.waits() && d.refused.is_none()) {
             return;
         }
         match self.on_its_document(at, session, Draft::write) {
             Some(Taken::Lost) => self.lose(at),
             Some(Taken::Refused(e)) => {
-                self.said.push(crate::said(&e.to_string()));
+                let why = crate::said(&e.to_string());
+                self.say(why.clone(), false);
                 if let Some(draft) = self.texts.get_mut(at) {
-                    draft.refused = true;
+                    (draft.refused, draft.told) = (Some(why), false);
                 }
             }
             Some(Taken::Written) | None => {}
@@ -235,7 +292,7 @@ impl FieldDrafts {
         let draft = self.texts.remove(at);
         log::warn!("{:?}: the document changed under what was being typed", draft.place);
         let why = tl!("The document changed before what you typed in a field could be kept. You had typed: {text}");
-        self.said.push(crate::i18n::fmt(why, &[("text", &draft.text)]));
+        self.say(crate::i18n::fmt(why, &[("text", &draft.text)]), true);
     }
 
     /// Gives the texts that `which` picks to their documents.
@@ -282,7 +339,6 @@ impl WordApp {
         let begun = self.field_draft(field, place);
         if let Some(at) = begun.filter(|at| self.field_drafts.texts.get(*at).is_some_and(|d| d.waits() && d.rev != rev)) {
             self.field_drafts.lose(at);
-            self.say_about_fields();
         }
         let at = match self.field_draft(field, place) {
             Some(at) => at,
@@ -303,7 +359,8 @@ impl WordApp {
                     rev,
                     given: None,
                     clean: false,
-                    refused: false,
+                    refused: None,
+                    told: false,
                 });
                 self.field_drafts.texts.len() - 1
             }
@@ -318,7 +375,12 @@ impl WordApp {
         if r.changed() {
             draft.text = text.to_string();
             draft.typed = crate::now_ms();
-            draft.refused = false;
+            draft.refused = None;
+        }
+        if r.gained_focus() {
+            // The person is at it again: Enter says again why it is not taken, and so does a pause as long as the first.
+            draft.typed = crate::now_ms();
+            draft.refused = None;
         }
         draft.now = current.to_string();
         draft.drawn = pass(&r.ctx);
@@ -331,7 +393,6 @@ impl WordApp {
         self.field_drafts.give(at, &mut self.session);
         // One that was refused stays in its field.
         self.field_drafts.texts.retain(|d| d.waits() || d.drawn != pass(&r.ctx) || d.field != field || d.place != *place);
-        self.say_about_fields();
     }
 
     /// `field` has another value now, which the document takes at once: what was begun in it is over.
@@ -341,11 +402,20 @@ impl WordApp {
         }
     }
 
-    /// The status bar says what became of a text that its document did not take.
-    pub(crate) fn say_about_fields(&mut self) {
-        for said in std::mem::take(&mut self.field_drafts.said) {
-            self.status(said);
+    /// As a window's pass ends: the status bar says what became of the texts that were not taken, along with what the command
+    /// that made them go said after it.
+    pub(crate) fn say_about_fields(&mut self, ctx: &egui::Context) {
+        let said = std::mem::take(&mut self.field_drafts.said);
+        let Some(first) = said.first().map(|s| s.at) else { return };
+        let mut all: Vec<String> = self.status_msg.iter().filter(|(_, at)| *at >= first).map(|(text, _)| text.clone()).collect();
+        for one in said {
+            if !all.contains(&one.text) {
+                all.push(one.text);
+            }
         }
+        self.status(all.join(" "));
+        // The status bar was drawn without it.
+        ctx.request_repaint();
     }
 
     /// As the drawn window's pass ends: the texts whose field is not on the screen any more go to the document.
@@ -358,20 +428,40 @@ impl WordApp {
             return;
         }
         self.field_drafts.give_those(&mut self.session, left);
+        // Its window closed and the document is still open: there is no field to keep a refused text in.
+        let session = &self.session;
+        let dropped: Vec<String> = self
+            .field_drafts
+            .texts
+            .iter()
+            .filter(|d| gone(d) && d.waits() && session.is_open(d.document))
+            .filter_map(|d| Some(crate::refused_line(d.place.name(), &d.text, d.refused.as_ref()?)))
+            .collect();
+        if !dropped.is_empty() {
+            let heading = tl!("The document did not accept this text, and it was not kept:");
+            self.field_drafts.say(format!("{heading} {}", dropped.join(" ")), true);
+        }
         let before = self.field_drafts.texts.len();
         self.field_drafts.texts.retain(|d| !left(d) || (d.waits() && !gone(d)));
         if self.field_drafts.texts.len() != before {
             // The page and the title were drawn without it.
             ctx.request_repaint();
         }
-        self.say_about_fields();
     }
 
     /// Gives every text that waits for `document` (`None`: for any) to it, before something that has to have them or that may
     /// change the document. A field that is still in use goes on, with the document having what is in it.
     pub(crate) fn give_typed(&mut self, document: Option<u64>) {
         self.field_drafts.give_for(&mut self.session, document);
-        self.say_about_fields();
+    }
+
+    /// Gives the texts of the active document to it, those it refused before too: a save or a close has to have them.
+    pub(crate) fn give_again(&mut self) {
+        let document = self.session.document_id();
+        for draft in self.field_drafts.texts.iter_mut().filter(|d| d.document == document) {
+            draft.refused = None;
+        }
+        self.give_typed(Some(document));
     }
 
     /// Gives the texts nobody has typed in for a while, for the recovery copies, and forgets those of a document that closed.
@@ -379,8 +469,7 @@ impl WordApp {
         let (now, session) = (crate::now_ms(), &self.session);
         self.field_drafts.texts.retain(|d| session.is_open(d.document));
         self.field_drafts.give_those(&mut self.session, |d| !d.place.is_number() && now - d.typed >= PAUSE);
-        self.say_about_fields();
-        let waiting = self.field_drafts.texts.iter().filter(|d| d.waits() && !d.refused && !d.place.is_number());
+        let waiting = self.field_drafts.texts.iter().filter(|d| d.waits() && d.refused.is_none() && !d.place.is_number());
         if let Some(wait) = waiting.map(|d| d.typed + PAUSE - now).min_by(f64::total_cmp) {
             ctx.request_repaint_after(std::time::Duration::from_secs_f64(wait.max(0.0) / 1000.0));
         }
@@ -390,6 +479,10 @@ impl WordApp {
     #[cfg(test)]
     pub(crate) fn type_for_test(&mut self, place: Place, text: &str) {
         let (document, window, rev) = (self.session.document_id(), self.windows.shown(), self.session.rev());
+        if let Some(draft) = self.field_draft("pane", &place).and_then(|at| self.field_drafts.texts.get_mut(at)) {
+            (draft.text, draft.refused) = (text.into(), None);
+            return;
+        }
         self.field_drafts.texts.push(Draft {
             document,
             window,
@@ -403,7 +496,8 @@ impl WordApp {
             rev,
             given: None,
             clean: false,
-            refused: false,
+            refused: None,
+            told: false,
         });
     }
 

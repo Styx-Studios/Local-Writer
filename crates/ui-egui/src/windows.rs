@@ -726,7 +726,9 @@ impl WordApp {
         if !self.has_document() {
             // An empty window beside others: no document to ask about.
             if !self.held_by_a_dialog(Close::Document) {
-                let _ = self.close_shown_document();
+                if let Err(e) = self.close_shown_document() {
+                    self.hold_close(crate::said(&e));
+                }
             }
             return;
         }
@@ -854,6 +856,10 @@ impl WordApp {
 mod field_tests;
 
 #[cfg(test)]
+#[path = "refused_tests.rs"]
+mod refused_tests;
+
+#[cfg(test)]
 mod tests {
     use std::cell::RefCell;
     use std::collections::HashMap;
@@ -884,13 +890,13 @@ mod tests {
         /// What the test backend tells each viewport about itself (focus, close requests).
         pub(super) static INFOS: RefCell<ViewportIdMap<ViewportInfo>> = RefCell::new(ViewportIdMap::default());
         /// What each viewport last said to screen readers, when that is on.
-        static NODES: RefCell<HashMap<ViewportId, Vec<(egui::accesskit::NodeId, egui::accesskit::Node)>>> = RefCell::new(HashMap::new());
+        pub(super) static NODES: RefCell<HashMap<ViewportId, Vec<(egui::accesskit::NodeId, egui::accesskit::Node)>>> = RefCell::new(HashMap::new());
         /// Input events for each viewport's next pass.
-        static EVENTS: RefCell<HashMap<ViewportId, Vec<egui::Event>>> = RefCell::new(HashMap::new());
+        pub(super) static EVENTS: RefCell<HashMap<ViewportId, Vec<egui::Event>>> = RefCell::new(HashMap::new());
         /// The viewports that drew in the last frame, in order.
         static DRAWN: RefCell<Vec<ViewportId>> = const { RefCell::new(Vec::new()) };
         /// Viewport commands the app sent, by viewport.
-        static COMMANDS: RefCell<HashMap<ViewportId, Vec<ViewportCommand>>> = RefCell::new(HashMap::new());
+        pub(super) static COMMANDS: RefCell<HashMap<ViewportId, Vec<ViewportCommand>>> = RefCell::new(HashMap::new());
         /// Textures uploaded (page rasters, the font atlas) since the counter was reset.
         static UPLOADS: RefCell<usize> = const { RefCell::new(0) };
         /// Each viewport's last input-method output.
@@ -990,7 +996,7 @@ mod tests {
         });
     }
 
-    fn sent(id: ViewportId, cmd: &ViewportCommand) -> bool {
+    pub(super) fn sent(id: ViewportId, cmd: &ViewportCommand) -> bool {
         COMMANDS.with(|c| c.borrow().get(&id).is_some_and(|v| v.contains(cmd)))
     }
 
@@ -1315,7 +1321,7 @@ mod tests {
     }
 
     /// A frame with every window in the taskbar, as eframe runs it: the logic alone, with no pass.
-    fn hidden_frame(ctx: &egui::Context, a: &mut WordApp) {
+    pub(super) fn hidden_frame(ctx: &egui::Context, a: &mut WordApp) {
         let mut raw = input(ViewportId::ROOT);
         a.raw_input_hook(ctx, &mut raw);
         let out = ctx.run_logic(&raw, |ctx| {
@@ -1332,7 +1338,7 @@ mod tests {
     }
 
     /// Every window that is open, minimized or not.
-    fn minimize(ids: &[ViewportId], minimized: bool) {
+    pub(super) fn minimize(ids: &[ViewportId], minimized: bool) {
         INFOS.with(|i| ids.iter().for_each(|id| i.borrow_mut().entry(*id).or_default().minimized = Some(minimized)));
     }
 

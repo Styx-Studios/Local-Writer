@@ -847,6 +847,10 @@ pub(crate) struct CommentDrafts {
     /// The comment whose reply is still being typed though its field let go of the keyboard, for a save, and the window of the
     /// field: that save goes without it.
     replying: Option<(u32, u64)>,
+    /// Why the document refused what is left, the last time it was offered.
+    refused: Option<String>,
+    /// What the question about closing told of, by comment, edits and replies.
+    told: [BTreeMap<u32, String>; 2],
 }
 
 impl CommentDrafts {
@@ -1058,6 +1062,27 @@ pub(crate) fn reply_save_is_over(app: &mut WordApp) {
     app.comment_drafts.replying = app.comment_drafts.replying.filter(|(_, window)| *window != shown && windows.has(*window));
 }
 
+/// The document closes: a reply still being typed is offered to it with the others.
+pub(crate) fn reply_goes_too(app: &mut WordApp) {
+    drafts(app).replying = None;
+}
+
+/// The comments and replies that the document refused, for the question about closing it: the person knows of them.
+pub(crate) fn tell_refused(app: &mut WordApp) -> Vec<String> {
+    let d = drafts(app);
+    let Some(why) = d.refused.clone() else { return Vec::new() };
+    d.told = [d.edits.clone(), d.replies.clone()];
+    d.told.iter().flat_map(|m| m.values()).map(|text| crate::refused_line(tl!("Comment"), text, &why)).collect()
+}
+
+/// Lets go of the ones that question told of, unless they changed since.
+pub(crate) fn forget_told(app: &mut WordApp) {
+    let d = drafts(app);
+    let [edits, replies] = std::mem::take(&mut d.told);
+    d.edits.retain(|id, text| edits.get(id) != Some(text));
+    d.replies.retain(|id, text| replies.get(id) != Some(text));
+}
+
 /// Post a pending reply draft to comment `id` (nothing when there is none or it is blank). The
 /// draft is dropped once posted; a refused reply keeps it.
 pub(crate) fn commit_reply(app: &mut WordApp, id: u32) -> Result<(), String> {
@@ -1092,6 +1117,7 @@ pub(crate) fn flush_comment_drafts(app: &mut WordApp) -> Result<(), String> {
             first = r;
         }
     }
+    drafts(app).refused = first.as_ref().err().map(|e| crate::said(e));
     first
 }
 
@@ -1334,6 +1360,38 @@ mod tests {
     use super::{Content, Pane};
     use craft_ui::panes::PaneContent;
     use egui::vec2;
+
+    /// A close takes the reply that a save had to leave out, and asks about it.
+    #[test]
+    fn a_close_takes_a_reply_that_a_save_left_out() {
+        let doc = localwriter_doc::Document::from_text("Hello");
+        let mut app = crate::WordApp::new(localwriter_engine::Session::new(doc), crate::Services::default());
+        app.run("select.all", serde_json::json!({})).unwrap();
+        app.run("review.newComment", serde_json::json!({"text": "Why?"})).unwrap();
+        app.session.dirty = false;
+        let id = *app.session.doc.comments.keys().next().unwrap();
+        super::drafts(&mut app).replies.insert(id, "Because".into());
+        super::drafts(&mut app).replying = Some((id, app.windows.shown()));
+        app.run("file.close", serde_json::json!({})).unwrap();
+        assert!(matches!(app.dialog, Some(crate::dialogs::Dialog::SaveChanges { .. })));
+        assert_eq!((app.session.doc.comments.len(), app.session.dirty), (2, true), "the reply is in the document");
+    }
+
+    /// Save lets go of the comments the question told of, and not of one that changed since.
+    #[test]
+    fn a_refused_comment_that_changed_since_is_not_dropped() {
+        let doc = localwriter_doc::Document::from_text("Hello");
+        let mut app = crate::WordApp::new(localwriter_engine::Session::new(doc), crate::Services::default());
+        let d = super::drafts(&mut app);
+        d.edits.extend([(1, "One".to_string()), (2, "Two".to_string())]);
+        d.replies.insert(1, "Three".into());
+        d.refused = Some("No.".into());
+        assert_eq!(super::tell_refused(&mut app).len(), 3);
+        super::drafts(&mut app).edits.insert(2, "Two and more".into());
+        super::forget_told(&mut app);
+        let d = super::drafts(&mut app);
+        assert_eq!((d.edits.keys().copied().collect::<Vec<_>>(), d.replies.len()), (vec![2], 0));
+    }
 
     /// #1902: Clipboard Delete returns focus to the document like paste does.
     #[test]

@@ -5823,6 +5823,18 @@ mod tests {
         assert!(h.state_mut().close_requested(), "Don't Save closes");
     }
 
+    /// Save, when a refused draft is all there is, closes too: the question told of it. There is nothing to write, nor to ask
+    /// where.
+    #[test]
+    fn a_refused_comment_draft_goes_with_save() {
+        let (mut h, _) = refused_draft();
+        assert!(!h.state_mut().close_requested());
+        let asked = serde_json::to_string(&h.state().dialog).unwrap();
+        assert!(asked.contains("Refused") && asked.contains("cannot be changed"), "{asked}");
+        h.state_mut().run("ui.saveChanges", json!({"answer": "save"})).unwrap();
+        assert!(h.state().quit_requested, "{:?}", h.state().dialog);
+    }
+
     /// #1348: New with a refused draft opens beside it, asking nothing; the draft waits with its
     /// document and is there when that document is shown again.
     #[test]

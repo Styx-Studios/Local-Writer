@@ -36,7 +36,7 @@ const QAT_MENU: [&str; 10] =
 /// Match the toolbar's enabled state for keyboard activation too.
 pub(crate) fn qat_enabled(app: &WordApp, id: &str) -> bool {
     match id {
-        "edit.undo" => app.session.can_undo() || app.field_drafts.wait(app.session.document_id()),
+        "edit.undo" => app.session.can_undo() || app.field_drafts.can_give(app.session.document_id()),
         "edit.redo" => app.session.can_redo(),
         "file.save" => app.has_document(),
         _ => crate::widgets::enabled(app, id),

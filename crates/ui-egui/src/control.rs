@@ -24,6 +24,7 @@ use craft_ui::capture::CaptureSlot;
 use serde_json::{Value, json};
 
 use crate::WordApp;
+use crate::documents::Unsaved;
 
 pub struct ControlRequest {
     pub method: String,
@@ -117,18 +118,22 @@ fn click_events(app: &mut WordApp, pos: egui::Pos2, button: egui::PointerButton,
 /// save first, or pass `"force": true` (only a real boolean true counts) to discard it (#1268).
 pub(crate) fn close_refused(app: &WordApp, id: &str, params: &Value) -> Option<&'static str> {
     let force = params.get("force").and_then(Value::as_bool) == Some(true);
-    if force {
+    if force || !crate::discards_document(id, params) {
         return None;
     }
-    if id == "file.close" && (app.session.dirty || app.field_drafts.wait(app.session.document_id())) {
-        return Some(UNSAVED);
-    }
-    // Comment text still being typed is unsaved work too (#1348): replacing the document would drop it.
-    (crate::discards_document(id, params) && crate::panes::has_comment_drafts(app))
-        .then_some("a comment is still being edited: finish it first, or pass {\"force\": true} to discard it")
+    app.unsaved(app.session.document_id()).map(why_not_closed)
 }
 
-const UNSAVED: &str = "the document has unsaved changes: save it first, or pass {\"force\": true} to discard them and close";
+fn why_not_closed(unsaved: Unsaved) -> &'static str {
+    match unsaved {
+        Unsaved::Changes => "the document has unsaved changes: save it first, or pass {\"force\": true} to discard them and close",
+        Unsaved::RefusedText => {
+            "the document refused a text typed in one of the window's fields, and saving would not keep it: pass {\"force\": true} to discard it and close"
+        }
+        // Comment text still being typed is unsaved work too (#1348).
+        Unsaved::Comment => "a comment is still being edited: finish it first, or pass {\"force\": true} to discard it",
+    }
+}
 
 /// The reply to a request that needs a document while none is open (#1129).
 const NO_DOCUMENT: &str = "no document is open; create one (file.new) or open one (file.open) first";
@@ -187,8 +192,8 @@ fn handle_in(app: &mut WordApp, doc: u64, method: &str, p: &Value) -> Outcome {
             // Close, with the same guard as the window's: unsaved changes need `force`.
             if id == "file.close" {
                 let force = params.get("force").and_then(Value::as_bool) == Some(true);
-                if !force && app.is_unsaved(doc) {
-                    return err(UNSAVED);
+                if let Some(unsaved) = app.unsaved(doc).filter(|_| !force) {
+                    return err(why_not_closed(unsaved));
                 }
                 return match app.session.close_document(doc) {
                     Ok(()) => ok(json!({"closed": true, "id": doc, "documents": app.session.documents()})),

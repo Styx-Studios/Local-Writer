@@ -94,7 +94,8 @@ pub fn alt_text(app: &mut WordApp, ui: &mut Ui) {
         text_box(app, ui, Place::Object(pos), obj.alt_text(), on, true, hint.id);
         ui.add_space(6.0);
         let mut d = decorative;
-        if ui.checkbox(&mut d, tl!("Mark as decorative")).changed() {
+        let mark = egui::Checkbox::new(&mut d, tl!("Mark as decorative"));
+        if ui.add_enabled(crate::widgets::enabled(app, "object.altText"), mark).changed() {
             let _ = app.run("object.altText", json!({"decorative": d}));
         }
         ui.label(egui::RichText::new(tl!("Decorative objects only add visual interest: screen readers skip them.")).small().weak());

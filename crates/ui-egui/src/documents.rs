@@ -22,6 +22,17 @@ pub(crate) struct Parked {
     pub(crate) comment_drafts: panes::CommentDrafts,
 }
 
+/// What closing a document would lose.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Unsaved {
+    /// Changes that a save keeps: made, or typed in a field and not given yet.
+    Changes,
+    /// A text that the document refused, which a save does not keep.
+    RefusedText,
+    /// A comment or a reply being typed.
+    Comment,
+}
+
 impl WordApp {
     /// Follow the session's active document. When it isn't the one the window last showed, the
     /// shown document's own state is put aside (or dropped, if it was closed or replaced), the
@@ -132,24 +143,32 @@ impl WordApp {
     /// placeholder is never one, though other windows' documents are.
     fn unsaved_documents(&self) -> Vec<u64> {
         let active = self.session.document_id();
-        let mut out = Vec::new();
-        let changed = || self.session.dirty || self.save_unconfirmed() || panes::has_comment_drafts(self) || self.field_drafts.wait(active);
-        if self.has_document() && changed() {
-            out.push(active);
+        let others = self.session.documents().into_iter().map(|d| d.id).filter(|id| *id != active);
+        std::iter::once(active).chain(others).filter(|id| self.unsaved(*id).is_some()).collect()
+    }
+
+    /// What closing open document `id` would lose. The one answer to whether it may close and to whether there is something
+    /// to ask about first: a close that is refused always has its question.
+    pub(crate) fn unsaved(&self, id: u64) -> Option<Unsaved> {
+        if self.no_document == Some(id) {
+            return None;
         }
-        for d in self.session.documents() {
-            let unconfirmed = || self.saves_in_flight.iter().any(|s| s.marked_saved && s.document == d.id);
-            let drafts = || self.parked.get(&d.id).is_some_and(|p| !p.comment_drafts.is_empty()) || self.field_drafts.wait(d.id);
-            if d.id != active && Some(d.id) != self.no_document && (d.dirty || unconfirmed() || drafts()) {
-                out.push(d.id);
-            }
+        let shown = id == self.session.document_id();
+        let dirty = if shown { self.session.dirty } else { self.session.documents().iter().any(|d| d.id == id && d.dirty) };
+        let unconfirmed = || self.saves_in_flight.iter().any(|s| s.marked_saved && s.document == id);
+        let comments = || if shown { panes::has_comment_drafts(self) } else { self.parked.get(&id).is_some_and(|p| !p.comment_drafts.is_empty()) };
+        if dirty || unconfirmed() || self.field_drafts.can_give(id) {
+            Some(Unsaved::Changes)
+        } else if self.field_drafts.wait(id) {
+            Some(Unsaved::RefusedText)
+        } else {
+            comments().then_some(Unsaved::Comment)
         }
-        out
     }
 
     /// Whether closing open document `id` would lose work.
     pub(crate) fn is_unsaved(&self, id: u64) -> bool {
-        self.unsaved_documents().contains(&id)
+        self.unsaved(id).is_some()
     }
 
     /// Whether a text field is in use in the window of a document that quitting would not ask about: the field gives its
@@ -177,6 +196,7 @@ impl WordApp {
             && let Err(e) = self.show_document(next)
         {
             log::error!("quitting: couldn't show document {next}: {e}");
+            self.hold_close(crate::said(&e));
             return json!({"quit": false});
         }
         self.ui.backstage = false;

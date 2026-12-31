@@ -271,6 +271,8 @@ pub struct Picked {
 pub struct Basis {
     pub document_id: u64,
     pub rev: u64,
+    /// The revision that still has the selected passage as it was.
+    passage_rev: u64,
     /// Why the document cannot be rewritten whole, decided when the request left.
     pub blocked: Option<Blocked>,
     /// The selected passage the request carried, if any.
@@ -281,7 +283,24 @@ impl Basis {
     pub fn of(session: &Session, read_whole: bool) -> Self {
         let blocked = blocker(&session.doc).or((!read_whole).then_some(Blocked::DocumentTooLong));
         let selection = passage(session).map(|passage| Picked { sel: session.sel.clone(), blocked: passage.blocked });
-        Self { document_id: session.document_id(), rev: session.rev(), blocked, selection }
+        Self { document_id: session.document_id(), rev: session.rev(), passage_rev: session.rev(), blocked, selection }
+    }
+
+    /// Runs `first`, which gives the document what is typed in its fields: the descriptions of its objects and tables, and the
+    /// sizes of its pictures. When that is all that changed since the request left, and the selected passage has none of them,
+    /// the passage can still be replaced. The whole document cannot: the Markdown the model read has no description, and the
+    /// one just given would go.
+    pub(crate) fn after_fields(&mut self, session: &mut Session, first: crate::ai_ui::First) {
+        let before = (session.document_id(), session.rev());
+        first(session);
+        let Some(picked) = &self.selection else { return };
+        let (a, b) = picked.sel.ordered();
+        if before == (self.document_id, self.rev)
+            && picked.blocked.is_none()
+            && !session.doc.copy_range(&a, &b).blocks.iter().any(|block| matches!(block, Block::Table(_)))
+        {
+            self.passage_rev = session.rev();
+        }
     }
 
     /// Why the chat could not make the edit this request was most likely about: with a passage
@@ -351,7 +370,7 @@ pub fn apply_selection(session: &mut Session, basis: &Basis, markdown: &str) -> 
     if session.sel != picked.sel {
         return Err(tl!("The selection changed while the assistant was writing; select the passage and ask again.").to_string());
     }
-    if session.rev() != basis.rev {
+    if session.rev() != basis.passage_rev {
         return Err(changed());
     }
     let selection = session.sel.clone();
@@ -366,7 +385,7 @@ pub fn apply_selection(session: &mut Session, basis: &Basis, markdown: &str) -> 
     }
     // A delete that found nothing it could remove (protected text, text already deleted under
     // Track Changes) left the document as it was: saying it was deleted would be false.
-    if session.rev() == basis.rev {
+    if session.rev() == basis.passage_rev {
         session.sel = selection;
         return Err(tl!("Could not delete the selection.").to_string());
     }

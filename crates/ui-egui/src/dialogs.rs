@@ -407,7 +407,8 @@ pub enum Dialog {
     /// Finish & Merge replaces the document (see [`WordApp::run`]); `then` runs once it is
     /// answered (`ui.saveChanges`), and only while the document it asked about
     /// (`Session::document_id`) is still the one open. `message`: why the last Save failed, shown
-    /// in the prompt when it comes back after that failure (#1445); empty otherwise.
+    /// in the prompt when it comes back after that failure (#1445); empty otherwise. `refused`: the texts typed in fields that
+    /// the document did not accept, each with its reason ([`crate::refused_line`]).
     SaveChanges {
         name: String,
         then: String,
@@ -417,6 +418,8 @@ pub enum Dialog {
         document: u64,
         #[serde(default)]
         message: String,
+        #[serde(default)]
+        refused: Vec<String>,
     },
     /// Mailings › Select Recipients / Edit Recipient List: a table of recipients to type or
     /// edit (field names on top), or a file to load instead (#240).
@@ -1891,9 +1894,15 @@ pub fn show(app: &mut WordApp, ctx: &egui::Context) {
         }
     }
     if let Some(shown) = &shown {
-        if let Dialog::SaveChanges { name, message, .. } = &d {
+        if let Dialog::SaveChanges { name, message, refused, .. } = &d {
             let question = crate::i18n::fmt(tl!("Do you want to save changes to {name}?"), &[("name", name)]);
-            let mut description = tl!("Your changes will be lost if you don't save them.").to_string();
+            let mut description = String::new();
+            if !refused.is_empty() {
+                description = format!("{}\n{}\n", tl!("The document did not accept this text, and it will not be saved:"), refused.join("\n"));
+            }
+            if refused.is_empty() || app.session.dirty {
+                description.push_str(tl!("Your changes will be lost if you don't save them."));
+            }
             if !message.is_empty() {
                 description.push('\n');
                 description.push_str(message);
@@ -3225,9 +3234,18 @@ fn body(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
             }
             false
         }
-        Dialog::SaveChanges { name, message, .. } => {
+        Dialog::SaveChanges { name, message, refused, .. } => {
             ui.label(egui::RichText::new(crate::i18n::fmt(tl!("Do you want to save changes to {name}?"), &[("name", name)])).font(semibold(15.0)));
-            ui.label(tl!("Your changes will be lost if you don't save them."));
+            // What a save would not keep: closing discards it, whichever the answer.
+            if !refused.is_empty() {
+                ui.label(tl!("The document did not accept this text, and it will not be saved:"));
+                for line in refused.iter() {
+                    ui.label(line.as_str());
+                }
+            }
+            if refused.is_empty() || app.session.dirty {
+                ui.label(tl!("Your changes will be lost if you don't save them."));
+            }
             // Why the last Save failed (#1445): the prompt came back so the user can't miss it.
             if !message.is_empty() {
                 ui.add_space(4.0);
@@ -3269,7 +3287,9 @@ fn body(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
             let Some(answer) = answer else { return false };
             // `ui.saveChanges` reads the prompt from `app.dialog`, which `show` has taken out.
             app.dialog = Some(d.clone());
-            let _ = app.run("ui.saveChanges", json!({"answer": answer}));
+            if let Err(e) = app.run("ui.saveChanges", json!({"answer": answer})) {
+                app.status(crate::said(&e));
+            }
             true
         }
         Dialog::RecipientList { fields, rows, message, filter } => recipient_list(app, ui, fields, rows, message, filter),

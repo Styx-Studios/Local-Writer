@@ -1908,7 +1908,8 @@ fn rotation_field(ui: &mut Ui, app: &mut WordApp) {
     let deg0 = localwriter_engine::cmd::objects::selected(&app.session).and_then(|(_, o)| o.frame().map(|(_, _, f)| f.spin().deg)).unwrap_or(0.0);
     ui.label(egui::RichText::new(tl!("Rotation:")).small());
     let mut deg = deg0;
-    let r = ui.add(egui::DragValue::new(&mut deg).speed(1.0).range(-360.0..=360.0).max_decimals(1).suffix("°"));
+    let on = crate::widgets::enabled(app, "arrange.rotation");
+    let r = ui.add_enabled(on, egui::DragValue::new(&mut deg).speed(1.0).range(-360.0..=360.0).max_decimals(1).suffix("°"));
     if r.changed() {
         if r.dragged() && !r.drag_started() {
             app.session.join_next_undo();
@@ -2528,7 +2529,9 @@ fn graphic_size(ui: &mut Ui, app: &mut WordApp) {
                     let mut v = v0;
                     // The range bounds what is typed or dragged; a size outside it is shown as it
                     // is (clamped, egui would report a change and resize the graphic unasked).
-                    let r = ui.add(egui::DragValue::new(&mut v).speed(1.0).range(36.0..=2000.0).clamp_existing_to_range(false).suffix(" pt"));
+                    let on = crate::widgets::enabled(app, "picture.size");
+                    let r =
+                        ui.add_enabled(on, egui::DragValue::new(&mut v).speed(1.0).range(36.0..=2000.0).clamp_existing_to_range(false).suffix(" pt"));
                     if r.changed() && v != v0 {
                         if r.dragged() && !r.drag_started() {
                             app.session.join_next_undo();
@@ -2661,7 +2664,9 @@ fn shape_format(app: &mut WordApp, ui: &mut Ui) {
                     let mut v = v0;
                     // `picture.size`'s own range; a size outside it (a thin line) is shown as it
                     // is (clamped, egui would report a change and resize the shape unasked).
-                    let r = ui.add(egui::DragValue::new(&mut v).speed(1.0).range(1.0..=4000.0).clamp_existing_to_range(false).suffix(" pt"));
+                    let on = crate::widgets::enabled(app, "picture.size");
+                    let r =
+                        ui.add_enabled(on, egui::DragValue::new(&mut v).speed(1.0).range(1.0..=4000.0).clamp_existing_to_range(false).suffix(" pt"));
                     if r.changed() && v != v0 {
                         if r.dragged() && !r.drag_started() {
                             app.session.join_next_undo();
@@ -2860,7 +2865,8 @@ fn picture_format(app: &mut WordApp, ui: &mut Ui) {
                     // Read before the field takes them.
                     let steps = ui.input(|i| i.key_pressed(egui::Key::ArrowUp) || i.key_pressed(egui::Key::ArrowDown));
                     let field = egui::DragValue::new(&mut v).speed(1.0 / k).length(1.0..=4000.0, unit);
-                    let r = ui.add(field).labelled_by(name.id).on_hover_text(tl!(
+                    let on = crate::widgets::enabled(app, "picture.size");
+                    let r = ui.add_enabled(on, field).labelled_by(name.id).on_hover_text(tl!(
                         "Type a size in any unit, such as 5 cm or 300 px. The other side follows, so the picture keeps its proportions."
                     ));
                     // What is typed waits for its end (Enter, Tab, a click elsewhere; Esc cancels); a drag and the arrow keys don't.
@@ -2880,11 +2886,12 @@ fn picture_format(app: &mut WordApp, ui: &mut Ui) {
             crate::widgets::row(ui, |ui| {
                 let cropping = crate::crop::active(app).is_some();
                 small(ui, app, "crop", Some("Crop"), "Crop", "ui.crop", json!({}), cropping);
+                let on = crate::widgets::enabled(app, "picture.crop");
                 for (i, side) in ["L", "T", "R", "B"].iter().enumerate() {
                     ui.label(egui::RichText::new(tl!(side)).small());
                     let mut v = crop0[i] * 100.0;
                     // A file can crop more than can be typed: clamped, showing the field would edit the picture.
-                    let r = ui.add(egui::DragValue::new(&mut v).speed(0.5).range(0.0..=95.0).clamp_existing_to_range(false).suffix("%"));
+                    let r = ui.add_enabled(on, egui::DragValue::new(&mut v).speed(0.5).range(0.0..=95.0).clamp_existing_to_range(false).suffix("%"));
                     if r.changed() {
                         if r.dragged() && !r.drag_started() {
                             app.session.join_next_undo();
@@ -2897,7 +2904,7 @@ fn picture_format(app: &mut WordApp, ui: &mut Ui) {
                         let _ = app.run("picture.crop", json!({"left": c[0], "top": c[1], "right": c[2], "bottom": c[3]}));
                     }
                 }
-                if ui.button(egui::RichText::new(tl!("Reset")).small()).on_hover_text(tl!("Reset Crop")).clicked() {
+                if ui.add_enabled(on, egui::Button::new(egui::RichText::new(tl!("Reset")).small())).on_hover_text(tl!("Reset Crop")).clicked() {
                     let _ = app.run("picture.crop", json!({"left": 0.0, "top": 0.0, "right": 0.0, "bottom": 0.0}));
                 }
             });
@@ -3047,7 +3054,7 @@ fn cell_size_boxes(ui: &mut Ui, app: &mut WordApp) {
     let exact = row.height_rule == localwriter_doc::props::HeightRule::Exact;
     let cell: Cell = (app.session.document_id(), story, tp, r, c);
     // The edited value in points, and whether it continues a drag (joins the previous Undo step).
-    let boxed = |ui: &mut Ui, label: &str, pt: f32| -> Option<(f32, bool)> {
+    let boxed = |ui: &mut Ui, on: bool, label: &str, pt: f32| -> Option<(f32, bool)> {
         let mut out = None;
         // What is being typed for this cell. The table takes each keystroke and can hold another size (a column has at
         // least 6 pt, and the 1 of 160 mm is less): read back, that size would replace the text in the middle of it.
@@ -3057,7 +3064,7 @@ fn cell_size_boxes(ui: &mut Ui, app: &mut WordApp) {
             let name = ui.add_sized(vec2(48.0, 18.0), egui::Label::new(egui::RichText::new(tl!(label)).small()));
             let mut v = typed.unwrap_or(pt / k);
             let field = egui::DragValue::new(&mut v).speed(0.01).length(0.02 * 72.0..=1584.0, unit);
-            let r = ui.add_sized(vec2(72.0, 18.0), field).labelled_by(name.id);
+            let r = ui.add_enabled_ui(on, |ui| ui.add_sized(vec2(72.0, 18.0), field)).inner.labelled_by(name.id);
             if r.changed() {
                 out = Some((v * k, r.dragged() && !r.drag_started()));
             }
@@ -3075,13 +3082,13 @@ fn cell_size_boxes(ui: &mut Ui, app: &mut WordApp) {
         out
     };
     stack(ui, |ui| {
-        if let Some((h, join)) = boxed(ui, "Height:", h0) {
+        if let Some((h, join)) = boxed(ui, crate::widgets::enabled(app, "table.rowHeight"), "Height:", h0) {
             if join {
                 app.session.join_next_undo();
             }
             let _ = app.run("table.rowHeight", json!({"height": h, "rule": if exact { "exact" } else { "atLeast" }}));
         }
-        if let Some((w, join)) = boxed(ui, "Width:", w0) {
+        if let Some((w, join)) = boxed(ui, crate::widgets::enabled(app, "table.columnWidth"), "Width:", w0) {
             if join {
                 app.session.join_next_undo();
             }
