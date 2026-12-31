@@ -11,6 +11,9 @@
 //! a compact group over a collapsed one before it has ever been drawn compact. A width not measured
 //! yet is estimated, and the plan settles once it is. Widths are measured again after the interface
 //! language or scale changes. The ribbon still scrolls if even fully collapsed groups don't fit.
+//!
+//! While a field of the ribbon is typed in, the groups stay as they are ([`keep`]): folding or unfolding
+//! its group would draw another field in its place, and what was typed would go with it.
 
 use std::collections::HashMap;
 
@@ -81,6 +84,8 @@ struct Frame {
     titles: Vec<String>,
     levels: Vec<u8>,
     drawn: Vec<String>,
+    /// The levels are the last pass's, kept for a field.
+    kept: bool,
 }
 
 /// Widths measured so far: (tab, position, group, level) → width, and each tab's group order.
@@ -113,6 +118,22 @@ fn active_id() -> Id {
     Id::unique("ribbon_fit_active")
 }
 
+/// Storage id for the plan a field of this window's ribbon keeps: the windows share the rest, and each has its own width.
+fn kept_id(ctx: &Context) -> Id {
+    Id::unique("ribbon_fit_kept").with(ctx.viewport_id().0)
+}
+
+/// A field of the group being drawn has the keyboard: the next pass draws the groups at the levels of this one, whatever
+/// width there is.
+pub fn keep(ctx: &Context) {
+    let id = kept_id(ctx);
+    ctx.data_mut(|d| {
+        if let Some(frame) = d.get_temp::<Frame>(frame_id()) {
+            d.insert_temp(id, frame);
+        }
+    });
+}
+
 /// What the measured widths depend on besides the groups themselves.
 fn signature(ctx: &Context) -> String {
     format!("{}:{}", crate::i18n::current().code(), ctx.pixels_per_point())
@@ -138,9 +159,16 @@ pub fn begin(ctx: &Context, tab: &str, avail: f32) {
             .collect();
         (titles, groups)
     });
-    let levels = if groups.iter().all(|g| g.widths[0].is_some()) { plan(&groups, avail) } else { Vec::new() };
+    let id = kept_id(ctx);
+    let kept = ctx.data_mut(|d| d.remove_temp::<Frame>(id)).filter(|k| k.tab == tab && k.titles == titles);
+    let is_kept = kept.is_some();
+    let levels = match kept {
+        Some(kept) => kept.levels,
+        None if groups.iter().all(|g| g.widths[0].is_some()) => plan(&groups, avail),
+        None => Vec::new(),
+    };
     ctx.data_mut(|d| {
-        d.insert_temp(frame_id(), Frame { tab: tab.to_string(), titles, levels, drawn: Vec::new() });
+        d.insert_temp(frame_id(), Frame { tab: tab.to_string(), titles, levels, drawn: Vec::new(), kept: is_kept });
         d.insert_temp(active_id(), true);
     });
 }
@@ -192,8 +220,11 @@ pub fn record(ctx: &Context, title: &str, level: u8, width: f32) {
 
 /// The row is drawn: remember its group order for the next frame's plan.
 pub fn end(ctx: &Context) {
+    let id = kept_id(ctx);
     let changed = ctx.data_mut(|d| {
         d.insert_temp(active_id(), false);
+        // The field let the keyboard go: the next pass plans for the width there is.
+        let let_go = d.get_temp::<Frame>(frame_id()).is_some_and(|f| f.kept) && d.get_temp::<Frame>(id).is_none();
         let drawn = std::mem::take(&mut d.get_temp_mut_or_default::<Frame>(frame_id()).drawn);
         let tab = d.get_temp_mut_or_default::<Frame>(frame_id()).tab.clone();
         let m = d.get_temp_mut_or_default::<Measured>(measured_id());
@@ -201,7 +232,7 @@ pub fn end(ctx: &Context) {
         if changed {
             m.order.insert(tab, drawn);
         }
-        changed
+        changed || let_go
     });
     if changed {
         // A new order (another tab, a group appeared): plan again with it next frame.

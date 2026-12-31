@@ -461,6 +461,9 @@ pub fn group_titled(ui: &mut Ui, id_title: &str, title: &str, launcher: Option<&
             let _ = content;
         });
         let r = inner.response.rect;
+        if field_in_use(ui.ctx(), ui.layer_id()).is_some_and(|field| r.contains(field.rect.center())) {
+            crate::ribbon_fit::keep(ui.ctx());
+        }
         title_row(
             ui,
             Rect::from_min_max(pos2(start.x, start.y + CONTENT_H), pos2(r.max.x, start.y + CONTENT_H + LABEL_H)),
@@ -493,6 +496,12 @@ fn title_row(ui: &mut Ui, r: Rect, id_title: &str, title: &str, launcher: Option
             let _ = app.run(cmd, serde_json::json!({}));
         }
     }
+}
+
+/// The text field that has the keyboard, if it is drawn on `layer`.
+fn field_in_use(ctx: &egui::Context, layer: egui::LayerId) -> Option<Response> {
+    let focused = ctx.memory(|m| m.focused()).filter(|_| ctx.text_edit_focused())?;
+    ctx.read_response(focused).filter(|r| r.layer_id == layer)
 }
 
 /// Where a collapsed group remembers whether its drop-down is open.
@@ -582,9 +591,9 @@ fn collapsed_group(
         }
         shown &= !last;
         let drop_down = egui::LayerId::new(egui::Order::Foreground, egui::Popup::default_response_id(&resp));
-        let focused = ui.memory(|m| m.focused()).filter(|_| shown && ui.ctx().text_edit_focused());
-        if let Some(field) = focused.filter(|&id| ui.ctx().read_response(id).is_some_and(|r| r.layer_id == drop_down)) {
-            ui.data_mut(|d| d.insert_temp(field_id, field));
+        if let Some(field) = field_in_use(ui.ctx(), drop_down).filter(|_| shown) {
+            ui.data_mut(|d| d.insert_temp(field_id, field.id));
+            crate::ribbon_fit::keep(ui.ctx());
         }
     }
     ui.data_mut(|d| d.insert_temp(open_id, shown));

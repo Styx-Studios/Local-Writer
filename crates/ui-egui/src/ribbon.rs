@@ -3778,6 +3778,47 @@ mod tests {
         assert_eq!(size(h.state()), Some((15.0, 7.5)), "Esc cancels the typing");
     }
 
+    /// The window gets wider or narrower while a size is typed: the group folds or unfolds after the field has given what was
+    /// typed in it, and not under it.
+    #[test]
+    fn a_new_width_keeps_what_is_typed_in_the_ribbon() {
+        use crate::ribbon_fit::{COLLAPSED, planned};
+        use egui::accesskit::Role;
+        use egui_kittest::kittest::Queryable;
+        let (narrow, wide) = (egui::vec2(760.0, 700.0), egui::vec2(2200.0, 700.0));
+        for (from, to) in [(narrow, wide), (wide, narrow)] {
+            let mut a = crate::WordApp::new(Session::new(localwriter_doc::Document::new()), crate::Services::default());
+            a.run("insert.picture", json!({"data": png_data()})).unwrap();
+            a.run("ui.tab", json!({"tab": "Picture Format"})).unwrap();
+            let mut h = egui_kittest::Harness::builder().with_size(from).build_ui_state(
+                |ui, app: &mut crate::WordApp| {
+                    let ctx = ui.ctx().clone();
+                    app.logic(&ctx);
+                    app.ui(ui);
+                },
+                a,
+            );
+            h.run_steps(8);
+            let folded = |size: egui::Vec2| size == narrow;
+            assert_eq!(planned(&h.ctx, "Size") == Some(COLLAPSED), folded(from), "{from:?}");
+            if folded(from) {
+                h.get_by_role_and_label(Role::Button, "Size").click();
+                h.run_steps(3);
+            }
+            h.get_by_role_and_label(Role::SpinButton, "W:").click();
+            h.run_steps(2);
+            h.get_by_role_and_label(Role::SpinButton, "W:").type_text("300 px");
+            h.run_steps(2);
+            h.set_size(to);
+            h.run_steps(4);
+            h.key_press(egui::Key::Enter);
+            h.run_steps(8);
+            let size = localwriter_engine::cmd::objects::selected(&h.state().session).and_then(|(_, o)| o.frame().map(|(w, h, _)| (w, h)));
+            assert_eq!(size, Some((225.0, 112.5)), "{from:?} to {to:?}: what was typed was lost");
+            assert_eq!(planned(&h.ctx, "Size") == Some(COLLAPSED), folded(to), "{from:?} to {to:?}: the ribbon fits the new width");
+        }
+    }
+
     /// In a narrow window the Size group is a drop-down: what is typed in it stays as the drop-down closes, with any button of
     /// the mouse, anywhere, and as the document closes. Escape throws it away.
     #[test]
