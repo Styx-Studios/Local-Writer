@@ -1428,7 +1428,7 @@ impl WordApp {
             SaveChoice::Cancel => Ok(json!({"done": false})),
             SaveChoice::DontSave => self.go_on(&then, params),
             // Only texts the document refused, and the question told of them: there is nothing to write.
-            SaveChoice::Save if !self.session.dirty && !self.save_unconfirmed() => return self.go_on_saved(&then, params),
+            SaveChoice::Save if !self.session.dirty && !self.save_unconfirmed() => self.go_on_saved(&then, params),
             // A new document or an import-only Word file: ask where through Save As. The command
             // runs once that has saved, on a later frame with the non-blocking dialog (#94).
             SaveChoice::Save if (self.session.path.is_none() || self.legacy_word_path()) && self.services.download.is_none() => {

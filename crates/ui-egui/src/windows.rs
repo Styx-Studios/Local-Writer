@@ -725,10 +725,10 @@ impl WordApp {
         self.focus_window(key);
         if !self.has_document() {
             // An empty window beside others: no document to ask about.
-            if !self.held_by_a_dialog(Close::Document) {
-                if let Err(e) = self.close_shown_document() {
-                    self.hold_close(crate::said(&e));
-                }
+            if !self.held_by_a_dialog(Close::Document)
+                && let Err(e) = self.close_shown_document()
+            {
+                self.hold_close(crate::said(&e));
             }
             return;
         }
