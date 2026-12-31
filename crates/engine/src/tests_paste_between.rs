@@ -2,10 +2,12 @@
 //! document it came from, whatever the other document has under the same key, number or name.
 //! Every case is tried in a document without that key and in one that uses it for something else.
 
+use std::collections::BTreeMap;
+use std::io::Read as _;
 use std::sync::Arc;
 
 use localwriter_doc::connector::ShapeExtra;
-use localwriter_doc::graphic::{Graphic, GraphicItem};
+use localwriter_doc::graphic::{Embedded, EmbeddedRef, Graphic, GraphicItem};
 use localwriter_doc::para::{GroupChild, NoteKind, ShapeKind};
 use localwriter_doc::props::CharProps;
 use localwriter_doc::{Block, Document, InlineObject, Paragraph, PartKind, StoryRef, Table, para_block};
@@ -144,6 +146,18 @@ fn shown(doc: &Document) -> Vec<Option<u8>> {
     }
     let shade = |b: &Arc<Vec<u8>>| image::load_from_memory(b).unwrap().to_rgb8().get_pixel(0, 0)[0];
     keys.iter().map(|k| doc.media.get(k).map(shade)).collect()
+}
+
+fn unzip(bytes: &[u8]) -> BTreeMap<String, Vec<u8>> {
+    let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+    (0..z.len())
+        .map(|i| {
+            let mut f = z.by_index(i).unwrap();
+            let mut b = Vec::new();
+            f.read_to_end(&mut b).unwrap();
+            (f.name().unwrap().to_string(), b)
+        })
+        .collect()
 }
 
 /// The document as it opens again from the `.docx` it saves.
@@ -321,6 +335,93 @@ fn a_picture_without_its_bytes_is_left_out_and_said() {
     select_all(&mut s);
     run(&mut s, "edit.spike", json!({}));
     assert_eq!(s.status, "A picture was not pasted: the copy does not have its image.");
+}
+
+// ---- charts and OLE objects ----
+
+const CHART: &str = "word/charts/chart1.xml";
+const BOOK: &str = "word/embeddings/book1.xlsx";
+
+fn embedded_doc(ole: bool, tag: &str) -> Document {
+    let mut d = Document::new();
+    let ct = |s: &str| if s == CHART { "application/vnd.openxmlformats-officedocument.drawingml.chart+xml" } else { "application/octet-stream" };
+    let pkg = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    let manifest = format!("P\t{CHART}\t{}\nP\t{BOOK}\t{}\nR\t{CHART}\trId1\t{pkg}/package\t{BOOK}\tI\n", ct(CHART), ct(BOOK));
+    d.passthrough.insert("localwriter:embedded.parts".into(), Arc::new(manifest.into_bytes()));
+    d.passthrough.insert(CHART.into(), Arc::new(format!("<c:chartSpace xmlns:c=\"c\"><!--{tag}--></c:chartSpace>").into_bytes()));
+    d.passthrough.insert(BOOK.into(), Arc::new(format!("book {tag}").into_bytes()));
+    let r = "xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"";
+    let (xml, kind, target) = if ole {
+        (format!("<w:object xmlns:w=\"w\" {r}><o:OLEObject xmlns:o=\"o\" Type=\"Embed\" r:id=\"rId7\"/></w:object>"), "package", BOOK)
+    } else {
+        let a = "http://schemas.openxmlformats.org/drawingml/2006/main";
+        let c = "http://schemas.openxmlformats.org/drawingml/2006/chart";
+        (
+            format!("<a:graphic xmlns:a=\"{a}\"><a:graphicData uri=\"{c}\"><c:chart xmlns:c=\"{c}\" {r} r:id=\"rId7\"/></a:graphicData></a:graphic>"),
+            "chart",
+            CHART,
+        )
+    };
+    let refs = vec![EmbeddedRef { id: "rId7".into(), kind: format!("{pkg}/{kind}"), target: target.into(), external: false }];
+    let source = Arc::new(Embedded { xml, refs });
+    let obj = if ole {
+        d.media.insert(KEY.into(), Arc::new(png(tag.len() as u8)));
+        let mut shown = picture(KEY);
+        if let InlineObject::Image { ole, .. } = &mut shown {
+            *ole = Some(source);
+        }
+        shown
+    } else {
+        let graphic = Arc::new(Graphic { w: 9.0, h: 9.0, source: Some(source), ..Default::default() });
+        InlineObject::Graphic { w: 90.0, h: 90.0, alt: String::new(), float: Default::default(), graphic }
+    };
+    d.body = vec![para_block(with_object("x", obj, "y"))];
+    d
+}
+
+/// The bytes of the parts each chart and OLE object refers to, in order.
+fn embedded(doc: &Document) -> Vec<Option<String>> {
+    objects(doc, StoryRef::Body)
+        .into_iter()
+        .filter_map(|o| match o {
+            InlineObject::Image { ole, .. } => ole,
+            InlineObject::Graphic { graphic, .. } => graphic.source.clone(),
+            _ => None,
+        })
+        .flat_map(|e| e.refs.clone())
+        .map(|r| doc.passthrough.get(&r.target).map(|b| String::from_utf8_lossy(b).into_owned()))
+        .collect()
+}
+
+#[test]
+fn a_chart_or_ole_object_brings_its_own_parts() {
+    for ole in [false, true] {
+        for other in [None, Some("bbbb")] {
+            let b = other.map_or_else(|| doc_of(vec![Block::Para(plain("B"))]), |tag| embedded_doc(ole, tag));
+            let had = embedded(&b);
+            let s = paste_into(embedded_doc(ole, "aa"), b);
+            let got = embedded(&s.doc);
+            assert_eq!(got.len(), had.len() + 1, "ole {ole}, other {other:?}");
+            assert_eq!(got[..had.len()], had[..], "the other document's own object");
+            assert!(got[had.len()].as_ref().is_some_and(|b| b.contains("aa")), "ole {ole}, other {other:?}: {got:?}");
+            // In the file: both workbooks, each chart naming its own.
+            let files = unzip(&crate::io::save_bytes("x.docx", &s.doc).unwrap());
+            let books: Vec<String> = files.values().map(|b| String::from_utf8_lossy(b).into_owned()).filter(|t| t.starts_with("book ")).collect();
+            let mut want: Vec<String> = other.iter().chain(&Some("aa")).map(|t| format!("book {t}")).collect();
+            want.sort();
+            let mut have = books;
+            have.sort();
+            assert_eq!(have, want, "ole {ole}, other {other:?}");
+            if !ole {
+                for (name, bytes) in files.iter().filter(|(n, _)| n.starts_with("word/charts/chart")) {
+                    let tag = if String::from_utf8_lossy(bytes).contains("--aa--") { "book aa" } else { "book bbbb" };
+                    let rels = String::from_utf8_lossy(&files[&name.replace("charts/", "charts/_rels/").replace(".xml", ".xml.rels")]).into_owned();
+                    let book = files.iter().find(|(n, b)| b.starts_with(b"book ") && rels.contains(n.rsplit('/').next().unwrap())).unwrap();
+                    assert_eq!(String::from_utf8_lossy(book.1), tag, "{name}: {rels}");
+                }
+            }
+        }
+    }
 }
 
 // ---- notes, comments, revisions ----

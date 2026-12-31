@@ -9,13 +9,15 @@
 //! In the document it was copied in ([`Document::is_from_here`]) a fragment goes on naming what is
 //! there: the same list, the same note. Only what is gone since comes back.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
 
 use crate::edit::Fragment;
+use crate::embedded::{EMBEDDED_PARTS, EmbeddedManifest, MAX_EMBEDDED_PARTS};
+use crate::graphic::Embedded;
 use crate::refs::{Refs, walk};
 use crate::{Block, Document};
 
@@ -45,6 +47,9 @@ impl PartialEq for Identity {
 pub struct Carried {
     #[serde(skip_serializing_if = "BTreeMap::is_empty", with = "crate::byte_store")]
     media: BTreeMap<String, Arc<Vec<u8>>>,
+    /// The parts of charts and OLE objects, with their manifest.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty", with = "crate::byte_store")]
+    passthrough: BTreeMap<String, Arc<Vec<u8>>>,
 }
 
 impl Carried {
@@ -54,7 +59,7 @@ impl Carried {
 
     /// Bytes this keeps in memory once the document it came from is gone.
     pub fn bytes(&self) -> usize {
-        self.media.values().fold(0, |n, b| n.saturating_add(b.len()))
+        self.media.values().chain(self.passthrough.values()).fold(0, |n, b| n.saturating_add(b.len()))
     }
 
     /// Take in what `other`, copied from the same document, carries. `false`, taking nothing, when
@@ -64,12 +69,21 @@ impl Carried {
             b.iter().all(|(k, v)| a.get(k).is_none_or(|x| x == v))
         }
         // Every field is listed, so a new one does not build until it is joined here too.
-        let Carried { media } = other;
-        let fits = agree(&self.media, media);
+        let Carried { media, passthrough } = other;
+        let manifest = |c: &Carried| c.passthrough.get(EMBEDDED_PARTS).map(|m| EmbeddedManifest::parse(m)).unwrap_or_default().parts;
+        let (mut ours, theirs) = (manifest(self), manifest(other));
+        let mut kept = passthrough.clone();
+        kept.remove(EMBEDDED_PARTS);
+        let fits = agree(&self.media, media) && agree(&self.passthrough, &kept) && agree(&ours, &theirs);
         if !fits {
             return false;
         }
         self.media.extend(media.clone());
+        if !theirs.is_empty() {
+            ours.extend(theirs);
+            self.passthrough.extend(kept);
+            self.passthrough.insert(EMBEDDED_PARTS.into(), Arc::new(EmbeddedManifest { parts: ours }.to_bytes()));
+        }
         true
     }
 }
@@ -78,6 +92,7 @@ impl Carried {
 struct Take<'a> {
     doc: &'a Document,
     got: Carried,
+    manifest: Option<EmbeddedManifest>,
 }
 
 impl Take<'_> {
@@ -89,7 +104,11 @@ impl Take<'_> {
     }
 
     /// What is taken names things too: go on until nothing new comes up.
-    fn finish(self) -> Carried {
+    fn finish(mut self) -> Carried {
+        if let Some(m) = self.manifest.filter(|m| !m.parts.is_empty()) {
+            let parts = m.parts.into_iter().filter(|(name, _)| self.got.passthrough.contains_key(name)).collect();
+            self.got.passthrough.insert(EMBEDDED_PARTS.into(), Arc::new(EmbeddedManifest { parts }.to_bytes()));
+        }
         self.got
     }
 }
@@ -101,6 +120,24 @@ impl Refs for Take<'_> {
         }
         true
     }
+    fn embedded(&mut self, source: &mut Arc<Embedded>) -> bool {
+        let doc = self.doc;
+        let manifest = self.manifest.get_or_insert_with(|| manifest_of(doc));
+        let mut todo: Vec<String> = source.refs.iter().filter(|r| !r.external).map(|r| r.target.clone()).collect();
+        while let Some(name) = todo.pop() {
+            if let (Some(info), Some(bytes)) = (manifest.parts.get(&name), doc.passthrough.get(&name))
+                && !self.got.passthrough.contains_key(&name)
+            {
+                todo.extend(info.rels.iter().filter(|r| !r.external).map(|r| r.target.clone()));
+                self.got.passthrough.insert(name, bytes.clone());
+            }
+        }
+        true
+    }
+}
+
+fn manifest_of(doc: &Document) -> EmbeddedManifest {
+    doc.passthrough.get(EMBEDDED_PARTS).map(|m| EmbeddedManifest::parse(m)).unwrap_or_default()
 }
 
 /// Settles a fragment in `doc`: finds or adds what each name stands for, and renames.
@@ -112,9 +149,77 @@ struct Settle<'a> {
     /// Pictures left out, their bytes nowhere.
     lost: usize,
     media: BTreeMap<String, String>,
+    /// The manifest of the source, and this document's with the names in use (lower case: part
+    /// names are case-insensitive, ECMA-376 Part 2 §6.2.2.3).
+    from_parts: Arc<EmbeddedManifest>,
+    parts: Option<(EmbeddedManifest, BTreeSet<String>)>,
+    /// Part names, in the source → here.
+    embedded: BTreeMap<String, String>,
+    new_parts: bool,
 }
 
 impl Settle<'_> {
+    /// The part here for part `name` of the source, with the parts it needs. A tree of parts this
+    /// document already has, the same through and through, is used; any difference (two files'
+    /// `chart1.xml` with a workbook each) and all of it comes under free names.
+    fn part_for(&mut self, name: &str) -> Option<String> {
+        if let Some(new) = self.embedded.get(name) {
+            return Some(new.clone());
+        }
+        let from = self.from_parts.clone();
+        let mut tree: Vec<&str> = Vec::new();
+        let mut seen = BTreeSet::new();
+        let mut todo = vec![name];
+        while let Some(n) = todo.pop() {
+            if let Some((key, info)) = from.parts.get_key_value(n).filter(|_| self.from.passthrough.contains_key(n))
+                && seen.insert(n)
+            {
+                tree.push(key);
+                todo.extend(info.rels.iter().filter(|r| !r.external).map(|r| r.target.as_str()));
+            }
+        }
+        if tree.is_empty() {
+            return None;
+        }
+        let doc = &mut *self.doc;
+        let (ours, taken) = self.parts.get_or_insert_with(|| (manifest_of(doc), doc.passthrough.keys().map(|k| k.to_ascii_lowercase()).collect()));
+        let same = tree.iter().all(|n| {
+            self.embedded.get(*n).is_none_or(|new| new == n)
+                && doc.passthrough.get(*n) == self.from.passthrough.get(*n)
+                && ours.parts.get(*n) == from.parts.get(*n)
+        });
+        if same {
+            self.embedded.extend(tree.iter().map(|n| (n.to_string(), n.to_string())));
+            return Some(name.to_string());
+        }
+        tree.retain(|n| !self.embedded.contains_key(*n));
+        if ours.parts.len().saturating_add(tree.len()) > MAX_EMBEDDED_PARTS {
+            log::warn!("paste: this document has no room for the parts of an embedded object; only its picture is pasted");
+            return None;
+        }
+        for n in &tree {
+            let (stem, ext) = n.rsplit_once('.').map_or((*n, String::new()), |(s, e)| (s, format!(".{e}")));
+            let new = std::iter::once(n.to_string())
+                .chain((2u32..).map(|i| format!("{stem}_{i}{ext}")))
+                .find(|x| !taken.contains(&x.to_ascii_lowercase()))?;
+            taken.insert(new.to_ascii_lowercase());
+            self.embedded.insert(n.to_string(), new);
+        }
+        for n in &tree {
+            let (Some(new), Some(info), Some(bytes)) = (self.embedded.get(*n), from.parts.get(*n), self.from.passthrough.get(*n)) else { continue };
+            let mut info = info.clone();
+            for r in info.rels.iter_mut().filter(|r| !r.external) {
+                if let Some(t) = self.embedded.get(&r.target) {
+                    r.target.clone_from(t);
+                }
+            }
+            ours.parts.insert(new.clone(), info);
+            doc.passthrough.insert(new.clone(), bytes.clone());
+        }
+        self.new_parts = true;
+        self.embedded.get(name).cloned()
+    }
+
     fn blocks<'b>(&mut self, blocks: impl Iterator<Item = &'b mut Block>) {
         for b in blocks {
             walk(b, self);
@@ -124,7 +229,11 @@ impl Settle<'_> {
     }
 
     /// What was added names things too: go on until nothing is left to settle.
-    fn finish(&mut self) {}
+    fn finish(&mut self) {
+        if let Some((ours, _)) = self.parts.take().filter(|_| self.new_parts) {
+            self.doc.passthrough.insert(EMBEDDED_PARTS.into(), Arc::new(ours.to_bytes()));
+        }
+    }
 }
 
 impl Refs for Settle<'_> {
@@ -143,6 +252,20 @@ impl Refs for Settle<'_> {
             let ext = key.rsplit_once('.').map_or("png", |(_, e)| e);
             let new = self.doc.add_shared_media(bytes.clone(), ext);
             self.media.insert(std::mem::replace(key, new.clone()), new);
+        }
+        true
+    }
+    fn embedded(&mut self, source: &mut Arc<Embedded>) -> bool {
+        if self.here && source.refs.iter().all(|r| r.external || !self.from.passthrough.contains_key(&r.target)) {
+            return true;
+        }
+        let mut refs = source.refs.clone();
+        for r in refs.iter_mut().filter(|r| !r.external) {
+            let Some(new) = self.part_for(&r.target) else { return false };
+            r.target = new;
+        }
+        if refs != source.refs {
+            Arc::make_mut(source).refs = refs;
         }
         true
     }
@@ -169,7 +292,7 @@ impl Document {
 
     /// What `blocks` and the text boxes that go with them use of this document.
     pub(crate) fn used_by(&self, blocks: &[Block], boxes: &BTreeMap<u32, crate::Part>) -> Carried {
-        let mut take = Take { doc: self, got: Carried::default() };
+        let mut take = Take { doc: self, got: Carried::default(), manifest: None };
         take.blocks(blocks.iter());
         take.blocks(boxes.values().flat_map(|p| &p.blocks).map(|b| &**b));
         take.finish()
@@ -193,7 +316,17 @@ impl Document {
         if here && self.has_all(&from) {
             return (frag, 0);
         }
-        let mut settle = Settle { doc: self, from: &from, here, lost: 0, media: BTreeMap::new() };
+        let mut settle = Settle {
+            doc: self,
+            from: &from,
+            here,
+            lost: 0,
+            media: BTreeMap::new(),
+            from_parts: Arc::new(from.passthrough.get(EMBEDDED_PARTS).map(|m| EmbeddedManifest::parse(m)).unwrap_or_default()),
+            parts: None,
+            embedded: BTreeMap::new(),
+            new_parts: false,
+        };
         settle.blocks(frag.blocks.iter_mut());
         settle.blocks(frag.parts.values_mut().flat_map(|p| &mut p.blocks).map(Arc::make_mut));
         settle.finish();
@@ -204,6 +337,7 @@ impl Document {
     /// Whether everything a fragment copied here carries is still here.
     fn has_all(&self, c: &Carried) -> bool {
         c.media.iter().all(|(k, b)| self.media.get(k) == Some(b))
+            && c.passthrough.iter().all(|(k, b)| k == EMBEDDED_PARTS || self.passthrough.get(k) == Some(b))
     }
 
     /// Take the pictures without bytes out of a fragment that carries nothing; how many.
@@ -309,6 +443,40 @@ mod tests {
         let mut b = Document::new();
         b.insert_fragment(&Pos::body(0, 0), &a.body_fragment()).unwrap();
         assert!(b.media.is_empty());
+    }
+
+    fn embedded_object(d: &mut Document, target: &str, media: &str) -> InlineObject {
+        let refs = vec![crate::graphic::EmbeddedRef { id: "rId1".into(), kind: "package".into(), target: target.into(), external: false }];
+        d.passthrough.insert(target.into(), Arc::new(b"book".to_vec()));
+        let mut m = manifest_of(d);
+        m.parts.insert(target.into(), crate::embedded::EmbeddedPart { content_type: "application/octet-stream".into(), rels: Vec::new() });
+        d.passthrough.insert(EMBEDDED_PARTS.into(), Arc::new(m.to_bytes()));
+        let ole = Some(Arc::new(Embedded { xml: "<w:object/>".into(), refs }));
+        InlineObject::Image { media: media.into(), w: 9.0, h: 9.0, alt: String::new(), float: Default::default(), crop: [0.0; 4], ole }
+    }
+
+    /// An object without its picture still opens in its program: it isn't left out. One that
+    /// this document has no room for is, down to its picture.
+    #[test]
+    fn an_embedded_object_without_its_picture_or_without_room() {
+        let mut a = Document::new();
+        let o = embedded_object(&mut a, "word/embeddings/a.xlsx", "gone.png");
+        a.body = vec![para_block(holding(vec![o]))];
+        let objects = |d: &Document| {
+            let mut out = Vec::new();
+            crate::edit::each_para(&d.body[0], 0, &mut |p| out.extend(p.objects.iter().cloned()));
+            out
+        };
+        let mut b = Document::new();
+        b.insert_fragment(&Pos::body(0, 0), &a.body_fragment()).unwrap();
+        assert!(matches!(objects(&b)[..], [InlineObject::Image { ole: Some(_), .. }]));
+
+        let mut b = Document::new();
+        let part = crate::embedded::EmbeddedPart { content_type: "x".into(), rels: Vec::new() };
+        let full = EmbeddedManifest { parts: (0..MAX_EMBEDDED_PARTS).map(|i| (format!("word/embeddings/{i}.bin"), part.clone())).collect() };
+        b.passthrough.insert(EMBEDDED_PARTS.into(), Arc::new(full.to_bytes()));
+        b.insert_fragment(&Pos::body(0, 0), &a.body_fragment()).unwrap();
+        assert!(objects(&b).is_empty() && b.passthrough.len() == 1);
     }
 
     /// Bytes are shared between the source, the copy and the paste.
