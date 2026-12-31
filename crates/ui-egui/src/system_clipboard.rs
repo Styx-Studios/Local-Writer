@@ -38,7 +38,7 @@ pub(crate) fn fill(app: &mut WordApp, id: &str, params: &mut Value) -> Option<Re
         if id == "edit.paste"
             && app.session.math.is_none()
             && paste_picture::names_picture_files(&text)
-            && let Some(r) = paste_picture::paste(app)
+            && let Some(r) = paste_picture::paste(app, false)
         {
             return Some(r);
         }

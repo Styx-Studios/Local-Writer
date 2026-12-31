@@ -45,6 +45,8 @@ pub struct CanvasState {
     /// revision: finding out walks every paragraph, too slow for every frame (#811).
     markup_facts: std::cell::Cell<Option<((u64, u64), [bool; 3])>>,
     pub scroll_to_caret: bool,
+    /// The picture that came with Mod+V, while Paste runs for it ([`crate::paste_picture`]).
+    pub(crate) pasted_image: Option<std::sync::Arc<egui::ColorImage>>,
     /// Set while a command runs for a mouse drag on a table: the pointer is already
     /// on the target, so the view stays put instead of following the caret (#1738).
     pub keep_view: bool,
@@ -281,6 +283,7 @@ impl Default for CanvasState {
             page_keys: PageKeys::default(),
             markup_facts: std::cell::Cell::new(None),
             scroll_to_caret: true,
+            pasted_image: None,
             keep_view: false,
             nav_to_caret: false,
             read_wheel_accum: 0.0,

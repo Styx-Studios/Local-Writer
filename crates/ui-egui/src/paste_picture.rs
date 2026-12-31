@@ -1,9 +1,11 @@
 //! Pasting a picture from the system clipboard (#45).
 //!
-//! Mod+V with a picture on the clipboard (a screenshot, a browser's Copy Image) comes with its pixels
-//! ([`egui::Event::PasteImage`]). With neither text nor a picture there (copied picture files, a copy
-//! of our own) it comes as the key, and runs Paste as the ribbon does: the host then reads the
-//! clipboard through [`crate::Services::clipboard_picture`]. This module checks what it got — the
+//! Mod+V with a picture on the clipboard (a screenshot, a browser's Copy Image) comes as
+//! [`egui::Event::PasteImage`]; with neither text nor a picture there (copied files, a copy of our
+//! own) it comes as the key. Both run Paste as the ribbon does: the host reads the clipboard through
+//! [`crate::Services::clipboard_picture`]. The pixels that came with the event are for when it finds
+//! no picture: they were decoded before their size was checked (#3623), and egui's colors lose some
+//! of a translucent one. This module checks what it got — the
 //! clipboard comes from other programs, so sizes are hostile — and inserts it with
 //! `insert.picture`, one undoable step like any inserted picture.
 
@@ -116,19 +118,29 @@ pub fn names_picture_files(text: &str) -> bool {
         })
 }
 
-/// Paste the picture on the system clipboard. `None` when there is none (or no clipboard
-/// service): the caller pastes as usual.
-pub(crate) fn paste(app: &mut WordApp) -> Option<Result<Value, String>> {
-    let picture = app.services.clipboard_picture.as_ref()?()?;
-    insert(app, picture)
+/// Paste the picture on the system clipboard, else the one that came with Mod+V. `None` when there
+/// is none: the caller pastes as usual. `alone`: there is no text there, formatted or not, so files
+/// that are no pictures were copied after anything of ours, and our old copy does not go in for them.
+pub(crate) fn paste(app: &mut WordApp, alone: bool) -> Option<Result<Value, String>> {
+    let found = app.services.clipboard_picture.as_ref().and_then(|f| f());
+    let files = matches!(&found, Some(ClipboardPicture::Files(files)) if !files.is_empty());
+    if let Some(r) = found.and_then(|picture| insert(app, picture)) {
+        return Some(r);
+    }
+    if let Some(image) = app.canvas.pasted_image.take() {
+        let [width, height] = image.size;
+        let rgba = image.pixels.iter().flat_map(egui::Color32::to_srgba_unmultiplied).collect();
+        return insert(app, ClipboardPicture::Pixels { width, height, rgba });
+    }
+    (alone && files).then(|| crate::system_clipboard::explain(app, "edit.paste", Err("the clipboard is empty".into())))
 }
 
-/// Paste the picture that came with Mod+V itself: the clipboard is not read again.
-pub(crate) fn paste_image(app: &mut WordApp, image: &egui::ColorImage) {
-    let [width, height] = image.size;
-    let rgba = image.pixels.iter().flat_map(egui::Color32::to_srgba_unmultiplied).collect();
+/// Mod+V with a picture: Paste, as the ribbon does it.
+pub(crate) fn paste_image(app: &mut WordApp, image: std::sync::Arc<egui::ColorImage>) {
+    app.canvas.pasted_image = Some(image);
     // An error is on the status bar already.
-    let _ = insert(app, ClipboardPicture::Pixels { width, height, rgba });
+    let _ = app.run("edit.paste", json!({}));
+    app.canvas.pasted_image = None;
 }
 
 /// Insert `picture` in the place of the selection, and select it. `None` when it holds none to insert.
@@ -205,7 +217,7 @@ fn read_picture_file(path: &Path, limit: u64) -> Option<Vec<u8>> {
 /// Paste text naming copied picture files: insert the pictures when the clipboard holds those
 /// files. False leaves the text to the usual paste.
 pub(crate) fn paste_named_files(app: &mut WordApp, text: &str) -> bool {
-    names_picture_files(text) && paste(app).is_some()
+    names_picture_files(text) && paste(app, false).is_some()
 }
 
 #[cfg(test)]

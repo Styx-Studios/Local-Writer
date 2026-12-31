@@ -1130,11 +1130,11 @@ impl WordApp {
         }
         // Paste without system clipboard text: a picture there is newer than our own copy (copying
         // here replaces it with text), so it wins (#45).
-        if id == "edit.paste"
-            && params.get("text").is_none()
-            && let Some(r) = paste_picture::paste(self)
-        {
-            return r;
+        if id == "edit.paste" && params.get("text").is_none() {
+            let alone = params.get("html").is_none() && params.get("rtf").is_none();
+            if let Some(r) = paste_picture::paste(self, alone) {
+                return r;
+            }
         }
         let applied = applied_font(id, &params);
         let with_text = params.get("text").and_then(Value::as_str).is_some_and(|t| !t.is_empty());

@@ -143,7 +143,8 @@ changing anything:** the rules below are the summary, not the whole.
   end of the window that asked only delay its question.
 - **`Ctrl+V` comes one way or the other, never both** (the egui fork's S5): as `Event::Paste` (text) or `Event::PasteImage` (pixels) when
   the clipboard has them, else as the key, which runs `edit.paste` from the keymap: copied files, and a picture or a shape copied here, whose
-  copy leaves the clipboard's text empty. Nothing pastes on the release of the key, and nothing reads the clipboard again for a picture that came.
+  copy leaves the clipboard's text empty. A picture runs `edit.paste` too, which reads it from the system with its limits, and takes the
+  event's pixels only when it finds none. Nothing pastes on the release of the key. Our old copy never goes in for files copied later.
 - **A held shortcut runs once**, but for what `keys::repeats` lists: moving, erasing, undo and redo, size and zoom.
 
 ## Saving as Markdown (`crates/engine/src/io/pictures.rs`)

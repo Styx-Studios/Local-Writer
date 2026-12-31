@@ -669,7 +669,7 @@ pub fn canvas_events(app: &mut WordApp, ctx: &egui::Context) {
                 };
                 let _ = app.run(id, json!({"text": t}));
             }
-            egui::Event::PasteImage(image) => crate::paste_picture::paste_image(app, &image),
+            egui::Event::PasteImage(image) => crate::paste_picture::paste_image(app, image),
             // The Paste key is no shortcut a person can give to a command: it is in no keymap.
             egui::Event::Key { key: key @ Key::Paste, pressed: true, modifiers, repeat, .. } => {
                 if !repeat && is_paste_key(key, modifiers) {
@@ -1848,12 +1848,47 @@ mod tests {
         }
     }
 
-    /// A screenshot comes with Ctrl+V itself: it is pasted as it came, with the clipboard not read again, selected, in one step
-    /// to undo. The text around it stays.
+    /// A screenshot: Ctrl+V pastes what the ribbon does, the picture the host reads. The pixels that came with the event lost
+    /// some of a translucent color, and nobody checked their size.
+    #[test]
+    fn mod_v_pastes_a_picture_as_the_ribbon_does() {
+        use crate::paste_picture::ClipboardPicture;
+        const RGBA: [u8; 8] = [1, 2, 3, 5, 0, 0, 255, 255];
+        let read = |what: &str| match what {
+            "pixels" => ClipboardPicture::Pixels { width: 2, height: 1, rgba: RGBA.to_vec() },
+            _ => ClipboardPicture::Unreadable("too large".into()),
+        };
+        for what in ["pixels", "unreadable"] {
+            let paste = |by_key: bool| {
+                let ctx = egui::Context::default();
+                let services = crate::Services { clipboard_picture: Some(Box::new(move || Some(read(what)))), ..Default::default() };
+                let mut a = WordApp::new(localwriter_engine::Session::new(localwriter_doc::Document::new()), services);
+                if by_key {
+                    let came = egui::ColorImage::from_rgba_unmultiplied([2, 1], &RGBA);
+                    mods_frame(&ctx, &mut a, CTRL, vec![egui::Event::PasteImage(std::sync::Arc::new(came))]);
+                } else {
+                    let _ = a.run("edit.paste", json!({}));
+                }
+                assert!(a.canvas.pasted_image.is_none());
+                let media: Vec<Vec<u8>> = a.session.doc.media.values().map(|m| m.to_vec()).collect();
+                (pictures(&mut a), media, a.status_msg.map(|(text, _)| text))
+            };
+            let (count, media, said) = paste(true);
+            assert_eq!((count, media.clone(), said.clone()), paste(false), "{what}");
+            if what == "pixels" {
+                assert_eq!(image::load_from_memory(&media[0]).unwrap().into_rgba8().into_raw(), RGBA);
+            } else {
+                assert!(count == 0 && said.is_some_and(|s| s.contains("too large")), "a picture that was refused went in");
+            }
+        }
+    }
+
+    /// The picture that came with Ctrl+V is pasted when the host finds none: selected, in one step to undo, with the text around
+    /// it left alone.
     #[test]
     fn a_picture_that_comes_with_mod_v_is_pasted() {
         let ctx = egui::Context::default();
-        let services = crate::Services { clipboard_picture: Some(Box::new(|| panic!("the clipboard is read again"))), ..Default::default() };
+        let services = crate::Services { clipboard_picture: Some(Box::new(|| None)), ..Default::default() };
         let mut a = WordApp::new(localwriter_engine::Session::new(localwriter_doc::Document::new()), services);
         a.run("text.insert", json!({"text": "Before after"})).unwrap();
         a.run("select.range", json!({"anchor": {"block": 0, "off": 7}, "focus": {"block": 0, "off": 7}})).unwrap();
@@ -1902,6 +1937,60 @@ mod tests {
                 assert_eq!((pasted.alt_text(), size(pasted)), ("A box", size(&was)), "{insert}, {command}");
             }
         }
+    }
+
+    /// What was put on the clipboard after a picture copied here is what Ctrl+V pastes: a screenshot, a picture file, a text,
+    /// and one that cannot be read, or a file that is no picture, is said, with the old copy left alone. The ribbon's Paste too.
+    #[test]
+    fn mod_v_pastes_what_was_copied_after_a_picture_of_ours() {
+        use crate::paste_picture::{ClipboardPicture, png_from_rgba};
+        let file = std::env::temp_dir().join(format!("localwriter-later-copy-{}.png", std::process::id()));
+        std::fs::write(&file, png_from_rgba(2, 1, vec![9; 2 * 4]).unwrap()).unwrap();
+        let picked = file.clone();
+        let screenshot = egui::Event::PasteImage(std::sync::Arc::new(egui::ColorImage::filled([2, 1], egui::Color32::RED)));
+        let key = || key_event(Key::V, true, CTRL);
+        let document = || Some(ClipboardPicture::Files(vec!["notes.txt".into()]));
+        type Later = Box<dyn Fn() -> Option<ClipboardPicture>>;
+        let cases: [(&str, egui::Event, Later, i64); 6] = [
+            ("screenshot", screenshot, Box::new(|| None), 1),
+            ("picture file", key(), Box::new(move || Some(ClipboardPicture::Files(vec![picked.clone()]))), 1),
+            ("another program's picture", key(), Box::new(|| Some(ClipboardPicture::Pixels { width: 2, height: 1, rgba: vec![9; 8] })), 1),
+            ("unreadable picture", key(), Box::new(|| Some(ClipboardPicture::Unreadable("its format isn't supported".into()))), 0),
+            ("another file", key(), Box::new(document), 0),
+            ("text", egui::Event::Paste("later".into()), Box::new(|| None), 0),
+        ];
+        for (what, event, later, more) in cases {
+            let ctx = egui::Context::default();
+            let services = crate::Services { clipboard_picture: Some(later), ..Default::default() };
+            let mut a = WordApp::new(localwriter_engine::Session::new(localwriter_doc::Document::new()), services);
+            let ours = png_from_rgba(4, 4, vec![200; 4 * 4 * 4]).unwrap();
+            a.run("insert.picture", json!({"data": localwriter_engine::cmd::insert::base64_encode(&ours)})).unwrap();
+            a.run("select.all", json!({})).unwrap();
+            a.run("edit.copy", json!({})).unwrap();
+            a.run("caret.docEnd", json!({})).unwrap();
+            let before = pictures(&mut a);
+            mods_frame(&ctx, &mut a, CTRL, vec![event]);
+            mods_frame(&ctx, &mut a, CTRL, vec![key_event(Key::V, false, CTRL)]);
+            assert_eq!(pictures(&mut a) as i64 - before as i64, more, "{what}");
+            if more == 1 {
+                let bytes = a.session.doc.media.values().map(|m| image::load_from_memory(m).unwrap().into_rgba8().dimensions());
+                assert_eq!(bytes.filter(|size| *size == (2, 1)).count(), 1, "{what}: the old copy went in");
+            }
+            let text = a.session.doc.plain_text(localwriter_doc::StoryRef::Body);
+            assert_eq!(text.contains("later"), what == "text", "{what}: {text}");
+            let said = match what {
+                "unreadable picture" => Some("supported"),
+                "another file" => Some("The clipboard is empty."),
+                _ => None,
+            };
+            assert_eq!(said.is_some(), a.status_msg.is_some(), "{what}: {:?}", a.status_msg);
+            assert!(said.is_none_or(|said| a.status_msg.as_ref().unwrap().0.contains(said)), "{what}: {:?}", a.status_msg);
+            if what == "another file" {
+                let by_ribbon = a.run("edit.paste", json!({}));
+                assert!(by_ribbon.is_err() && pictures(&mut a) == before, "{by_ribbon:?}");
+            }
+        }
+        std::fs::remove_file(&file).unwrap();
     }
 
     /// Ctrl+Alt+V opens Paste Special on the press, and its release does not open it again.
