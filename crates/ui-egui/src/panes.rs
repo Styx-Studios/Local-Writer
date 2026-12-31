@@ -1034,20 +1034,22 @@ pub(crate) fn reply_editor(app: &mut WordApp, ui: &mut Ui, id: u32, font: Option
         drafts(app).replies.insert(id, text);
     }
     not_sent(ui, crate::widgets::keeps_keyboard(&r) || r.lost_focus() || !drafts(app).replies.contains_key(&id));
+    // egui says in two passes that the keyboard went, and the save may still be asking where.
+    if r.lost_focus() && (app.lets_go_to_save() || drafts(app).replying == Some(id)) {
+        drafts(app).replying = Some(id);
+        return false;
+    }
     if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
         // Escape throws the reply away and closes the field.
         drafts(app).replies.remove(&id);
         return true;
     }
-    if r.lost_focus() && app.lets_go_to_save() {
-        drafts(app).replying = Some(id);
-        return false;
-    }
-    // The first save of a document is still asking where, with the keyboard back here.
-    if crate::widgets::keeps_keyboard(&r) && !app.file_dialog_open() {
-        drafts(app).replying = None;
-    }
     r.lost_focus() && commit_reply(app, id).is_ok()
+}
+
+/// The save that a reply being typed was left out of is over: the next one has it, if the person left it by then.
+pub(crate) fn reply_save_is_over(app: &mut WordApp) {
+    app.comment_drafts.replying = None;
 }
 
 /// Post a pending reply draft to comment `id` (nothing when there is none or it is blank). The

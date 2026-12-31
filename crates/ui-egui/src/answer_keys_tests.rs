@@ -1078,6 +1078,62 @@ fn the_first_save_from_a_reply_does_not_send_it() {
     assert_eq!(body(&h), text, "it went to the page");
 }
 
+/// The same where the system has no dialog, which it says at once or later: the app's own list of files takes the keyboard
+/// from the reply, for as long as it is open. Saved or given up, the reply goes on in its field, and the next save, by
+/// another way than its shortcut, has it as always.
+#[test]
+fn a_reply_is_not_sent_while_the_apps_own_list_asks_where_to_save() {
+    for (late, cancel) in [(false, false), (true, false), (false, true)] {
+        let case = format!("late {late}, cancel {cancel}");
+        let folder = Folder::new();
+        let asked = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let host = asked.clone();
+        let services = Services {
+            file_dialog: Some(Box::new(move |_| {
+                let (tx, rx) = channel();
+                host.borrow_mut().push(tx);
+                rx
+            })),
+            ..Default::default()
+        };
+        let mut h = harness_with("As it was.", services);
+        h.state_mut().file_browser.last_dir = Some(folder.0.clone());
+        let id = a_reply_half_typed(&mut h, true);
+        let no_dialog = || asked.borrow_mut().pop().map(|tx| tx.send(Err("no portal".to_string())).unwrap());
+        h.key_press_modifiers(Modifiers::COMMAND, Key::S);
+        for _ in 0..8 {
+            if !late {
+                no_dialog();
+            }
+            h.run_steps(1);
+        }
+        if late {
+            assert!(h.state().file_dialog_open() && h.state().file_browser.open.is_none(), "{case}");
+            assert!(no_dialog().is_some(), "{case}");
+            h.run_steps(6);
+        }
+        assert!(h.state().file_browser.open.is_some(), "{case}: nothing asks where to save");
+        assert_eq!(comments(&h.state().session), ["First"], "{case}: half of it was sent as the list opened");
+        press(&mut h, if cancel { Key::Escape } else { Key::Enter });
+        h.run_steps(4);
+        assert!(h.state().file_browser.open.is_none(), "{case}");
+        assert_eq!(folder.files(), usize::from(!cancel), "{case}");
+        if !cancel {
+            let path = std::fs::read_dir(&folder.0).unwrap().next().unwrap().unwrap().path();
+            assert_eq!(comments(&opened(&path)), ["First"], "{case}: the file has what nobody sent");
+        }
+        assert_eq!(crate::panes::reply_draft(h.state(), id).as_deref(), Some("Half"), "{case}");
+        let text = body(&h);
+        typed(&mut h, Key::O, " of it");
+        h.run_steps(2);
+        assert_eq!(crate::panes::reply_draft(h.state(), id).as_deref(), Some("Half of it"), "{case}: the field has not the keyboard");
+        assert_eq!(body(&h), text, "{case}: it went to the page");
+        let path = folder.0.join("next.docx");
+        run(&mut h, "file.save", json!({"path": path.to_string_lossy()}));
+        assert_eq!(comments(&opened(&path)), ["First", "Half of it"], "{case}: left out for good");
+    }
+}
+
 /// Ctrl+S in the middle of a comment: the file has it as it is, as from any field, and the rest goes on in the same comment.
 #[test]
 fn ctrl_s_in_a_comment_goes_on_with_it() {

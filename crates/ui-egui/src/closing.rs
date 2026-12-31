@@ -128,6 +128,8 @@ pub(crate) struct Begun {
     pub(crate) put_lists_away: bool,
     /// This pass is that one.
     pub(crate) lists_away: bool,
+    /// The text field that a save was asked from, while it asks where to save.
+    pub(crate) saving_from: Option<egui::Id>,
 }
 
 impl Begun {
@@ -397,6 +399,9 @@ impl WordApp {
             log::info!("{}: {e}", shortcut.command);
         }
         let same = self.windows.shown() == shown && self.session.document_id() == document;
+        if same && saves(shortcut.command) && self.file_dialog_open() {
+            self.begun.saving_from = Some(shortcut.field);
+        }
         // Also a box of Find and Replace, and while the system asks where to save. What came up over the document keeps the keyboard.
         if same && !self.ui.backstage && crate::keys::document_hears(self, ctx) && ctx.memory(|m| m.focused().is_none()) {
             ctx.memory_mut(|m| m.request_focus(shortcut.field));
@@ -422,6 +427,11 @@ impl WordApp {
     /// As the drawn window's pass ends.
     pub(crate) fn end_closing(&mut self, ctx: &egui::Context) {
         self.begun.field = ctx.text_edit_focused();
+        // A save is over once it asks nothing, and no field lets go for it.
+        if !self.file_dialog_open() && !self.lets_go_to_save() {
+            self.begun.saving_from = None;
+            panes::reply_save_is_over(self);
+        }
     }
 
     /// After the windows have drawn: the close that waited for a field is asked again.
