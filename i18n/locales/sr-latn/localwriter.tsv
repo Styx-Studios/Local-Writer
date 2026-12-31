@@ -2049,3 +2049,5 @@
 	{n} h ago	pre {n} h
 	{n} days ago	pre {n} dana
 	There are copies of documents that were not saved.	Postoje kopije dokumenata koji nisu sačuvani.
+	The text is too narrow for this many columns. Choose fewer columns or make the margins smaller.	Tekst je preuzak za toliko kolona. Izaberite manje kolona ili smanjite margine.
+	Choose “Whole document”, or put the cursor in the main text, outside tables.	Izaberite „Ceo dokument“ ili postavite kursor u glavni tekst, van tabela.

@@ -219,7 +219,8 @@ pub fn apply(app: &mut WordApp, ctx: &egui::Context, target: &Target, hex: &str)
             }
         }
         Target::Field(id) => {
-            ctx.data_mut(|d| d.insert_temp(*id, FieldResult(hex.to_string())));
+            let id = result_id(ctx, *id);
+            ctx.data_mut(|d| d.insert_temp(id, FieldResult(hex.to_string())));
             ctx.request_repaint();
         }
     }
@@ -252,9 +253,14 @@ fn recent_id() -> Id {
     Id::unique("localwriter.recentColors")
 }
 
-/// Stable storage id for the pending More Colors request.
-fn request_id() -> Id {
-    Id::unique("localwriter.moreColorsRequest")
+/// Stable storage id for the pending More Colors request, answered in the window that asks.
+fn request_id(ctx: &egui::Context) -> Id {
+    crate::dialogs::in_this_window(ctx, "localwriter.moreColorsRequest")
+}
+
+/// Where the colour for the field `id` waits: another window can have the same field.
+fn result_id(ctx: &egui::Context, id: Id) -> Id {
+    id.with(ctx.viewport_id().0)
 }
 
 /// The Colors dialog, where it asks ([`crate::answer_keys`]).
@@ -354,7 +360,8 @@ pub fn field_menu(ui: &mut Ui, theme: &[Rgb], id: Id, value: &mut String) {
         }
         Some(Pick::More) => {
             let current = parse(value);
-            ui.data_mut(|d| d.insert_temp(request_id(), FieldRequest(id, current)));
+            let request = request_id(ui.ctx());
+            ui.data_mut(|d| d.insert_temp(request, FieldRequest(id, current)));
             ui.close();
         }
         None => {}
@@ -363,6 +370,7 @@ pub fn field_menu(ui: &mut Ui, theme: &[Rgb], id: Id, value: &mut String) {
 
 /// The Colors dialog's answer for the field `id`, if it just closed with OK.
 pub fn take_field(ctx: &egui::Context, id: Id, value: &mut String) {
+    let id = result_id(ctx, id);
     if let Some(FieldResult(hex)) = ctx.data_mut(|d| take::<FieldResult>(d, id)) {
         *value = hex;
     }
@@ -440,7 +448,8 @@ impl ColorsDialog {
 /// Draws the Colors dialog if it is open (and opens it for a dialog field that asked).
 pub fn show(app: &mut WordApp, ctx: &egui::Context) {
     ctx.data_mut(|d| d.insert_temp(recent_id(), app.ui.recent_colors.clone()));
-    if let Some(FieldRequest(id, current)) = ctx.data_mut(|d| take::<FieldRequest>(d, request_id())) {
+    let request = request_id(ctx);
+    if let Some(FieldRequest(id, current)) = ctx.data_mut(|d| take::<FieldRequest>(d, request)) {
         app.colors = Some(ColorsDialog::new(current, Target::Field(id)));
     }
     let Some(mut d) = app.colors.take() else {
@@ -838,5 +847,15 @@ mod tests {
         let mut value = String::new();
         take_field(&ctx, id, &mut value);
         assert_eq!(value, "7A3EC8");
+        // The same field in another window, drawn first, doesn't take it.
+        finish(&mut app, &ctx, &d);
+        let other = egui::ViewportId::from_hash_of("other");
+        let mut raw = egui::RawInput { viewport_id: other, ..Default::default() };
+        raw.viewports.entry(other).or_default();
+        let mut elsewhere = String::new();
+        ctx.run_ui(raw, |ui| take_field(ui.ctx(), id, &mut elsewhere)).drop_without_applying_deltas();
+        value.clear();
+        take_field(&ctx, id, &mut value);
+        assert_eq!((elsewhere.as_str(), value.as_str()), ("", "7A3EC8"));
     }
 }

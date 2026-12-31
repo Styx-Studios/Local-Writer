@@ -2496,3 +2496,5 @@ template	Letter	Thư
 	less than a minute ago	chưa đầy một phút trước
 	{n} days ago	{n} ngày trước
 	There are copies of documents that were not saved.	Có bản sao của các tài liệu chưa được lưu.
+	The text is too narrow for this many columns. Choose fewer columns or make the margins smaller.	Văn bản quá hẹp cho số cột này. Hãy chọn ít cột hơn hoặc thu nhỏ lề.
+	Choose “Whole document”, or put the cursor in the main text, outside tables.	Chọn “Toàn bộ tài liệu” hoặc đặt con trỏ vào văn bản chính, bên ngoài bảng.

@@ -2847,3 +2847,5 @@ preview	Title	სათაური
 	{n} h ago	{n} სთ-ის წინ
 	{n} days ago	{n} დღის წინ
 	There are copies of documents that were not saved.	არსებობს იმ დოკუმენტების ასლები, რომლებიც არ შენახულა.
+	The text is too narrow for this many columns. Choose fewer columns or make the margins smaller.	ტექსტი ამდენი სვეტისთვის ძალიან ვიწროა. აირჩიეთ ნაკლები სვეტი ან შეამცირეთ ველები.
+	Choose “Whole document”, or put the cursor in the main text, outside tables.	აირჩიეთ „მთელი დოკუმენტი“ ან მოათავსეთ კურსორი ძირითად ტექსტში, ცხრილების გარეთ.

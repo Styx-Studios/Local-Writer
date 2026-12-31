@@ -2672,3 +2672,5 @@ preview	Title	Naslov
 	less than a minute ago	pred manj kot minuto
 	{n} days ago	pred {n} dnevi
 	There are copies of documents that were not saved.	Obstajajo kopije dokumentov, ki niso bili shranjeni.
+	The text is too narrow for this many columns. Choose fewer columns or make the margins smaller.	Besedilo je preozko za toliko stolpcev. Izberite manj stolpcev ali pomanjšajte robove.
+	Choose “Whole document”, or put the cursor in the main text, outside tables.	Izberite »Cel dokument« ali postavite kazalec v glavno besedilo zunaj tabel.

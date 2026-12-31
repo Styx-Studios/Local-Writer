@@ -1422,6 +1422,86 @@ mod tests {
         }
     }
 
+    fn send(ctx: &egui::Context, a: &mut WordApp, window: ViewportId, event: egui::Event) {
+        EVENTS.with(|e| e.borrow_mut().entry(window).or_default().push(event));
+        frames(ctx, a, 3);
+    }
+
+    /// `key` goes down and up.
+    fn press(ctx: &egui::Context, a: &mut WordApp, window: ViewportId, key: egui::Key) {
+        for pressed in [true, false] {
+            send(ctx, a, window, egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::NONE });
+        }
+    }
+
+    /// Two windows on Picture Format: Escape in either throws away the size typed there.
+    #[test]
+    fn escape_cancels_a_size_with_another_window_on_the_same_tab() {
+        let ctx = backend();
+        WIDTH.set(2560.0);
+        ctx.enable_accesskit();
+        let mut png = Vec::new();
+        image::RgbaImage::new(100, 50).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+        let data = localwriter_engine::cmd::insert::base64_encode(&png);
+        let mut a = app("First");
+        for second in [false, true] {
+            if second {
+                a.run("file.new", json!({})).unwrap();
+            }
+            a.run("insert.picture", json!({"data": data})).unwrap();
+            a.run("ui.tab", json!({"tab": "Picture Format"})).unwrap();
+            frames(&ctx, &mut a, 4);
+        }
+        let child = a.active_viewport();
+        assert_ne!(child, ViewportId::ROOT);
+        let size = |a: &WordApp| localwriter_engine::cmd::objects::selected(&a.session).and_then(|(_, o)| o.frame().map(|(w, h, _)| (w, h)));
+        for window in [child, ViewportId::ROOT] {
+            for (last, want) in [(egui::Key::Escape, (75.0, 37.5)), (egui::Key::Enter, (225.0, 112.5))] {
+                focus(window);
+                frames(&ctx, &mut a, 2);
+                click(&ctx, &mut a, window, field(window, egui::accesskit::Role::SpinButton, "W:"));
+                send(&ctx, &mut a, window, egui::Event::Text("300 px".into()));
+                assert_eq!(size(&a), Some((75.0, 37.5)), "{window:?}: not while it is typed");
+                press(&ctx, &mut a, window, last);
+                assert_eq!((a.active_viewport(), size(&a)), (window, Some(want)), "{last:?}");
+            }
+        }
+    }
+
+    /// Two windows with the alternative text of a table: what is typed in one, a piece at a time, is not lost to the other, nor
+    /// goes there.
+    #[test]
+    fn a_text_typed_in_one_window_is_its_own() {
+        let ctx = backend();
+        ctx.enable_accesskit();
+        let mut a = app("First");
+        for second in [false, true] {
+            if second {
+                a.run("file.new", json!({})).unwrap();
+            }
+            a.run("insert.table", json!({"rows": 2, "cols": 2})).unwrap();
+            a.session.view.alt_text_pane = true;
+            frames(&ctx, &mut a, 3);
+        }
+        let child = a.active_viewport();
+        assert_ne!(child, ViewportId::ROOT);
+        let has = |a: &WordApp, text: &str| serde_json::to_string(&a.session.doc).unwrap().contains(text);
+        for (window, other, pieces) in [(child, ViewportId::ROOT, ["Pri", "ces"]), (ViewportId::ROOT, child, ["Sto", "cks"])] {
+            focus(window);
+            frames(&ctx, &mut a, 2);
+            click(&ctx, &mut a, window, field(window, egui::accesskit::Role::TextInput, "Title:"));
+            for piece in pieces {
+                send(&ctx, &mut a, window, egui::Event::Text(piece.into()));
+            }
+            press(&ctx, &mut a, window, egui::Key::Tab);
+            let text = pieces.concat();
+            assert!(a.active_viewport() == window && has(&a, &text), "{window:?}: {text} was lost");
+            focus(other);
+            frames(&ctx, &mut a, 2);
+            assert!(!has(&a, &text), "{text} went to {other:?}");
+        }
+    }
+
     /// Nothing to ask: the window goes, and none comes out of the taskbar.
     #[test]
     fn a_minimized_window_with_nothing_to_ask_closes_at_once() {

@@ -406,7 +406,7 @@ impl ColumnsForm {
     }
 
     /// OK: true when the dialog is done. With nothing changed there is nothing to apply; what is refused stays open, with why.
-    fn apply(&mut self, app: &mut WordApp) -> bool {
+    fn confirm(&mut self, app: &mut WordApp) -> bool {
         self.message.clear();
         let now = ColumnsForm::read(app);
         self.text_width = now.text_width;
@@ -417,9 +417,21 @@ impl ColumnsForm {
         match app.run("layout.columns", self.params()) {
             Ok(_) => true,
             Err(why) => {
-                self.message = why;
+                self.message = self.refusal(&why).to_string();
                 false
             }
+        }
+    }
+
+    /// What to do about `why`, the engine's words for agents, in the language of the interface.
+    fn refusal<'a>(&self, why: &'a str) -> &'a str {
+        let total: f32 = self.cols.iter().map(|(w, sp)| w + sp).sum();
+        if !self.equal && total > self.text_width + 1.0 / Self::k() {
+            return tl!("The text is too narrow for this many columns. Choose fewer columns or make the margins smaller.");
+        }
+        match self.apply.as_str() {
+            "forward" | "selection" => tl!("Choose “Whole document”, or put the cursor in the main text, outside tables."),
+            _ => tl!(why),
         }
     }
 
@@ -606,7 +618,7 @@ fn columns_ui(app: &mut WordApp, ui: &mut Ui, f: &mut ColumnsForm) -> bool {
         ui.label(egui::RichText::new(f.message.as_str()).small().color(ui.visuals().error_fg_color));
     }
     let (ok, cancel) = buttons(ui, "OK", "Cancel", true);
-    cancel || (ok && f.apply(app))
+    cancel || (ok && f.confirm(app))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1590,6 +1602,50 @@ mod tests {
         assert!(!again.equal && again.separator && again.cols.len() == 2);
         a.run("edit.undo", json!({})).unwrap();
         assert_eq!(localwriter_engine::cmd::page::sect(&a.session).columns.count, 1);
+    }
+
+    /// The same columns in another place are a change: OK with only Apply to changed applies them there.
+    #[test]
+    fn changing_only_where_the_columns_go_is_a_change() {
+        let mut a = app();
+        a.run("select.paragraph", json!({})).unwrap();
+        a.run("layout.columns", json!({"count": 2, "apply": "selection"})).unwrap();
+        a.run("caret.docStart", json!({})).unwrap();
+        let counts = |a: &WordApp| -> Vec<u32> { a.session.doc.sections().iter().map(|(_, x)| x.columns.count).collect() };
+        assert_eq!(counts(&a), [2, 1]);
+        let mut f = ColumnsForm::read(&a);
+        assert_eq!((f.apply.as_str(), f.count), ("section", 2));
+        let undo = a.session.undo_depth();
+        assert!(f.confirm(&mut a));
+        assert_eq!((counts(&a), a.session.undo_depth()), (vec![2, 1], undo), "nothing changed, nothing applied");
+        f.apply = "document".into();
+        assert!(f.confirm(&mut a));
+        assert_eq!(counts(&a), [2, 2]);
+    }
+
+    /// Why OK was refused is said in the language of the interface, and the dialog stays.
+    #[test]
+    fn a_refusal_of_the_columns_is_translated() {
+        let mut a = app();
+        a.run("insert.table", json!({"rows": 2, "cols": 2})).unwrap();
+        let mut from_a_table = ColumnsForm::read(&a);
+        from_a_table.set_count(2);
+        from_a_table.apply = "forward".into();
+        let mut too_many = ColumnsForm::read(&a);
+        too_many.set_count(12);
+        too_many.equal = false;
+        a.run("layout.margins", json!({"left": 216.0, "right": 216.0})).unwrap();
+        let narrow = a.session.doc.clone();
+        for (form, says) in [(&mut too_many, "too narrow"), (&mut from_a_table, "outside tables")] {
+            assert!(!form.confirm(&mut a), "{says}");
+            assert!(form.message.contains(says), "{}", form.message);
+            assert!(a.session.doc == narrow, "{says}: the document is another");
+            crate::i18n::pseudo::set(true);
+            let closes = form.confirm(&mut a);
+            crate::i18n::pseudo::set(false);
+            assert!(!closes);
+            assert_eq!(crate::i18n::pseudo::unmarked(&form.message), "", "not translated: {}", form.message);
+        }
     }
 
     /// With text selected, More Columns applies to the selected text by default, as in Word

@@ -2493,3 +2493,5 @@ preview	Title	Titel
 	{n} h ago	for {n} t. siden
 	{n} days ago	for {n} dage siden
 	There are copies of documents that were not saved.	Der er kopier af dokumenter, som ikke blev gemt.
+	The text is too narrow for this many columns. Choose fewer columns or make the margins smaller.	Teksten er for smal til så mange kolonner. Vælg færre kolonner, eller gør margenerne mindre.
+	Choose “Whole document”, or put the cursor in the main text, outside tables.	Vælg “Hele dokumentet”, eller sæt markøren i hovedteksten uden for tabeller.

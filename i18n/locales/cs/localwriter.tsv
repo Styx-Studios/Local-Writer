@@ -2404,3 +2404,5 @@ preview	Title	Ukázka
 	less than a minute ago	před méně než minutou
 	{n} days ago	před {n} dny
 	There are copies of documents that were not saved.	Existují kopie dokumentů, které nebyly uloženy.
+	The text is too narrow for this many columns. Choose fewer columns or make the margins smaller.	Text je pro tolik sloupců příliš úzký. Zvolte méně sloupců nebo zmenšete okraje.
+	Choose “Whole document”, or put the cursor in the main text, outside tables.	Zvolte „Celý dokument“ nebo umístěte kurzor do hlavního textu mimo tabulky.

@@ -882,7 +882,7 @@ fn combo_impl(
     tip: &str,
 ) -> Option<String> {
     let mut out = None;
-    let edit_id = ui.scope_id().with(("combo_text", id));
+    let edit_id = crate::dialogs::in_this_window(ui.ctx(), (ui.scope_id(), "combo_text", id));
     let te_id = ui.scope_id().with(("combo_edit", id));
     let search_id = ui.scope_id().with(("combo_search", id));
     let mut text = ui.data_mut(|d| d.get_temp::<String>(edit_id)).unwrap_or_else(|| current.to_string());

@@ -2175,3 +2175,5 @@
 	less than a minute ago	1 分以内
 	{n} days ago	{n} 日前
 	There are copies of documents that were not saved.	保存されなかった文書のコピーがあります。
+	The text is too narrow for this many columns. Choose fewer columns or make the margins smaller.	この段数に対して本文の幅が狭すぎます。段数を減らすか、余白を小さくしてください。
+	Choose “Whole document”, or put the cursor in the main text, outside tables.	「文書全体」を選ぶか、カーソルを表の外の本文に置いてください。

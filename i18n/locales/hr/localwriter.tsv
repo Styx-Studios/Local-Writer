@@ -2402,3 +2402,5 @@ preview	Title	Naslov
 	{n} h ago	prije {n} h
 	{n} days ago	prije {n} dana
 	There are copies of documents that were not saved.	Postoje kopije dokumenata koji nisu spremljeni.
+	The text is too narrow for this many columns. Choose fewer columns or make the margins smaller.	Tekst je preuzak za toliko stupaca. Odaberite manje stupaca ili smanjite margine.
+	Choose “Whole document”, or put the cursor in the main text, outside tables.	Odaberite „Cijeli dokument“ ili postavite kursor u glavni tekst, izvan tablica.

@@ -1577,9 +1577,10 @@ fn dialog_top_key(ctx: &egui::Context) -> egui::Id {
     in_this_window(ctx, "dialog_top")
 }
 
-/// What is kept of the open dialog, in this window: egui's temporary memory is shared by all of them, and each has a dialog
-/// of its own, or none.
-fn in_this_window(ctx: &egui::Context, what: &'static str) -> egui::Id {
+/// Where `what` is kept for this window alone: egui's temporary memory is shared by all of them, and each has a dialog of its
+/// own, or none, and fields of its own. What is being typed or dragged is kept under one of these, or another window that shows
+/// the same field forgets it. Not to be called while the context is locked (`data_mut`).
+pub(crate) fn in_this_window(ctx: &egui::Context, what: impl std::hash::Hash + std::fmt::Debug) -> egui::Id {
     egui::Id::unique(what).with(ctx.viewport_id().0)
 }
 

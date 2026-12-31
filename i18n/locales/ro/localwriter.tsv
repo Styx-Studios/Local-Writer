@@ -2844,3 +2844,5 @@ preview	Title	Titlu
 	{n} h ago	acum {n} h
 	{n} days ago	acum {n} zile
 	There are copies of documents that were not saved.	Există copii ale unor documente care nu au fost salvate.
+	The text is too narrow for this many columns. Choose fewer columns or make the margins smaller.	Textul este prea îngust pentru atâtea coloane. Alegeți mai puține coloane sau micșorați marginile.
+	Choose “Whole document”, or put the cursor in the main text, outside tables.	Alegeți „Tot documentul” sau puneți cursorul în textul principal, în afara tabelelor.

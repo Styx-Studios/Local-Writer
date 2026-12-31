@@ -2097,3 +2097,5 @@
 	less than a minute ago	不到一分鐘前
 	{n} days ago	{n} 天前
 	There are copies of documents that were not saved.	有未儲存文件的複本。
+	The text is too narrow for this many columns. Choose fewer columns or make the margins smaller.	文字寬度不足以容納這麼多欄。請減少欄數或縮小邊界。
+	Choose “Whole document”, or put the cursor in the main text, outside tables.	請選擇「整份文件」，或將游標放在表格之外的本文中。

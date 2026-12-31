@@ -139,7 +139,7 @@ fn draft_box(
     multiline: bool,
     label: egui::Id,
 ) -> Option<String> {
-    let key = egui::Id::unique(key);
+    let key = crate::dialogs::in_this_window(ui.ctx(), key);
     let mut text = ui.data(|d| d.get_temp::<String>(key)).unwrap_or_else(|| current.to_string());
     let edit = if multiline { egui::TextEdit::multiline(&mut text).desired_rows(5) } else { egui::TextEdit::singleline(&mut text) };
     let r = ui.add_enabled(enabled, edit.desired_width(f32::INFINITY)).labelled_by(label);

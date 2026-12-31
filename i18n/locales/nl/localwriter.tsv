@@ -2481,3 +2481,5 @@ preview	Title	Titel
 	{n} h ago	{n} uur geleden
 	{n} days ago	{n} dagen geleden
 	There are copies of documents that were not saved.	Er zijn kopieën van documenten die niet zijn opgeslagen.
+	The text is too narrow for this many columns. Choose fewer columns or make the margins smaller.	De tekst is te smal voor zoveel kolommen. Kies minder kolommen of maak de marges kleiner.
+	Choose “Whole document”, or put the cursor in the main text, outside tables.	Kies ‘Hele document’ of plaats de invoercursor in de hoofdtekst, buiten tabellen.

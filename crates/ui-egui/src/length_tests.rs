@@ -329,6 +329,6 @@ fn columns_that_cannot_fit_keep_the_dialog_open() {
     h.get_by_role_and_label(Role::Button, "OK").click();
     h.run_steps(4);
     assert_eq!(h.state().dialog.as_ref().map(Dialog::name), Some("columns"));
-    assert!(h.query_all_by_label_contains("wider than the text").next().is_some(), "the dialog says why");
+    assert!(h.query_all_by_label_contains("too narrow for this many columns").next().is_some(), "the dialog says why");
     unchanged(&h, &before, "refused");
 }

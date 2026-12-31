@@ -101,6 +101,8 @@ changing anything:** the rules below are the summary, not the whole.
 - **A length field is `DragValue::length(points, unit)`** (`options.rs`): its limits are in points, whatever the interface unit is, and hold
   for what is typed or dragged. A length the document already has outside them stays: egui clamps it by default and calls that a
   change, so showing the field would edit the document. `length_tests.rs` goes through every unit.
+- **What is being typed or dragged is kept under `dialogs::in_this_window(ctx, …)`**, never a bare `Id::unique`: egui's memory is one for
+  all windows, and another one that shows the same field would erase it or take it.
 - **Search (`Alt+Q`)** lists a command's whole name first, then what can run now, then the rest (`commands_for`); accents don't count.
 - **Files with a password opened together are asked about one after the other** (`locked_files`), one at a time in the whole app,
   whichever window asks. A file leaves the queue when it is answered (`password_answered`): "Save changes?", another dialog or the

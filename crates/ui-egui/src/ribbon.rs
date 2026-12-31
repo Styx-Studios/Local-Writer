@@ -2119,7 +2119,7 @@ fn record_box(ui: &mut Ui, app: &mut WordApp) {
     let on = !app.session.merge.rows.is_empty();
     let shown = if on { (app.session.merge.record + 1).to_string() } else { String::new() };
     // The draft lives in temp memory while typing (frame-local text would lose keystrokes).
-    let key = egui::Id::unique("merge_record_box");
+    let key = crate::dialogs::in_this_window(ui.ctx(), "merge_record_box");
     let mut text = ui.data(|d| d.get_temp::<String>(key)).unwrap_or_else(|| shown.clone());
     let r = ui.add_enabled(on, egui::TextEdit::singleline(&mut text).desired_width(36.0).align(egui::Align2::CENTER_TOP));
     let r = r.on_hover_text(tl!("Go to Record"));
@@ -2877,7 +2877,7 @@ fn picture_format(app: &mut WordApp, ui: &mut Ui) {
                     ));
                     // While typing, the field reports each keystroke as a change; only a new
                     // value (Enter, Tab, a click elsewhere, a drag) resizes, and Esc cancels.
-                    let cancelled = esc_cancelled(ui, &r, egui::Id::unique(("picture_size_field", key)));
+                    let cancelled = esc_cancelled(ui, &r, crate::dialogs::in_this_window(ui.ctx(), ("picture_size_field", key)));
                     if r.changed() && v != was && !cancelled {
                         if r.dragged() && !r.drag_started() {
                             app.session.join_next_undo();
@@ -2916,7 +2916,7 @@ fn picture_format(app: &mut WordApp, ui: &mut Ui) {
                 ui.label(egui::RichText::new(tl!("Alt:")).small());
                 // Frame-local buffers lose keystrokes; keep the draft in egui temp memory keyed
                 // by picture (same pattern as the comment editor in panes.rs).
-                let key = egui::Id::unique(("picture_alt", media.clone(), off));
+                let key = crate::dialogs::in_this_window(ui.ctx(), ("picture_alt", media.clone(), off));
                 let mut alt = ui.data(|d| d.get_temp::<String>(key)).unwrap_or_else(|| alt0.clone());
                 let r = ui.add(egui::TextEdit::singleline(&mut alt).desired_width(120.0).hint_text(tl!("Alt text")));
                 if r.changed() {
@@ -3072,8 +3072,7 @@ fn cell_size_boxes(ui: &mut Ui, app: &mut WordApp) {
         let mut out = None;
         // What is being typed for this cell. The table takes each keystroke and can hold another size (a column has at
         // least 6 pt, and the 1 of 160 mm is less): read back, that size would replace the text in the middle of it.
-        // All windows share this memory, and each has a field of its own.
-        let key = egui::Id::unique(("cell_size_field", label)).with(ui.ctx().viewport_id().0);
+        let key = crate::dialogs::in_this_window(ui.ctx(), ("cell_size_field", label));
         let typed = ui.data(|d| d.get_temp::<(Cell, f32)>(key)).filter(|(of, _)| *of == cell).map(|(_, v)| v);
         crate::widgets::row(ui, |ui| {
             let name = ui.add_sized(vec2(48.0, 18.0), egui::Label::new(egui::RichText::new(tl!(label)).small()));

@@ -16,9 +16,9 @@ use localwriter_layout::display::paint_for;
 use crate::WordApp;
 use crate::theme::Tokens;
 
-/// Stable storage id for a fill drag's undo mark.
-fn mark_id() -> Id {
-    Id::unique("format_shape.drag_mark")
+/// Stable storage id for a fill drag's undo mark: the drag is of one window, and the others draw while it goes on.
+fn mark_id(ctx: &egui::Context) -> Id {
+    crate::dialogs::in_this_window(ctx, "format_shape.drag_mark")
 }
 
 /// Stable storage id for the gradient stop being edited.
@@ -29,7 +29,8 @@ fn stop_id() -> Id {
 /// Forgets a drag's undo mark: called while the pane is closed, so a drag cut short by closing
 /// it never merges later undo steps.
 pub fn forget_drag(ctx: &egui::Context) {
-    ctx.data_mut(|d| d.remove::<u64>(mark_id()));
+    let mark = mark_id(ctx);
+    ctx.data_mut(|d| d.remove::<u64>(mark));
 }
 
 /// The gradient a variation applied to the object at a position, and the colour it was built
@@ -71,9 +72,10 @@ pub(crate) fn current(app: &WordApp) -> Option<Option<Fill>> {
 /// Sets the selected shapes' fill. While `resp` is being dragged each change is applied and
 /// the drag becomes one undo step when the pointer is released.
 fn apply(app: &mut WordApp, ui: &Ui, fill: Option<&Fill>, resp: Option<&Response>) {
-    if resp.is_some_and(Response::dragged) && ui.data(|d| d.get_temp::<u64>(mark_id())).is_none() {
+    let mark_id = mark_id(ui.ctx());
+    if resp.is_some_and(Response::dragged) && ui.data(|d| d.get_temp::<u64>(mark_id)).is_none() {
         let mark = app.session.undo_mark();
-        ui.data_mut(|d| d.insert_temp(mark_id(), mark));
+        ui.data_mut(|d| d.insert_temp(mark_id, mark));
     }
     let _ = app.run("shape.fill", shape_fill::params(fill));
 }
@@ -81,10 +83,11 @@ fn apply(app: &mut WordApp, ui: &Ui, fill: Option<&Fill>, resp: Option<&Response
 /// The pane, while open.
 pub fn pane(app: &mut WordApp, ui: &mut Ui) {
     // A drag that applied as it went ends as one undo step.
+    let mark_id = mark_id(ui.ctx());
     if !ui.input(|i| i.pointer.any_down())
         && let Some(mark) = ui.data_mut(|d| {
-            let m = d.get_temp::<u64>(mark_id());
-            d.remove::<u64>(mark_id());
+            let m = d.get_temp::<u64>(mark_id);
+            d.remove::<u64>(mark_id);
             m
         })
     {
@@ -481,6 +484,30 @@ mod tests {
     use localwriter_doc::fill::Fill;
     use localwriter_doc::para::InlineObject;
     use serde_json::json;
+
+    /// A window with the pane closed forgets its own drag, not the one going on in another.
+    #[test]
+    fn a_drag_is_of_its_window() {
+        let ctx = egui::Context::default();
+        let other = egui::ViewportId::from_hash_of("other");
+        let pass = |window: egui::ViewportId, run: &dyn Fn(&egui::Context)| {
+            let mut raw = egui::RawInput { viewport_id: window, ..Default::default() };
+            raw.viewports.entry(window).or_default();
+            ctx.run_ui(raw, |ui| run(ui.ctx())).drop_without_applying_deltas();
+        };
+        let kept = |ctx: &egui::Context| {
+            let mark = super::mark_id(ctx);
+            ctx.data(|d| d.get_temp::<u64>(mark))
+        };
+        pass(egui::ViewportId::ROOT, &|ctx| {
+            let mark = super::mark_id(ctx);
+            ctx.data_mut(|d| d.insert_temp(mark, 7_u64));
+        });
+        pass(other, &|ctx| super::forget_drag(ctx));
+        pass(egui::ViewportId::ROOT, &|ctx| assert_eq!(kept(ctx), Some(7)));
+        pass(egui::ViewportId::ROOT, &|ctx| super::forget_drag(ctx));
+        pass(egui::ViewportId::ROOT, &|ctx| assert_eq!(kept(ctx), None));
+    }
 
     fn fill(app: &WordApp) -> Option<Fill> {
         match localwriter_engine::cmd::objects::selected(&app.session) {
