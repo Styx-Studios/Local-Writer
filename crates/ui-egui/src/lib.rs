@@ -721,6 +721,8 @@ pub struct WordApp {
     /// between, such as an Undo, starts a new one).
     pub(crate) info_editing: Option<(&'static str, u64)>,
     recovery_seen: bool,
+    /// The files that wait to ask for their password, by name with what opens them: one is asked about at a time.
+    locked_files: std::collections::VecDeque<(String, Value)>,
     /// The copies found at the start were looked at, once.
     recovery_told: bool,
     /// The window that says there are recovery copies, over the document that kept their page from opening.
@@ -884,6 +886,7 @@ impl WordApp {
             saves_in_flight: Vec::new(),
             font_generation: localwriter_fonts::FontDb::global().generation(),
             recovery_seen: false,
+            locked_files: Default::default(),
             recovery_told: false,
             recovery_notice: None,
             no_document: None,
@@ -1443,10 +1446,36 @@ impl WordApp {
         {
             let path = params.get("path").and_then(Value::as_str).unwrap_or("");
             let name = std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| path.to_string());
-            self.dialog = Some(dialogs::Dialog::Password { name, params, password: Default::default(), message: String::new() });
+            let file = (name, params);
+            // Opened again while it waits, it is asked about once.
+            let asked = matches!(&self.dialog, Some(dialogs::Dialog::Password { name, params, .. }) if *name == file.0 && *params == file.1);
+            if !asked && !self.locked_files.contains(&file) {
+                self.locked_files.push_back(file);
+            }
+            self.ask_for_a_password();
             return Ok(json!({"pending": "password"}));
         }
         r
+    }
+
+    /// Asks for the password of the next file that waits for one, unless something else is asked: several files can be opened
+    /// at once, and a dialog may be open as they are.
+    fn ask_for_a_password(&mut self) {
+        if self.dialog.is_none()
+            && self.colors.is_none()
+            && !self.file_dialog_open()
+            && !self.quit_requested
+            && let Some((name, params)) = self.locked_files.pop_front()
+        {
+            self.dialog = Some(dialogs::Dialog::Password { name, params, password: Default::default(), message: String::new() });
+        }
+    }
+
+    /// Another document takes the window, and its dialog goes. The file that a password was asked for is asked about again.
+    pub(crate) fn drop_dialog(&mut self) {
+        if let Some(dialogs::Dialog::Password { name, params, .. }) = self.dialog.take() {
+            self.locked_files.push_front((name, params));
+        }
     }
 
     /// Save before New/Open/Close (and the mailings that replace the document): true once the
@@ -2556,6 +2585,7 @@ impl WordApp {
         // A script, an agent or a later result may have made another document the active one.
         self.sync_document();
         let document = self.session.document_id();
+        self.ask_for_a_password();
         let typed = self.unsent_comments();
         self.session.set_unsent_comments(typed);
         self.session.recovery_tick();
@@ -2672,7 +2702,7 @@ impl WordApp {
         }
         if self.session.document_id() != before {
             self.autosave_path = None;
-            self.dialog = None;
+            self.drop_dialog();
             self.ui.backstage = false;
             self.canvas.want_focus = true;
         }
@@ -6114,6 +6144,51 @@ mod tests {
         b.dialog = None;
         b.run("file.encrypt", json!({"password": null})).unwrap();
         assert_eq!(prompt(&b), None, "null removes the password without asking");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Files opened at once, from the command line or dropped: each that has a password gets its question, one after the
+    /// other, whatever opens beside it and whatever dialog is open.
+    #[test]
+    fn every_file_with_a_password_is_asked_about() {
+        let dir = scratch("passwords");
+        for name in ["one", "two"] {
+            let mut s = Session::new(localwriter_doc::Document::from_text(name));
+            s.run("file.save", &json!({"path": dir.join(format!("{name}.docx")).to_string_lossy(), "password": "sesame"})).unwrap();
+        }
+        let open = docx_on_disk(&dir, "Signed contract");
+        let asked = |a: &WordApp| match &a.dialog {
+            Some(dialogs::Dialog::Password { name, .. }) => Some(name.clone()),
+            _ => None,
+        };
+        let ctx = egui::Context::default();
+        let frame = |a: &mut WordApp| ctx.run_ui(egui::RawInput::default(), |ui| a.logic(ui.ctx())).drop_without_applying_deltas();
+        for dialog in [None, Some("paragraph")] {
+            let mut a = app();
+            if let Some(name) = dialog {
+                a.dialog = dialogs::Dialog::open(name, &mut a);
+                assert!(a.dialog.is_some());
+            }
+            for path in ["one.docx", "one.docx", "two.docx", "two.docx"].map(|name| dir.join(name)) {
+                a.run("file.open", json!({"path": path.to_string_lossy()})).unwrap();
+            }
+            if dialog.is_some() {
+                assert_eq!(prompt(&a), dialog, "the open dialog stays");
+                frame(&mut a);
+                a.dialog = None;
+                frame(&mut a);
+            }
+            a.run("file.open", json!({"path": open.to_string_lossy()})).unwrap();
+            frame(&mut a);
+            assert!(body_text(&a).contains("Signed contract"));
+            assert_eq!(asked(&a).as_deref(), Some("one.docx"), "after {dialog:?}");
+            a.dialog = None;
+            frame(&mut a);
+            assert_eq!(asked(&a).as_deref(), Some("two.docx"), "after {dialog:?}");
+            a.dialog = None;
+            frame(&mut a);
+            assert!(a.dialog.is_none(), "nothing waits any more");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 
