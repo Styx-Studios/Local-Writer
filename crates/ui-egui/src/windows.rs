@@ -878,6 +878,8 @@ mod tests {
     thread_local! {
         /// What the test backend tells each viewport about itself (focus, close requests).
         static INFOS: RefCell<ViewportIdMap<ViewportInfo>> = RefCell::new(ViewportIdMap::default());
+        /// What each viewport last said to screen readers, when that is on.
+        static NODES: RefCell<HashMap<ViewportId, Vec<(egui::accesskit::NodeId, egui::accesskit::Node)>>> = RefCell::new(HashMap::new());
         /// Input events for each viewport's next pass.
         static EVENTS: RefCell<HashMap<ViewportId, Vec<egui::Event>>> = RefCell::new(HashMap::new());
         /// The viewports that drew in the last frame, in order.
@@ -908,6 +910,9 @@ mod tests {
         DRAWN.with(|d| d.borrow_mut().push(id));
         UPLOADS.with(|u| *u.borrow_mut() += out.textures_delta.set.len());
         IME.with(|i| i.borrow_mut().insert(id, out.platform_output.ime.clone()));
+        if let Some(update) = &out.platform_output.accesskit_update {
+            NODES.with(|n| n.borrow_mut().insert(id, update.nodes.clone()));
+        }
         for (v, o) in &out.viewport_output {
             COMMANDS.with(|c| c.borrow_mut().entry(*v).or_default().extend(o.commands.iter().cloned()));
         }
@@ -1211,6 +1216,13 @@ mod tests {
         hidden_frame(&ctx, &mut a);
         assert_eq!(prompt(&a), Some("saveChanges"));
         assert!(sent(ViewportId::ROOT, &ViewportCommand::Minimized(false)), "the question is where it can be answered");
+        // Put away again with its question, and closed again: it comes back as the first time.
+        frames(&ctx, &mut a, 2);
+        COMMANDS.with(|c| c.borrow_mut().clear());
+        INFOS.with(|i| i.borrow_mut().entry(ViewportId::ROOT).or_default().events.push(ViewportEvent::Close));
+        hidden_frame(&ctx, &mut a);
+        assert_eq!(prompt(&a), Some("saveChanges"));
+        assert!(sent(ViewportId::ROOT, &ViewportCommand::Minimized(false)), "the second close");
 
         // With two windows, the one closed is the one that asks, and the other stays in the taskbar.
         let ctx = backend();
@@ -1227,6 +1239,48 @@ mod tests {
         hidden_frame(&ctx, &mut a);
         assert_eq!((prompt(&a), text(&a).as_str()), (Some("saveChanges"), "Second"));
         assert!(sent(child, &ViewportCommand::Minimized(false)) && !sent(ViewportId::ROOT, &ViewportCommand::Minimized(false)));
+        COMMANDS.with(|c| c.borrow_mut().clear());
+        INFOS.with(|i| i.borrow_mut().entry(child).or_default().events.push(ViewportEvent::Close));
+        hidden_frame(&ctx, &mut a);
+        assert_eq!((prompt(&a), text(&a).as_str()), (Some("saveChanges"), "Second"));
+        assert!(sent(child, &ViewportCommand::Minimized(false)), "the second close");
+    }
+
+    /// Alt+F4 and the button of a window that is not the last: the text of the field in use there goes to its document,
+    /// which is asked about, as `Ctrl+W` does.
+    #[test]
+    fn the_close_of_one_window_takes_the_text_of_its_field() {
+        use egui::accesskit::{NodeId, Role};
+        let ctx = backend();
+        ctx.enable_accesskit();
+        let mut a = app("First");
+        frames(&ctx, &mut a, 2);
+        a.run("file.new", json!({})).unwrap();
+        a.run("insert.table", json!({"rows": 2, "cols": 2})).unwrap();
+        a.session.view.alt_text_pane = true;
+        frames(&ctx, &mut a, 3);
+        let child = a.active_viewport();
+        assert_ne!(child, ViewportId::ROOT);
+        let nodes = NODES.with(|n| n.borrow().get(&child).cloned()).expect("the window says what it has");
+        let says = |id: &NodeId| nodes.iter().any(|(n, node)| n == id && [node.label(), node.value()].contains(&Some("Title:")));
+        let field = nodes.iter().find(|(_, node)| node.role() == Role::TextInput && node.labelled_by().iter().any(says));
+        let bounds = field.and_then(|(_, node)| node.bounds()).expect("the field of the title");
+        let pos = egui::pos2(((bounds.x0 + bounds.x1) / 2.0) as f32, ((bounds.y0 + bounds.y1) / 2.0) as f32);
+        focus(child);
+        let modifiers = egui::Modifiers::NONE;
+        let press = |pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers };
+        for event in [egui::Event::PointerMoved(pos), press(true), press(false), egui::Event::Text("Prices".into())] {
+            EVENTS.with(|e| e.borrow_mut().entry(child).or_default().push(event));
+            frame(&ctx, &mut a);
+        }
+        assert_eq!(a.active_viewport(), child);
+        assert!(a.begun.field, "the field has the keyboard");
+        a.session.dirty = false;
+        INFOS.with(|i| i.borrow_mut().entry(child).or_default().events.push(ViewportEvent::Close));
+        frames(&ctx, &mut a, 4);
+        assert_eq!(prompt(&a), Some("saveChanges"));
+        assert!(serde_json::to_string(&a.session.doc).unwrap().contains("Prices"), "the text is in the document");
+        assert_eq!(a.window_count(), 2, "nothing closed yet");
     }
 
     /// Nothing to ask: the window goes, and none comes out of the taskbar.
