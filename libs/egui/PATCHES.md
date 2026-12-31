@@ -66,7 +66,7 @@ have their own numbers (`S<n>`), so they never collide with the upstream's `E<n>
 | S2 | 2026-12-23 | eframe, egui-winit | Windows: `App::on_session_end` when the user signs out or the system shuts down, followed by the save a close does, on disk before Windows gets its answer; needs winit W45. See below | not proposed | whole suite: work since the last autosave, and eframe's own storage, were lost at sign-out |
 | S3 | 2026-12-26 | egui | `TextEdit`: the undo history of one text never comes into another put behind the same id, and a password field drops its history when it loses the focus. See below | not proposed | whole suite: `Ctrl+Z` brought the text of the previous note, cell or entry, or a password, into the current one |
 | S4 | 2026-12-30 | egui | `DragValue`: showing a number, or passing through its text field, never stores the rounded number. See below | not proposed | whole suite: 75 pt shown as "2.65" cm became 75.12 pt by pressing `Tab` over the field |
-| S5 | 2026-12-31 | egui-winit | a paste shortcut that finds nothing to paste reaches the application as an ordinary key, and one held down pastes an image once. See below | not proposed | Writer, PDF, Raster, Vector: `Ctrl+V` of a copied object or of a copied picture file did nothing, and the application was not told |
+| S5 | 2026-12-31 | egui-winit | a paste shortcut that finds nothing to paste reaches the application as an ordinary key, and one held down pastes an image once. See below | not proposed | Writer, Raster, Vector: `Ctrl+V` of a copied object or of a copied picture file did nothing, and the application was not told. The PDF gains nothing until it handles `Event::PasteImage` and the press of V (it waits for the release) |
 
 ### S2: the end of the Windows session
 
