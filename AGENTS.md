@@ -114,13 +114,17 @@ changing anything:** the rules below are the summary, not the whole.
   field is another object's or is not drawn. A text goes to its place, selected or not, as its field loses the keyboard or is no longer
   drawn, and before a close, a save and the copy at the end of the session. One nobody types in for 10 seconds goes too, for the recovery
   copy, in the same step to undo; a number does not, as half of one is another size. While it waits, the document counts as changed.
-  `Esc` puts back what was there, with no step left. A text the document refuses stays in its field. A new field of this kind is a new
+  `Esc` puts back what was there, with no step left. A text the document refuses stays in its field, is offered again
+  by the next Enter there, by a save and by a close, and is told in the question about closing, where Save lets go of it. A new field of this kind is a new
   `Place`. The boxes of the ribbon that apply with Enter alone (font, size, record number) are not of this kind: left without Enter, they
   go back to what the document has.
 - **Nothing changes a document before it has what is typed in its fields**: a place is a position, and another change moves it.
   `WordApp::execute` gives it before every command (Undo, Repeat and macros are `.pure()` and still change the document, so there is no list
   of which). What goes to the `Session` without `execute` calls `give_typed` itself, and `every_way_around_execute_is_known` fails when
   a new one appears. The draft also keeps the `rev` it was typed over: with another one it is not written, and the status bar shows the text.
+- **What refuses a close and what asks about it are one function**, `WordApp::unsaved`: with two, a document that one counts and the other
+  does not can't be closed, and nothing says why. A command the question held back goes on by `go_on` or `go_on_saved`, never by
+  `execute_user`: they say over the page why it did not run. A field for a number is disabled with its command (`widgets::enabled`).
 - **Whether a field still has the keyboard is `widgets::keeps_keyboard`**, never `Response::has_focus`: that one is false while another
   window of the system is in front, and a draft dropped then is a text lost. In a test with windows, `focus(id)` tells the one that had
   the focus that it lost it, as the system does.
