@@ -2104,9 +2104,12 @@ mod tests {
         minimize(&[ViewportId::ROOT], true);
         frames(&ctx, &mut a, 2);
         COMMANDS.with(|c| c.borrow_mut().clear());
+        // In the same frame, as the windows draw: the new one has its viewport from the next.
+        a.windows.showing = true;
         a.run("file.new", json!({})).unwrap();
         a.run("text.insert", json!({"text": "Second"})).unwrap();
         a.run("file.close", json!({})).unwrap();
+        a.windows.showing = false;
         frames(&ctx, &mut a, 2);
         assert_eq!((prompt(&a), text(&a).as_str()), (Some("saveChanges"), "Second"));
         assert!(!sent(ViewportId::ROOT, &ViewportCommand::Minimized(false)));
