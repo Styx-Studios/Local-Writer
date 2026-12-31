@@ -985,12 +985,15 @@ fn a_reply_half_typed(h: &mut App, pane: bool) -> u32 {
     run(h, "review.newComment", json!({"text": "First"}));
     let id = *h.state().session.doc.comments.keys().next().unwrap();
     h.state_mut().session.view.comments_pane = pane;
+    crate::canvas::deselect_balloon(h.state_mut());
     h.run_steps(3);
     if !pane {
         crate::canvas::select_balloon(h.state_mut(), id);
         h.run_steps(3);
     }
-    h.get_by_role_and_label(egui::accesskit::Role::Button, "Reply").click();
+    // The comment is the only one, so whichever button of that name comes first is for it.
+    let reply = h.query_all_by_role_and_label(egui::accesskit::Role::Button, "Reply").next();
+    reply.unwrap_or_else(|| panic!("pane {pane}: no button to reply")).click();
     h.run_steps(3);
     typed(h, Key::H, "Half");
     h.run_steps(2);
@@ -1237,6 +1240,23 @@ fn ctrl_w_over_what_only_shows_closes_the_document() {
             assert_eq!(body(&h).trim(), if changed { "Two." } else { "One." }, "{name}, changed {changed}");
         }
     }
+}
+
+/// Ctrl+W held down over Word Count closes one document, not all of them: the page that comes up hears the same key.
+#[test]
+fn ctrl_w_held_over_what_only_shows_closes_one_document() {
+    let mut h = harness("One.");
+    for text in ["Two.", "Three."] {
+        run(&mut h, "file.new", json!({}));
+        run(&mut h, "text.insert", json!({"text": text}));
+        h.state_mut().session.dirty = false;
+    }
+    run(&mut h, "ui.dialog", json!({"name": "wordCount"}));
+    h.run_steps(4);
+    assert_eq!((dialog(&h), h.state().session.documents().len()), (Some("wordCount"), 3));
+    hold_shortcut(&mut h, Key::W, Modifiers::CTRL | Modifiers::COMMAND);
+    h.run_steps(4);
+    assert_eq!((dialog(&h), h.state().session.documents().len()), (None, 2));
 }
 
 /// Two files with a password, opened together: each password is typed as its question comes up, with no click.

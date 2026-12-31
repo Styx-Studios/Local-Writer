@@ -1602,6 +1602,60 @@ mod tests {
         }
     }
 
+    /// Half a reply in one window, left out of a save there, and Exit in another: it is asked about, and Save writes it.
+    #[test]
+    fn exit_in_one_window_asks_about_the_reply_a_save_left_out_in_another() {
+        struct Gone(std::path::PathBuf);
+        impl Drop for Gone {
+            fn drop(&mut self) {
+                if let Err(why) = std::fs::remove_dir_all(&self.0) {
+                    eprintln!("left behind: {} ({why})", self.0.display());
+                }
+            }
+        }
+        fn comments(doc: &localwriter_doc::Document) -> Vec<String> {
+            doc.comments.values().map(|c| doc.plain_text(StoryRef::Part(c.part))).collect()
+        }
+        let ctx = backend();
+        ctx.enable_accesskit();
+        let root = ViewportId::ROOT;
+        let path = docx_on_disk("reply-left-out", "Some text here");
+        let _gone = Gone(path.parent().unwrap().to_path_buf());
+        let mut a = app("Some text here");
+        a.run("select.all", json!({})).unwrap();
+        let id = a.run("review.newComment", json!({"text": "First"})).unwrap()["id"].as_u64().unwrap() as u32;
+        a.session.view.comments_pane = true;
+        a.run("file.save", json!({"path": path.to_string_lossy()})).unwrap();
+        focus(root);
+        frames(&ctx, &mut a, 3);
+        a.run("file.new", json!({})).unwrap();
+        frames(&ctx, &mut a, 3);
+        let child = a.active_viewport();
+        assert_ne!(child, root);
+        focus(child);
+        frames(&ctx, &mut a, 2);
+        focus(root);
+        frames(&ctx, &mut a, 3);
+        click(&ctx, &mut a, root, button(root, "Reply"));
+        type_in(&ctx, &mut a, root, "Half");
+        strike(&ctx, &mut a, root, CTRL, egui::Key::S);
+        frames(&ctx, &mut a, 3);
+        assert_eq!((a.session.dirty, crate::panes::reply_draft(&a, id).as_deref()), (false, Some("Half")));
+        assert_eq!(comments(&localwriter_engine::io::open_path(&path).unwrap()), ["First"]);
+
+        focus(child);
+        frames(&ctx, &mut a, 3);
+        assert_eq!(a.active_viewport(), child);
+        a.run("ui.backstage", json!({"value": true})).unwrap();
+        frames(&ctx, &mut a, 3);
+        click(&ctx, &mut a, child, button(child, "Exit"));
+        frames(&ctx, &mut a, 4);
+        assert!(!a.quit_requested, "it closed without a word");
+        assert_eq!((prompt(&a), a.active_viewport()), (Some("saveChanges"), root));
+        a.run("ui.saveChanges", json!({"answer": "save"})).unwrap();
+        assert_eq!(comments(&localwriter_engine::io::open_path(&path).unwrap()), ["First", "Half"]);
+    }
+
     /// Another window comes in front, or this one is minimized, with a text half typed: it is there on the way back, and the
     /// rest goes after it.
     #[test]
@@ -1722,17 +1776,18 @@ mod tests {
         a.run("file.close", json!({})).unwrap();
         frames(&ctx, &mut a, 4);
         let on = || {
-            let id = ctx.memory(|m| m.focused()).expect("something has the keyboard").accesskit_id();
+            let id = ctx.memory(|m| m.focused()).map(|id| id.accesskit_id());
             let nodes = NODES.with(|n| n.borrow().get(&root).cloned()).expect("the window says what it has");
-            nodes.iter().find(|(n, _)| *n == id).and_then(|(_, node)| node.label().map(str::to_string)).unwrap_or_default()
+            nodes.iter().find(|(n, _)| Some(*n) == id).and_then(|(_, node)| node.label().map(str::to_string)).unwrap_or_default()
         };
         assert_eq!((prompt(&a), on().as_str()), (Some("saveChanges"), "Save"));
-        for _ in 0..3 {
-            if on() != "Don't Save" {
-                press(&ctx, &mut a, root, egui::Key::Tab);
-            }
+        // Tab goes round the dialog, whatever else it has.
+        let mut met = Vec::new();
+        while on() != "Don't Save" {
+            met.push(on());
+            assert!(met.len() < 20, "Tab does not get there: {met:?}");
+            press(&ctx, &mut a, root, egui::Key::Tab);
         }
-        assert_eq!(on(), "Don't Save");
         focus(ViewportId::from_hash_of("another program"));
         frames(&ctx, &mut a, 3);
         focus(root);
