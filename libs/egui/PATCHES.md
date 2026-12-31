@@ -65,6 +65,7 @@ have their own numbers (`S<n>`), so they never collide with the upstream's `E<n>
 | S1 | 2026-11-19 (called E22 in the suite before the upstream took that number) | egui | the window title bar's close X paints the hover/press background (`weak_bg_fill`) like any other button | not proposed | suite shell (dialog X with hover) |
 | S2 | 2026-12-23 | eframe, egui-winit | Windows: `App::on_session_end` when the user signs out or the system shuts down, followed by the save a close does, on disk before Windows gets its answer; needs winit W45. See below | not proposed | whole suite: work since the last autosave, and eframe's own storage, were lost at sign-out |
 | S3 | 2026-12-26 | egui | `TextEdit`: the undo history of one text never comes into another put behind the same id, and a password field drops its history when it loses the focus. See below | not proposed | whole suite: `Ctrl+Z` brought the text of the previous note, cell or entry, or a password, into the current one |
+| S4 | 2026-12-30 | egui | `DragValue`: showing a number, or passing through its text field, never stores the rounded number. See below | not proposed | whole suite: 75 pt shown as "2.65" cm became 75.12 pt by pressing `Tab` over the field |
 
 ### S2: the end of the Windows session
 
@@ -199,6 +200,35 @@ without the focus, and right before the state is stored), `completion.rs` (`reco
 after the last change of focus the widget makes. A new way of editing the text outside `events` needs
 `feed_undoer` before and after it. The tests are `egui/tests/text_edit_undo.rs` (`cargo xtask libs` of
 local-app-template runs them); to build here, give cargo the vendored winit as in S2.
+
+### S4: seeing a number does not change it
+
+A `DragValue` shows its value rounded to the decimals of the screen. When its text field lost the focus, it read
+that text back and stored it, typed or not: with a `Tab` over it, a click in and out, or a dialog that focuses its
+first field.
+
+1. **An edit begins with a text and the exact value behind it** (`EditState::initial_text`, `initial_value`): when the
+   field gets the focus, and again whenever the value changes by something other than typing (an arrow key,
+   AccessKit, the application).
+2. **The first text stands for the exact value** (`EditState::store`, the only place that reads the text). Left as it
+   was, nothing is written and `changed()` is false; typed back after something else was stored on the way
+   (`update_while_editing(true)`), the exact value returns. Any other text is parsed and clamped as before. So a value
+   outside of a range with `clamp_existing_to_range(false)` is not clamped by being looked at either, and a text the
+   parser does not read back is fine as long as it is the first one. The parser is still called with the first text:
+   the one of craft-ui's `LocalizedDragValue` marks what it cannot read, and takes the mark off then. On purpose, and
+   as `LocalizedDragValue` does: typing the very text that is shown keeps the exact number too, so "2.65" typed over a
+   2.6458 shown as "2.65" stays 2.6458.
+3. **The text goes away as soon as the field is shown without the focus**, stored in that pass if the focus has just
+   left. (A field disabled during the edit still has the focus in the pass that disables it, so its text waits for the
+   next one.) The text used to stay after an `Escape`, and the next pass, where `lost_focus` is still true, stored it
+   (`update_while_editing(false)`); and after a field vanished with the focus, to come back in a later edit focused
+   through `Response::request_focus`.
+4. **The text is of the value that was stored**, which may not be the one AccessKit asked for (an integer truncates).
+
+The number beside a `Slider` and a `RangeSlider`, and the ones of the color picker, are `DragValue`s. Not changed: a
+`Slider` with `step_by` or a number of decimals, clamping always (the default), rounds the value it is given in every pass.
+
+**On a rebase.** The tests are `egui/tests/drag_value_text.rs` (run with the ones of S3).
 
 ## Local migration follow-ups (not yet committed)
 

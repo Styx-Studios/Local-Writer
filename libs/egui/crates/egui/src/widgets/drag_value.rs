@@ -41,6 +41,50 @@ struct EditState {
     /// If the value has changed since then it was changed by something other than
     /// this widget, and `text` is stale and must not be written back to the value.
     value: f64,
+
+    /// The text this edit began with: `initial_value` as it was shown, usually rounded.
+    initial_text: String,
+
+    /// The exact value behind `initial_text`.
+    initial_value: f64,
+}
+
+impl EditState {
+    /// An edit nobody has typed in yet, of `value` shown as `text`.
+    fn new(text: String, value: f64) -> Self {
+        Self {
+            initial_text: text.clone(),
+            text,
+            value,
+            initial_value: value,
+        }
+    }
+
+    /// Stores the number the text stands for, if it is one.
+    ///
+    /// The text the edit began with stands for the exact value it was made from, not for the
+    /// rounded number it shows: showing a value, or typing its text back, never changes it.
+    fn store(
+        &self,
+        get_set_value: &mut GetSetValue<'_>,
+        custom_parser: Option<&NumParser<'_>>,
+        range: &RangeInclusive<f64>,
+    ) {
+        // Asked for the first text too: a parser of the application may mark a text it cannot read,
+        // and has to hear that the text is a good one again.
+        let parsed_value = parse(custom_parser, &self.text);
+        if self.text == self.initial_text {
+            if get(get_set_value) != self.initial_value {
+                set(get_set_value, self.initial_value);
+            }
+        } else if let Some(parsed_value) = parsed_value {
+            // User edits always clamps:
+            set(
+                get_set_value,
+                clamp_value_to_range(parsed_value, range.clone()),
+            );
+        }
+    }
 }
 
 /// A numeric value that you can change by dragging the number. More compact than a [`crate::Slider`].
@@ -375,6 +419,9 @@ impl<'a> DragValue<'a> {
     ///
     /// Default: `true`.
     /// If `false`, the value will only be updated when user presses enter or deselects the value.
+    ///
+    /// Either way the text the edit began with stands for the exact value, not for the rounded one
+    /// it shows: leaving the field as it was, or typing that text back, keeps the value of before.
     #[inline]
     pub fn update_while_editing(mut self, update: bool) -> Self {
         self.format = self.format.update_while_editing(update);
@@ -516,6 +563,8 @@ impl Widget for DragValue<'_> {
 
         if old_value != value {
             set(&mut get_set_value, value);
+            // What was stored, which an integer truncates: the text below has to be of that number.
+            value = get(&mut get_set_value);
             ui.data_mut(|data| data.remove::<EditState>(id));
         }
 
@@ -529,34 +578,35 @@ impl Widget for DragValue<'_> {
 
         let text_style = ui.style().drag_value_text_style.clone();
 
-        if ui.memory(|mem| mem.lost_focus(id)) && !ui.input(|i| i.key_pressed(Key::Escape)) {
+        // Not `is_kb_editing`: a field disabled during the edit still has the focus in that pass, and
+        // its text is stored in the next one.
+        if !ui.memory(|mem| mem.has_focus(id)) {
+            // The edit is over, or the widget was away since the last one: either way the text goes,
+            // so that it is not taken for the text of a later edit, nor stored after an Escape
+            // (`lost_focus` is true for two passes, and the key is only pressed in the first).
             let edit_state = ui.data_mut(|data| data.remove_temp::<EditState>(id));
             // Ignore the text if the value was changed by something else while we were editing it,
             // or we would revert that change.
-            if let Some(value_text) = edit_state
-                .filter(|edit_state| edit_state.value == old_value)
-                .map(|edit_state| edit_state.text)
+            if let Some(edit_state) = edit_state
+                && edit_state.value == old_value
+                && ui.memory(|mem| mem.lost_focus(id))
+                && !ui.input(|i| i.key_pressed(Key::Escape))
             {
                 // We were editing the value as text last frame, but lost focus.
                 // Make sure we applied the last text value:
-                let parsed_value = parse(custom_parser.as_ref(), &value_text);
-                if let Some(mut parsed_value) = parsed_value {
-                    // User edits always clamps:
-                    parsed_value = clamp_value_to_range(parsed_value, range.clone());
-                    set(&mut get_set_value, parsed_value);
-                }
+                edit_state.store(&mut get_set_value, custom_parser.as_ref(), &range);
             }
         }
 
         let mut response = if is_kb_editing {
             // Keep editing the text from last frame, unless the value was changed by
             // something else in the meantime, in which case the text is stale.
-            let mut value_text = ui
+            let mut edit_state = ui
                 .data_mut(|data| data.remove_temp::<EditState>(id))
                 .filter(|edit_state| edit_state.value == old_value)
-                .map_or_else(|| value_text.clone(), |edit_state| edit_state.text);
+                .unwrap_or_else(|| EditState::new(value_text.clone(), value));
             let mut response = ui.add(
-                TextEdit::singleline(&mut value_text)
+                TextEdit::singleline(&mut edit_state.text)
                     .with_classes(classes)
                     .clip_text(clip_text)
                     .align(ui.layout().align2())
@@ -568,7 +618,7 @@ impl Widget for DragValue<'_> {
 
             // Select all text when the edit gains focus.
             if ui.memory_mut(|mem| mem.gained_focus(id)) {
-                select_all_text(ui, id, response.id, &value_text);
+                select_all_text(ui, id, response.id, &edit_state.text);
             }
 
             let update = if update_while_editing {
@@ -579,12 +629,7 @@ impl Widget for DragValue<'_> {
                 response.lost_focus() && !ui.input(|i| i.key_pressed(Key::Escape))
             };
             if update {
-                let parsed_value = parse(custom_parser.as_ref(), &value_text);
-                if let Some(mut parsed_value) = parsed_value {
-                    // User edits always clamps:
-                    parsed_value = clamp_value_to_range(parsed_value, range.clone());
-                    set(&mut get_set_value, parsed_value);
-                }
+                edit_state.store(&mut get_set_value, custom_parser.as_ref(), &range);
             }
             // The `TextEdit` reports every keystroke as a change, but the `DragValue`
             // has only changed if its value did, which is checked further down.
@@ -592,10 +637,7 @@ impl Widget for DragValue<'_> {
             response.flags.remove(crate::response::Flags::CHANGED);
             // Remember the value the text belongs to, so that next frame we can tell
             // whether the value was changed by us or by something else.
-            let edit_state = EditState {
-                text: value_text,
-                value: get(&mut get_set_value),
-            };
+            edit_state.value = get(&mut get_set_value);
             ui.data_mut(|data| data.insert_temp(id, edit_state));
             response
         } else {
