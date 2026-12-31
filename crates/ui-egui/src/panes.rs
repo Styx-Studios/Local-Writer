@@ -844,8 +844,9 @@ pub(crate) struct CommentDrafts {
     document: u64,
     edits: BTreeMap<u32, String>,
     replies: BTreeMap<u32, String>,
-    /// The comment whose reply is still being typed though its field let go of the keyboard, for a save: that save goes without it.
-    replying: Option<u32>,
+    /// The comment whose reply is still being typed though its field let go of the keyboard, for a save, and the window of the
+    /// field: that save goes without it.
+    replying: Option<(u32, u64)>,
 }
 
 impl CommentDrafts {
@@ -1037,8 +1038,9 @@ pub(crate) fn reply_editor(app: &mut WordApp, ui: &mut Ui, id: u32, font: Option
     }
     not_sent(ui, crate::widgets::keeps_keyboard(&r) || r.lost_focus() || !drafts(app).replies.contains_key(&id));
     // egui says in two passes that the keyboard went, and the save may still be asking where.
-    if r.lost_focus() && (app.lets_go_to_save() || drafts(app).replying == Some(id)) {
-        drafts(app).replying = Some(id);
+    let window = app.windows.shown();
+    if r.lost_focus() && (app.lets_go_to_save() || drafts(app).replying == Some((id, window))) {
+        drafts(app).replying = Some((id, window));
         return false;
     }
     if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
@@ -1049,9 +1051,11 @@ pub(crate) fn reply_editor(app: &mut WordApp, ui: &mut Ui, id: u32, font: Option
     r.lost_focus() && commit_reply(app, id).is_ok()
 }
 
-/// The save that a reply being typed was left out of is over: the next one has it, if the person left it by then.
+/// The save that a reply being typed was left out of is over: the next one has it, if the person left it by then. Not in
+/// another window on the same document, where nothing is being asked.
 pub(crate) fn reply_save_is_over(app: &mut WordApp) {
-    app.comment_drafts.replying = None;
+    let (shown, windows) = (app.windows.shown(), &app.windows);
+    app.comment_drafts.replying = app.comment_drafts.replying.filter(|(_, window)| *window != shown && windows.has(*window));
 }
 
 /// Post a pending reply draft to comment `id` (nothing when there is none or it is blank). The
@@ -1073,7 +1077,7 @@ pub(crate) fn commit_reply(app: &mut WordApp, id: u32) -> Result<(), String> {
 pub(crate) fn flush_comment_drafts(app: &mut WordApp) -> Result<(), String> {
     let (edits, replies): (Vec<u32>, Vec<u32>) = {
         let d = drafts(app);
-        (d.edits.keys().copied().collect(), d.replies.keys().copied().filter(|id| Some(*id) != d.replying).collect())
+        (d.edits.keys().copied().collect(), d.replies.keys().copied().filter(|id| d.replying.is_none_or(|(typing, _)| typing != *id)).collect())
     };
     let mut first = Ok(());
     for id in edits {

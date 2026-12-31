@@ -686,6 +686,41 @@ fn a_macro_has_a_description_only_where_it_finds_the_picture() {
     }
 }
 
+/// Half a reply in one of two windows on the document, the app's own list asking there where to save: the other window, with
+/// nothing to ask, does not send it.
+#[test]
+fn a_reply_left_out_of_a_save_is_not_sent_by_the_other_window() {
+    let ctx = backend();
+    ctx.enable_accesskit();
+    WIDTH.set(2560.0);
+    let (services, asked) = asking();
+    let mut a = WordApp::new(Session::new(Document::from_text("Text.")), services);
+    a.run("select.all", json!({})).unwrap();
+    a.run("review.newComment", json!({"text": "First"})).unwrap();
+    let id = *a.session.doc.comments.keys().next().unwrap();
+    a.run("view.newWindow", json!({})).unwrap();
+    frames(&ctx, &mut a, 3);
+    focus(WINDOW);
+    frames(&ctx, &mut a, 3);
+    assert_eq!((a.window_count(), a.active_viewport()), (2, WINDOW));
+    a.session.view.comments_pane = true;
+    frames(&ctx, &mut a, 3);
+    click(&ctx, &mut a, WINDOW, button(WINDOW, "Reply"));
+    frames(&ctx, &mut a, 3);
+    type_in(&ctx, &mut a, WINDOW, "Half");
+    assert_eq!(crate::panes::reply_draft(&a, id).as_deref(), Some("Half"));
+    strike(&ctx, &mut a, WINDOW, CTRL, Key::S);
+    frames(&ctx, &mut a, 3);
+    asked.borrow_mut().pop().expect("it asks where").send(Err("none here".into())).unwrap();
+    frames(&ctx, &mut a, 6);
+    assert!(a.file_browser.open.is_some());
+    let folder = docx_on_disk("reply-two-windows", "x");
+    a.run("file.save", json!({"path": folder.to_string_lossy()})).unwrap();
+    std::fs::remove_dir_all(folder.parent().unwrap()).unwrap();
+    assert_eq!(a.session.doc.comments.len(), 1, "half of it was sent");
+    assert_eq!(crate::panes::reply_draft(&a, id).as_deref(), Some("Half"));
+}
+
 /// Every place of the interface that reaches the session without [`WordApp::execute`], which gives what is typed first. A new
 /// one that may change a document has to do that itself (`give_typed`), and then be counted here.
 #[test]
