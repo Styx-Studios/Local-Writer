@@ -311,7 +311,14 @@ impl WordApp {
                 // otherwise dropped: a failed write (no permission, disk full, a bad path) left the
                 // Save As page sitting there with nothing to say why, since its own render loop
                 // skips the status bar while Backstage is open. `fail_save_as` reaches both.
-                let result = picked.map(|path| self.run("file.save", json!({"path": path})));
+                //
+                // The Save Changes prompt told of the texts that the document refused, and Save goes on without them: this
+                // save doesn't offer them again, as the one over the document's own file (`save_for_prompt`) doesn't.
+                let prompted = matches!(after, AfterSave::Continue { .. });
+                let result = picked.map(|path| {
+                    let params = json!({"path": path});
+                    if prompted { self.execute("file.save", params) } else { self.run("file.save", params) }
+                });
                 let saved = matches!(&result, Some(Ok(v)) if v.get("saved").and_then(Value::as_bool) == Some(true) || v.get("downloaded").is_some());
                 if saved {
                     self.ui.backstage = false;

@@ -190,6 +190,37 @@ fn every_answer_about_a_refused_text_is_followed() {
     }
 }
 
+/// A document that was never saved, with something to save: Save asks where, and once that is answered the document closes.
+/// The question told of the text already, and does not come back.
+#[test]
+fn a_refused_text_is_told_of_once_when_save_asks_where() {
+    for of in ALL {
+        for way in WAYS {
+            let what = format!("{of:?}, {way:?}");
+            let ctx = backend();
+            let (mut a, path) = refused(&ctx, of, "refused-save-as");
+            let picked = path.with_file_name("picked.docx");
+            let answer = picked.to_string_lossy().into_owned();
+            a.services.file_dialog = Some(Box::new(move |_| {
+                let (tx, rx) = std::sync::mpsc::channel();
+                tx.send(Ok(vec![answer.clone()])).unwrap();
+                rx
+            }));
+            (a.session.path, a.session.dirty) = (None, true);
+            let document = a.session.document_id();
+            close(&ctx, &mut a, way);
+            assert_eq!(prompt(&a), Some("saveChanges"), "{what}");
+            assert!(asked(&a).contains(shown_text(of)), "{what}");
+            click(&ctx, &mut a, WINDOW, button(WINDOW, "Save"));
+            frames(&ctx, &mut a, 4);
+            assert!(picked.is_file(), "{what}: it is saved");
+            assert_eq!(prompt(&a), None, "{what}: the same question again");
+            assert!(a.quit_requested || !a.has_document() || !a.session.is_open(document), "{what}: {:?}", a.status_msg);
+            std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+        }
+    }
+}
+
 /// Two documents, the other one answered first: the question about this one comes, and then the app quits.
 #[test]
 fn quitting_asks_about_each_document_in_turn() {
