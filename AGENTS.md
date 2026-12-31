@@ -147,6 +147,21 @@ changing anything:** the rules below are the summary, not the whole.
   event's pixels only when it finds none. Nothing pastes on the release of the key. Our old copy never goes in for files copied later.
 - **A held shortcut runs once**, but for what `keys::repeats` lists: moving, erasing, undo and redo, size and zoom.
 
+## Copying between documents (`crates/doc/src/carry.rs`, `refs.rs`)
+- **A paragraph names what its document keeps elsewhere** (a picture's key, a list, a style, a note, a comment, a revision, the parts of
+  a chart…), and the same name is something else in another document. So a `Fragment` carries what it uses, taken when it is copied
+  (`copy_range`, `fragment_of`; bytes are shared, not copied), and `Document::localize` settles it where it lands: what is missing goes
+  in under a free name. A style that is already there, by id or by name, is that document's.
+- **A new object or property that names something gets its call in `refs.rs`**, which lists every kind of object: the copy and the paste
+  both follow it. In `carry.rs` it is taken in `Take`, given its name here in `Settle`, and joined in `Carried::join` (the Spike).
+- **A command that pastes calls `paste::settle` before it changes the fragment** (`paste::insert` does it too: settling twice is harmless).
+  Never build a `Fragment` from blocks of a document by hand: without what it carries, its names are taken for the ones where it lands.
+- **Which document a copy is from is `Document::identity`**, not a file name: clones (Undo, a second window, a save under way) are the same
+  document, and one that starts its own life gets its own (`Session::set_document`, `DocState::new`). In its own document a copy brings
+  nothing: the same list, the same note; only what is gone since comes back.
+- A picture whose bytes are nowhere is left out, and the status bar says so. Headers and footers don't come with a section break, and
+  bookmarks go by name. Text alone is `text_in`: `copy_range` looks for all that the text uses.
+
 ## Saving as Markdown (`crates/engine/src/io/pictures.rs`)
 - The text only has paths, so the pictures go in a folder beside it with the file's name (`notes/image1.png` for `notes.md`). Nothing
   there is replaced: a file with the same bytes is used, any other keeps its name and the picture takes the next free one.
