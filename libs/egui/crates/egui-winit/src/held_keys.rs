@@ -612,6 +612,96 @@ mod tests {
     }
 
     #[test]
+    fn letting_go_of_ctrl_first_leaves_no_key_behind_a_pasted_event() {
+        for (text, image) in [(Some("a"), None), (None, Some(picture()))] {
+            let mut state = state_with_clipboard(text, image);
+            assert_eq!(v_key(&mut state, true, false).len(), 1, "{text:?}");
+            state.modifiers = Modifiers::NONE;
+            assert_eq!(v_key(&mut state, false, false), vec![], "{text:?}");
+            // A plain V afterwards is a letter, down and up, and pastes nothing.
+            for pressed in [true, false] {
+                assert_eq!(
+                    v_key(&mut state, pressed, false),
+                    vec![v_event(pressed, Modifiers::NONE)],
+                    "{text:?}"
+                );
+            }
+        }
+        // The same after a paste that came as the key.
+        let mut state = state_with_clipboard(None, None);
+        v_key(&mut state, true, false);
+        v_key(&mut state, false, false);
+        state.modifiers = Modifiers::NONE;
+        state.clipboard.fake.as_mut().unwrap().text = Some("late".to_owned());
+        for pressed in [true, false] {
+            assert_eq!(
+                v_key(&mut state, pressed, false),
+                vec![v_event(pressed, Modifiers::NONE)]
+            );
+        }
+    }
+
+    #[test]
+    fn every_paste_key_is_an_event_or_a_key() {
+        let mut keys = vec![(KeyCode::Paste, Key::Paste, Modifiers::NONE)];
+        if cfg!(target_os = "windows") {
+            keys.push((KeyCode::Insert, Key::Insert, Modifiers::SHIFT));
+        }
+        for (code, key, modifiers) in keys {
+            for text in [Some("a"), None] {
+                let mut state = state_with_clipboard(text, None);
+                state.modifiers = modifiers;
+                let mut events = Vec::new();
+                for pressed in [true, false] {
+                    state.key_input(physical(code), Some(key), pressed, false);
+                    events.extend(core::mem::take(&mut state.egui_input.events));
+                }
+                let as_key = |pressed| {
+                    state_key_event(key, crate::key_from_key_code(code), pressed, modifiers)
+                };
+                let expected = match text {
+                    Some(text) => vec![Event::Paste(text.to_owned())],
+                    None => vec![as_key(true), as_key(false)],
+                };
+                assert_eq!(events, expected, "{key:?}, {text:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn focus_lost_while_a_paste_key_is_down_ends_it() {
+        let mut state = state_with_clipboard(None, None);
+        assert_eq!(v_key(&mut state, true, false).len(), 1);
+        // What `WindowEvent::Focused(false)` does; egui lets go of its keys by itself.
+        state.held_keys.clear();
+        assert_eq!(v_key(&mut state, true, true), vec![], "still held");
+        assert_eq!(v_key(&mut state, false, false), vec![]);
+        assert_eq!(
+            v_key(&mut state, true, false),
+            vec![v_event(true, Modifiers::COMMAND)],
+            "pressed again"
+        );
+    }
+
+    #[test]
+    fn cut_and_copy_are_events_and_never_keys() {
+        for (code, key, event) in [
+            (KeyCode::KeyC, Key::C, Event::Copy),
+            (KeyCode::KeyX, Key::X, Event::Cut),
+        ] {
+            let mut state = state_with_clipboard(None, None);
+            for (pressed, repeat, events) in [
+                (true, false, vec![event.clone()]),
+                (true, true, vec![event]),
+                (false, false, vec![]),
+            ] {
+                state.key_input(physical(code), Some(key), pressed, repeat);
+                assert_eq!(core::mem::take(&mut state.egui_input.events), events);
+            }
+        }
+    }
+
+    #[test]
     fn unidentified_release_resets_only_ambiguous_keys() {
         let mut held = HeldKeys::default();
         let unknown = PhysicalKey::Unidentified(NativeKeyCode::Unidentified);
