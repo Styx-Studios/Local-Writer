@@ -4,8 +4,12 @@
 //! Each text is kept here with the object it is for, and never in the field: a press of the mouse on the page selects
 //! something else at once, while egui takes the keyboard from a field only as the button comes up, and by then the field is of
 //! another object or is not drawn at all. So a text goes to the object it was begun for, selected or not, as its field
-//! loses the keyboard, as the field is no longer drawn, before any other change to the document (which could move the
-//! object), and before a close, a save or a recovery copy.
+//! loses the keyboard, as the field is no longer drawn, and before anything else is done to the document.
+//!
+//! The object is known by its position, which is good only while the document is the one the field was drawn over. So whatever
+//! may change a document has the texts given first: [`WordApp::execute`] before every command, and the few that go to the
+//! [`Session`] without it (an agent's command for another document, Zotero, the assistant). A text whose document changed all
+//! the same is not written anywhere: the status bar says so, with the text.
 
 use egui::{Key, Response, ViewportId};
 use localwriter_doc::para::{InlineObject, OBJ};
@@ -16,7 +20,7 @@ use serde_json::{Value, json};
 use crate::WordApp;
 
 /// How long a text stays in its field alone, in milliseconds, once the person stops typing: from then on the document has it,
-/// and so does the next recovery copy. The time between those.
+/// and so does the next recovery copy. The time between those. Not a number: half of one is another size.
 const PAUSE: f64 = 10_000.0;
 
 /// What a field is for: where in the document its text goes.
@@ -47,12 +51,16 @@ impl Place {
         }
     }
 
+    fn is_number(&self) -> bool {
+        matches!(self, Place::PictureWidth(_) | Place::PictureHeight(_))
+    }
+
     /// The selection its command works on; `None` when what was there is gone.
     fn selection(&self, session: &Session) -> Option<Selection> {
         match self {
             Place::Object(pos) | Place::PictureWidth(pos) | Place::PictureHeight(pos) => {
                 let object = session.doc.para_at(pos)?.object_at(pos.off).filter(|o| o.is_drawing())?;
-                if !matches!(self, Place::Object(_)) && !matches!(object, InlineObject::Image { .. }) {
+                if self.is_number() && !matches!(object, InlineObject::Image { .. }) {
                     return None;
                 }
                 Some(Selection { anchor: pos.clone(), focus: Pos { off: pos.off + OBJ.len_utf8(), ..pos.clone() } })
@@ -66,17 +74,36 @@ impl Place {
         }
     }
 
-    /// Writes `text` there, as one step to undo, and leaves the selection as it is.
-    fn write(&self, session: &mut Session, text: &str) -> Result<(), CmdError> {
-        let Some((command, params)) = self.command(text) else { return Ok(()) };
-        let Some(there) = self.selection(session) else {
-            log::warn!("{command}: what was being described is gone, and the text with it");
-            return Ok(());
+    /// Whether the command would work there with the selection as it is.
+    fn selected(&self, session: &Session) -> bool {
+        match self {
+            Place::Object(pos) | Place::PictureWidth(pos) | Place::PictureHeight(pos) => {
+                localwriter_engine::cmd::objects::selected(session).is_some_and(|(at, _)| at == *pos)
+            }
+            Place::TableTitle(story, table) | Place::TableText(story, table) => {
+                let focus = &session.sel.focus;
+                focus.story == *story && focus.path.cell().is_some_and(|(at, _, _)| at == *table)
+            }
+        }
+    }
+
+    /// Writes `text` there, as one step to undo, and leaves the selection as it is. `Ok(false)` when what was there is gone.
+    /// It is not what Repeat repeats, and a macro being recorded has it only if it would find the same object.
+    fn write(&self, session: &mut Session, text: &str) -> Result<bool, CmdError> {
+        let Some((command, params)) = self.command(text) else { return Ok(true) };
+        let Some(there) = self.selection(session) else { return Ok(false) };
+        let last = session.last_command.clone();
+        let written = if self.selected(session) {
+            session.run(command, &params)
+        } else {
+            let here = std::mem::replace(&mut session.sel, there);
+            let recording = session.recording.take();
+            let written = session.run(command, &params);
+            (session.sel, session.recording) = (here, recording);
+            written
         };
-        let here = std::mem::replace(&mut session.sel, there);
-        let written = session.run(command, &params);
-        session.sel = here;
-        written.map(|_| ())
+        session.last_command = last;
+        written.map(|_| true)
     }
 }
 
@@ -96,8 +123,22 @@ struct Draft {
     drawn: (ViewportId, u64),
     /// When it was last changed.
     typed: f64,
+    /// The revision of the document that `place` is about.
+    rev: u64,
     /// The revision of the document that has what was given so far: what follows is of the same step to undo.
     given: Option<u64>,
+    /// The document had nothing to save before that step, and was not saved since.
+    clean: bool,
+    /// The document refused it as it is: it stays in its field, and is not offered again until it changes.
+    refused: bool,
+}
+
+/// How a text was taken by its document.
+enum Taken {
+    Written,
+    /// The document changed under it.
+    Lost,
+    Refused(CmdError),
 }
 
 impl Draft {
@@ -105,16 +146,112 @@ impl Draft {
     fn waits(&self) -> bool {
         self.text != self.now
     }
+
+    fn write(&mut self, session: &mut Session) -> Taken {
+        let before = session.rev();
+        if self.rev != before {
+            return Taken::Lost;
+        }
+        let (joins, saved) = (self.given == Some(before), !session.dirty);
+        if joins {
+            session.join_next_undo();
+        }
+        match self.place.write(session, &self.text) {
+            Ok(true) => {}
+            Ok(false) => return Taken::Lost,
+            Err(e) => return Taken::Refused(e),
+        }
+        if session.rev() != before {
+            self.given = Some(session.rev());
+            self.clean = if joins { self.clean && !saved } else { saved };
+        }
+        self.now.clone_from(&self.text);
+        Taken::Written
+    }
+
+    /// Esc: the document goes back to what it had, and to having nothing to save, when all it had since is this text.
+    fn put_back(&mut self, session: &mut Session) {
+        self.text.clone_from(&self.was);
+        // A macro has the text already, and needs the one that takes it back.
+        if self.waits() && self.given == Some(session.rev()) && session.recording.is_none() {
+            let saved = !session.dirty;
+            session.undo();
+            session.dirty = !self.clean || saved;
+            self.now.clone_from(&self.was);
+        }
+    }
 }
 
 /// The texts begun, in every window.
 #[derive(Default)]
-pub(crate) struct FieldDrafts(Vec<Draft>);
+pub(crate) struct FieldDrafts {
+    texts: Vec<Draft>,
+    /// What the status bar has to say.
+    said: Vec<String>,
+}
 
 impl FieldDrafts {
     /// Whether there is a text that `document` does not have yet.
     pub(crate) fn wait(&self, document: u64) -> bool {
-        self.0.iter().any(|d| d.document == document && d.waits())
+        self.texts.iter().any(|d| d.document == document && d.waits())
+    }
+
+    /// Runs `change`, which moves no object, on the document of text `at`: the others typed for that document are still good.
+    fn on_its_document<R>(&mut self, at: usize, session: &mut Session, change: impl FnOnce(&mut Draft, &mut Session) -> R) -> Option<R> {
+        let draft = self.texts.get_mut(at)?;
+        let document = draft.document;
+        // An error: the document has closed.
+        let (r, before, after) = session
+            .with_document(document, |s| {
+                let before = s.rev();
+                let r = change(draft, s);
+                (r, before, s.rev())
+            })
+            .ok()?;
+        for other in self.texts.iter_mut().filter(|d| d.document == document && d.rev == before) {
+            other.rev = after;
+        }
+        Some(r)
+    }
+
+    fn give(&mut self, at: usize, session: &mut Session) {
+        if !self.texts.get(at).is_some_and(|d| d.waits() && !d.refused) {
+            return;
+        }
+        match self.on_its_document(at, session, Draft::write) {
+            Some(Taken::Lost) => self.lose(at),
+            Some(Taken::Refused(e)) => {
+                self.said.push(crate::said(&e.to_string()));
+                if let Some(draft) = self.texts.get_mut(at) {
+                    draft.refused = true;
+                }
+            }
+            Some(Taken::Written) | None => {}
+        }
+    }
+
+    /// Text `at` has no place to go: the person is told, and has it to type again.
+    fn lose(&mut self, at: usize) {
+        let draft = self.texts.remove(at);
+        log::warn!("{:?}: the document changed under what was being typed", draft.place);
+        let why = tl!("The document changed before what you typed in a field could be kept. You had typed: {text}");
+        self.said.push(crate::i18n::fmt(why, &[("text", &draft.text)]));
+    }
+
+    /// Gives the texts that `which` picks to their documents.
+    fn give_those(&mut self, session: &mut Session, which: impl Fn(&Draft) -> bool) {
+        // From the last: one that is lost leaves the list.
+        for at in (0..self.texts.len()).rev() {
+            if self.texts.get(at).is_some_and(&which) {
+                self.give(at, session);
+            }
+        }
+    }
+
+    /// Gives every text that waits for the active document of `session`, about to change.
+    pub(crate) fn give_before(&mut self, session: &mut Session) {
+        let document = session.document_id();
+        self.give_those(session, |d| d.document == document);
     }
 }
 
@@ -124,120 +261,152 @@ fn pass(ctx: &egui::Context) -> (ViewportId, u64) {
 
 impl WordApp {
     fn field_draft(&self, field: &'static str, place: &Place) -> Option<usize> {
-        let document = self.session.document_id();
-        self.field_drafts.0.iter().position(|d| d.document == document && d.field == field && d.place == *place)
+        let (document, window) = (self.session.document_id(), self.windows.shown());
+        self.field_drafts.texts.iter().position(|d| d.document == document && d.window == window && d.field == field && d.place == *place)
     }
 
     /// What `field`, about to be drawn for `place`, shows: the text begun there, or `current`, what the document has.
     pub(crate) fn typed_in(&self, field: &'static str, place: &Place, current: &str) -> String {
-        let begun = self.field_draft(field, place).and_then(|i| self.field_drafts.0.get(i)).filter(|d| d.waits());
-        begun.map_or(current, |d| &d.text).to_string()
+        let begun = self.field_draft(field, place).and_then(|i| self.field_drafts.texts.get(i));
+        begun.filter(|d| d.waits() && d.rev == self.session.rev()).map_or(current, |d| &d.text).to_string()
     }
 
     /// After `field` was drawn as `r`, with `text` in it: keeps what is being typed, and gives it to the document as the
     /// field loses the keyboard. Esc puts back what was there.
     pub(crate) fn typed_in_field(&mut self, field: &'static str, place: &Place, r: &Response, text: &str, current: &str) {
+        let rev = self.session.rev();
+        let begun = self.field_draft(field, place);
+        if let Some(at) = begun.filter(|at| self.field_drafts.texts.get(*at).is_some_and(|d| d.waits() && d.rev != rev)) {
+            self.field_drafts.lose(at);
+            self.say_about_fields();
+        }
         let at = match self.field_draft(field, place) {
             Some(at) => at,
             None if r.changed() => {
                 let (document, window) = (self.session.document_id(), self.windows.shown());
                 let (was, now) = (current.to_string(), current.to_string());
                 let (place, drawn) = (place.clone(), pass(&r.ctx));
-                self.field_drafts.0.push(Draft { document, window, field, place, text: String::new(), was, now, drawn, typed: 0.0, given: None });
-                self.field_drafts.0.len() - 1
+                self.field_drafts.texts.push(Draft {
+                    document,
+                    window,
+                    field,
+                    place,
+                    text: current.to_string(),
+                    was,
+                    now,
+                    drawn,
+                    typed: 0.0,
+                    rev,
+                    given: None,
+                    clean: false,
+                    refused: false,
+                });
+                self.field_drafts.texts.len() - 1
             }
             None => return,
         };
-        let Some(draft) = self.field_drafts.0.get_mut(at) else { return };
-        if r.changed() || !draft.waits() {
+        let Some(draft) = self.field_drafts.texts.get_mut(at) else { return };
+        if !draft.waits() {
+            // The person sees the field over the document as it is.
+            draft.rev = rev;
             draft.text = text.to_string();
         }
         if r.changed() {
+            draft.text = text.to_string();
             draft.typed = crate::now_ms();
+            draft.refused = false;
         }
         draft.now = current.to_string();
         draft.drawn = pass(&r.ctx);
         if crate::widgets::keeps_keyboard(r) {
             return;
         }
-        let mut draft = self.field_drafts.0.remove(at);
         if r.lost_focus() && r.ctx.input(|i| i.key_pressed(Key::Escape)) {
-            draft.text.clone_from(&draft.was);
+            let _ = self.field_drafts.on_its_document(at, &mut self.session, Draft::put_back);
         }
-        self.give(&mut draft);
+        self.field_drafts.give(at, &mut self.session);
+        // One that was refused stays in its field.
+        self.field_drafts.texts.retain(|d| d.waits() || d.drawn != pass(&r.ctx) || d.field != field || d.place != *place);
+        self.say_about_fields();
     }
 
     /// `field` has another value now, which the document takes at once: what was begun in it is over.
     pub(crate) fn forget_typed(&mut self, field: &'static str, place: &Place) {
         if let Some(at) = self.field_draft(field, place) {
-            self.field_drafts.0.remove(at);
+            self.field_drafts.texts.remove(at);
         }
     }
 
-    fn give(&mut self, draft: &mut Draft) {
-        if !draft.waits() || !self.session.is_open(draft.document) {
-            return;
+    /// The status bar says what became of a text that its document did not take.
+    pub(crate) fn say_about_fields(&mut self) {
+        for said in std::mem::take(&mut self.field_drafts.said) {
+            self.status(said);
         }
-        let given = self.session.with_document(draft.document, |session| {
-            if draft.given == Some(session.rev()) {
-                session.join_next_undo();
-            }
-            draft.place.write(session, &draft.text)?;
-            Ok(session.rev())
-        });
-        match given.and_then(|r| r) {
-            Ok(rev) => draft.given = Some(rev),
-            Err(e) => self.status(e.to_string()),
-        }
-        draft.now.clone_from(&draft.text);
     }
 
     /// As the drawn window's pass ends: the texts whose field is not on the screen any more go to the document.
     pub(crate) fn give_left_fields(&mut self, ctx: &egui::Context) {
-        if self.field_drafts.0.is_empty() {
+        let (window, pass) = (self.windows.shown(), pass(ctx));
+        let windows = &self.windows;
+        let gone = |d: &Draft| !windows.has(d.window);
+        let left = |d: &Draft| if d.window == window { d.drawn != pass } else { gone(d) };
+        if !self.field_drafts.texts.iter().any(left) {
             return;
         }
-        let (window, pass) = (self.windows.shown(), pass(ctx));
-        let left = |d: &Draft| if d.window == window { d.drawn != pass } else { !self.windows.has(d.window) };
-        let (mut left, kept) = std::mem::take(&mut self.field_drafts.0).into_iter().partition::<Vec<_>, _>(left);
-        self.field_drafts.0 = kept;
-        for draft in &mut left {
-            self.give(draft);
-        }
-        if !left.is_empty() {
+        self.field_drafts.give_those(&mut self.session, left);
+        let before = self.field_drafts.texts.len();
+        self.field_drafts.texts.retain(|d| !left(d) || (d.waits() && !gone(d)));
+        if self.field_drafts.texts.len() != before {
             // The page and the title were drawn without it.
             ctx.request_repaint();
         }
+        self.say_about_fields();
     }
 
-    /// Gives every text that waits for `document` (`None`: for any) to it, before something that has to have them. A field
-    /// that is still in use goes on, with the document having what is in it.
+    /// Gives every text that waits for `document` (`None`: for any) to it, before something that has to have them or that may
+    /// change the document. A field that is still in use goes on, with the document having what is in it.
     pub(crate) fn give_typed(&mut self, document: Option<u64>) {
-        self.give_those(|d| document.is_none_or(|id| id == d.document));
+        self.field_drafts.give_those(&mut self.session, |d| document.is_none_or(|id| id == d.document));
+        self.say_about_fields();
     }
 
-    /// Gives the texts nobody has typed in for a while, for the recovery copies.
+    /// Gives the texts nobody has typed in for a while, for the recovery copies, and forgets those of a document that closed.
     pub(crate) fn give_paused(&mut self, ctx: &egui::Context) {
-        let now = crate::now_ms();
-        self.give_those(|d| now - d.typed >= PAUSE);
-        let next = self.field_drafts.0.iter().filter(|d| d.waits()).map(|d| d.typed + PAUSE - now).min_by(f64::total_cmp);
-        if let Some(wait) = next {
+        let (now, session) = (crate::now_ms(), &self.session);
+        self.field_drafts.texts.retain(|d| session.is_open(d.document));
+        self.field_drafts.give_those(&mut self.session, |d| !d.place.is_number() && now - d.typed >= PAUSE);
+        self.say_about_fields();
+        let waiting = self.field_drafts.texts.iter().filter(|d| d.waits() && !d.refused && !d.place.is_number());
+        if let Some(wait) = waiting.map(|d| d.typed + PAUSE - now).min_by(f64::total_cmp) {
             ctx.request_repaint_after(std::time::Duration::from_secs_f64(wait.max(0.0) / 1000.0));
         }
     }
 
-    fn give_those(&mut self, which: impl Fn(&Draft) -> bool) {
-        let mut drafts = std::mem::take(&mut self.field_drafts.0);
-        for draft in drafts.iter_mut().filter(|d| which(d)) {
-            self.give(draft);
-        }
-        self.field_drafts.0 = drafts;
+    /// `text` is being typed for `place` of the open document, in a field of the drawn window.
+    #[cfg(test)]
+    pub(crate) fn type_for_test(&mut self, place: Place, text: &str) {
+        let (document, window, rev) = (self.session.document_id(), self.windows.shown(), self.session.rev());
+        self.field_drafts.texts.push(Draft {
+            document,
+            window,
+            field: "pane",
+            place,
+            text: text.into(),
+            was: String::new(),
+            now: String::new(),
+            drawn: (ViewportId::ROOT, 0),
+            typed: crate::now_ms(),
+            rev,
+            given: None,
+            clean: false,
+            refused: false,
+        });
     }
 
     /// The person stopped typing long ago.
     #[cfg(test)]
     pub(crate) fn pause_typing(&mut self) {
-        for draft in &mut self.field_drafts.0 {
+        for draft in &mut self.field_drafts.texts {
             draft.typed -= PAUSE;
         }
     }

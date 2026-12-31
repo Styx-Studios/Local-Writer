@@ -1405,6 +1405,7 @@ fn delete_surrounding_common(app: &mut WordApp, before: usize, after: usize, uni
         refuse_ime_request(app);
         return;
     }
+    app.give_typed(Some(app.session.document_id()));
     let join = app.session.typing_open();
     let props = app.session.typing_props();
     let original = app.session.sel.clone();

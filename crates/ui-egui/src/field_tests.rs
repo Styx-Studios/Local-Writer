@@ -10,6 +10,7 @@ use serde_json::json;
 use super::tests::{
     CTRL, WIDTH, app, backend, button, click, docx_on_disk, field, focus, frame, frames, middle, press, prompt, strike, text, type_in,
 };
+use crate::field_drafts::Place;
 use crate::{Services, WordApp};
 
 const WINDOW: ViewportId = ViewportId::ROOT;
@@ -280,11 +281,489 @@ fn esc_in_a_description_puts_back_the_one_before() {
             press(&ctx, &mut a, WINDOW, Key::Escape);
             frames(&ctx, &mut a, 3);
             assert_eq!(alt(&a, &pictures[0]), "A box", "{what}");
-            assert_eq!((a.session.undo_depth(), a.session.dirty), (undo + usize::from(paused), paused), "{what}");
+            assert_eq!((a.session.undo_depth(), a.session.dirty), (undo, false), "{what}: as if nothing had been typed");
             assert_eq!(selected(&a).as_ref(), Some(&pictures[0]), "{what}");
         }
     }
+    // The file has the text that Esc takes back: there is something to save.
+    let ctx = backend();
+    let (mut a, pictures) = two_pictures(&ctx, Services::default());
+    click(&ctx, &mut a, WINDOW, alt_field(true));
+    type_in(&ctx, &mut a, WINDOW, "tea");
+    a.pause_typing();
+    frames(&ctx, &mut a, 2);
+    a.session.dirty = false;
+    press(&ctx, &mut a, WINDOW, Key::Escape);
+    assert_eq!((alt(&a, &pictures[0]).as_str(), a.session.dirty), ("", true));
 }
+
+/// The descriptions of the objects of the document, in order.
+fn alts(a: &WordApp) -> Vec<String> {
+    let doc = &a.session.doc;
+    let paragraphs = doc.para_paths(StoryRef::Body).into_iter().filter_map(|path| doc.para(StoryRef::Body, &path));
+    paragraphs.flat_map(|p| p.object_offsets().into_iter().map(|off| p.object_at(off).unwrap().alt_text().to_string())).collect()
+}
+
+/// Where the objects of the document are, in order.
+fn objects(a: &WordApp) -> Vec<Pos> {
+    let doc = &a.session.doc;
+    let paragraphs = doc.para_paths(StoryRef::Body).into_iter().filter_map(|path| Some((path.clone(), doc.para(StoryRef::Body, &path)?)));
+    paragraphs.flat_map(|(path, p)| p.object_offsets().into_iter().map(move |off| Pos::new(StoryRef::Body, path.clone(), off))).collect()
+}
+
+/// Enter at the start of the document: every object is one paragraph further down.
+fn a_line_before(a: &mut WordApp) {
+    a.session.run("caret.docStart", &json!({})).unwrap();
+    a.run("text.newParagraph", json!({})).unwrap();
+}
+
+fn toolbar(ctx: &egui::Context, command: &str) -> egui::Pos2 {
+    ctx.read_response(crate::chrome::qat_button_id(command)).expect("the button is there").rect.center()
+}
+
+/// Two pictures, each alone in its paragraph, one right after the other, the first selected with its pane.
+fn pictures_in_a_row(ctx: &egui::Context) -> (WordApp, [Pos; 2]) {
+    let (mut a, _) = two_pictures(ctx, Services::default());
+    a.session.run("select.all", &json!({})).unwrap();
+    a.session.run("text.delete", &json!({})).unwrap();
+    let mut png = Vec::new();
+    image::RgbaImage::new(100, 50).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+    let data = localwriter_engine::cmd::insert::base64_encode(&png);
+    for i in 0..2 {
+        if i > 0 {
+            a.session.run("text.newParagraph", &json!({})).unwrap();
+        }
+        a.session.run("insert.picture", &json!({"data": data})).unwrap();
+        a.session.run("caret.docEnd", &json!({})).unwrap();
+    }
+    a.session.reset_history();
+    let pictures = objects(&a);
+    assert_eq!(pictures, [Pos::body(0, 0), Pos::body(1, 0)]);
+    (a, pictures.try_into().unwrap())
+}
+
+/// Undo clicked with a text still in its field takes that text back, and nothing else: not what was done before it, whose
+/// undoing would move the pictures under it.
+#[test]
+fn undo_takes_back_what_is_in_the_field() {
+    // Something was written after the picture was put there; and a line was put before two pictures in a row.
+    for (what, at_start) in [("a paragraph", false), ("a line before", true)] {
+        for number in [false, true] {
+            let what = format!("{what}, number {number}");
+            let ctx = backend();
+            let (mut a, pictures) = pictures_in_a_row(&ctx);
+            if at_start {
+                a_line_before(&mut a);
+            } else {
+                a.run("text.insert", json!({"text": "Written"})).unwrap();
+            }
+            let picture = if at_start { pictures[1].clone() } else { pictures[0].clone() };
+            let (there, written, was) = (objects(&a), text(&a), size(&a, &picture));
+            select(&mut a, &picture);
+            frames(&ctx, &mut a, 4);
+            let field = if number { field(WINDOW, Role::SpinButton, "W:") } else { alt_field(true) };
+            click(&ctx, &mut a, WINDOW, field);
+            type_in(&ctx, &mut a, WINDOW, "2");
+            click(&ctx, &mut a, WINDOW, toolbar(&ctx, "edit.undo"));
+            frames(&ctx, &mut a, 3);
+            assert_eq!((alts(&a), size(&a, &picture)), (vec![String::new(); 2], was), "{what}: Undo");
+            assert_eq!((objects(&a), text(&a)), (there.clone(), written.clone()), "{what}: Undo took more than the text");
+            click(&ctx, &mut a, WINDOW, toolbar(&ctx, "edit.redo"));
+            frames(&ctx, &mut a, 3);
+            let given = if number { size(&a, &picture) != was } else { alt(&a, &picture) == "2" };
+            assert!(given && objects(&a) == there, "{what}: Redo, {:?} {:?}", alts(&a), size(&a, &picture));
+            click(&ctx, &mut a, WINDOW, toolbar(&ctx, "edit.undo"));
+            click(&ctx, &mut a, WINDOW, toolbar(&ctx, "edit.undo"));
+            frames(&ctx, &mut a, 3);
+            assert_eq!((alts(&a), a.session.undo_depth()), (vec![String::new(); 2], 0), "{what}: the step before");
+            assert_eq!(objects(&a), pictures, "{what}: both are where they were");
+            assert!(!text(&a).contains("Written"), "{what}");
+        }
+    }
+
+    // The picture was the last thing done, or nothing was.
+    for fresh in [true, false] {
+        let ctx = backend();
+        let (mut a, _) = two_pictures(&ctx, Services::default());
+        if fresh {
+            a.session.reset_history();
+        } else {
+            a.session.run("caret.docStart", &json!({})).unwrap();
+            a.run("insert.shape", json!({"kind": "rectangle"})).unwrap();
+        }
+        let (count, undo) = (alts(&a).len(), a.session.undo_depth());
+        frames(&ctx, &mut a, 4);
+        click(&ctx, &mut a, WINDOW, alt_field(true));
+        type_in(&ctx, &mut a, WINDOW, "A box");
+        click(&ctx, &mut a, WINDOW, toolbar(&ctx, "edit.undo"));
+        frames(&ctx, &mut a, 3);
+        assert_eq!((alts(&a), a.session.undo_depth()), (vec![String::new(); count], undo), "fresh {fresh}");
+        assert!(a.session.can_redo(), "fresh {fresh}: it can come back");
+    }
+}
+
+/// Redo clicked with a text in the field: the text stays, on its picture.
+#[test]
+fn redo_leaves_what_is_in_the_field_on_its_picture() {
+    let ctx = backend();
+    let (mut a, pictures) = pictures_in_a_row(&ctx);
+    a_line_before(&mut a);
+    a.run("edit.undo", json!({})).unwrap();
+    select(&mut a, &pictures[1]);
+    frames(&ctx, &mut a, 4);
+    let redo = toolbar(&ctx, "edit.redo");
+    click(&ctx, &mut a, WINDOW, alt_field(true));
+    type_in(&ctx, &mut a, WINDOW, "Second");
+    click(&ctx, &mut a, WINDOW, redo);
+    frames(&ctx, &mut a, 3);
+    assert_eq!((alts(&a), objects(&a)), (vec![String::new(), "Second".into()], pictures.to_vec()));
+}
+
+/// A shape in the second of three paragraphs, and "A box" being typed for it.
+fn a_box_described() -> WordApp {
+    let mut a = app("First");
+    a.run("text.newParagraph", json!({})).unwrap();
+    a.run("insert.shape", json!({"kind": "rectangle"})).unwrap();
+    let (at, _) = localwriter_engine::cmd::objects::selected(&a.session).unwrap();
+    a.run("caret.docEnd", json!({})).unwrap();
+    a.run("text.newParagraph", json!({})).unwrap();
+    a.run("text.insert", json!({"text": "Last"})).unwrap();
+    a.type_for_test(Place::Object(at), "A box");
+    a.session.dirty = false;
+    a
+}
+
+/// Whatever changes the document, edit or not, has what is in the fields given first, to the object it was typed for.
+#[test]
+fn nothing_changes_a_document_before_it_has_what_is_typed() {
+    type Act = fn(&mut WordApp);
+    let ways: [(&str, Act); 9] = [
+        ("edit.undo", |a| drop(a.run("edit.undo", json!({})).unwrap())),
+        ("edit.undoTo", |a| drop(a.run("edit.undoTo", json!({"count": 1})).unwrap())),
+        ("edit.repeat", |a| {
+            a.session.run("caret.docStart", &json!({})).unwrap();
+            a.session.last_command = Some(("text.newParagraph".into(), json!({})));
+            a.run("edit.repeat", json!({})).unwrap();
+            assert_eq!(objects(a)[0].path, Pos::body(2, 0).path, "it repeats the last command");
+            assert_eq!(a.session.last_command.as_ref().unwrap().0, "text.newParagraph");
+        }),
+        ("tools.macros", |a| {
+            a.session.macros.insert("m".into(), vec![("caret.docStart".into(), json!({})), ("text.newParagraph".into(), json!({}))]);
+            a.run("tools.macros", json!({"run": "m"})).unwrap();
+        }),
+        ("edit.replaceAll", |a| drop(a.run("edit.replaceAll", json!({"text": "First", "replace": "The first"})).unwrap())),
+        ("edit.paste", |a| {
+            a.session.run("caret.docStart", &json!({})).unwrap();
+            a.run("edit.paste", json!({"text": "One\nTwo\n"})).unwrap();
+        }),
+        ("an agent's command", |a| {
+            a.session.run("caret.docStart", &json!({})).unwrap();
+            a.execute("text.newParagraph", json!({})).unwrap();
+        }),
+        ("a dialog that fails", |a| {
+            crate::dialogs::one_step_for_test(a, vec![("text.insert", json!({"text": "x"})), ("no.such", json!({}))]).unwrap_err();
+        }),
+        ("a query", |a| drop(a.execute("review.wordCount", json!({})).unwrap())),
+    ];
+    for (what, act) in ways {
+        let mut a = a_box_described();
+        act(&mut a);
+        let undone = what.starts_with("edit.undo");
+        assert_eq!(alts(&a), [if undone { "" } else { "A box" }], "{what}");
+        assert!(text(&a).ends_with("Last"), "{what}: {}", text(&a));
+        assert!(!a.field_drafts.wait(a.session.document_id()), "{what}");
+        assert!(a.status_msg.as_ref().is_none_or(|(s, _)| !s.contains("A box")), "{what}: {:?}", a.status_msg);
+    }
+}
+
+/// An agent's commands for a document that is not the shown one, and the requests to close it.
+#[test]
+fn what_is_typed_counts_for_who_works_on_another_document() {
+    let ctx = egui::Context::default();
+    let ask = |a: &mut WordApp, params| {
+        let (request, _) = crate::control::ControlRequest::new("engine.execute", params);
+        crate::control::handle(a, &ctx, &request)
+    };
+    let begun = || {
+        let mut a = a_box_described();
+        let typed = a.session.document_id();
+        a.session.run("caret.docStart", &json!({})).unwrap();
+        a.session.run("file.new", &json!({})).unwrap();
+        a.sync_document();
+        assert_ne!(a.session.document_id(), typed);
+        assert!(a.field_drafts.wait(typed));
+        (a, typed)
+    };
+    let of = |a: &mut WordApp, doc: u64| {
+        let shown = a.session.document_id();
+        a.session.switch_document(doc).unwrap();
+        let said = alts(a);
+        a.session.switch_document(shown).unwrap();
+        said
+    };
+    let (mut a, typed) = begun();
+    drop(ask(&mut a, json!({"doc": typed, "command": "text.newParagraph"})));
+    assert_eq!(of(&mut a, typed), ["A box"]);
+
+    let (mut a, typed) = begun();
+    drop(ask(&mut a, json!({"doc": typed, "command": "file.close"})));
+    assert!(a.session.is_open(typed), "an agent closed it with the text in the field");
+    assert_eq!(of(&mut a, typed), ["A box"]);
+    drop(ask(&mut a, json!({"doc": typed, "command": "file.close", "params": {"force": true}})));
+    assert!(!a.session.is_open(typed));
+
+    let (mut a, typed) = begun();
+    a.windows.single();
+    a.handle_request(&json!({"close": true, "document": typed}));
+    assert!(a.session.is_open(typed), "a request closed it with the text in the field");
+}
+
+/// The assistant's answer goes in after what is typed.
+#[test]
+fn the_assistant_waits_for_what_is_typed() {
+    let mut a = a_box_described();
+    let (stream, _deltas, done) = localwriter_ai::Stream::by_hand();
+    a.ai.ask_for_test(stream);
+    let ctx = backend();
+    let show = |a: &mut WordApp| {
+        let out = ctx.run_ui(egui::RawInput::default(), |ui| crate::ai_ui::show(a, ui.ctx()));
+        out.drop_without_applying_deltas();
+    };
+    show(&mut a);
+    assert!(a.field_drafts.wait(a.session.document_id()), "nothing arrived yet");
+    done.send(Ok("An answer.".into())).unwrap();
+    show(&mut a);
+    assert_eq!(alts(&a), ["A box"]);
+}
+
+/// The document changed in a way that nobody foresaw, with a text in the field: the text goes nowhere, least of all to the
+/// object that is there now, and the status bar has it.
+#[test]
+fn a_text_whose_document_changed_under_it_is_not_written_elsewhere() {
+    for (what, drawn) in [("its field still there", true), ("something else selected", false)] {
+        let ctx = backend();
+        let (mut a, pictures) = pictures_in_a_row(&ctx);
+        a_line_before(&mut a);
+        select(&mut a, &pictures[1]);
+        frames(&ctx, &mut a, 4);
+        click(&ctx, &mut a, WINDOW, alt_field(true));
+        type_in(&ctx, &mut a, WINDOW, "The first");
+        // Not through the app: the second picture is where the first was.
+        assert!(a.session.undo());
+        if drawn {
+            select(&mut a, &pictures[1]);
+        }
+        frames(&ctx, &mut a, 3);
+        assert_eq!(alts(&a), ["", ""], "{what}");
+        let said = a.status_msg.clone().map(|(s, _)| s).unwrap_or_default();
+        assert!(said.contains("The first"), "{what}: {said}");
+        assert!(!a.field_drafts.wait(a.session.document_id()), "{what}");
+    }
+}
+
+/// A document that refuses the text leaves it in the field, and it is asked about.
+#[test]
+fn a_refused_text_stays_in_its_field() {
+    let ctx = backend();
+    let (mut a, pictures) = typing(&ctx, In::Pane, Services::default());
+    a.session.doc.settings.protection = Some("readOnly".into());
+    frames(&ctx, &mut a, 3);
+    let refused = a.status_msg.clone().map(|(s, _)| s);
+    assert!(refused.is_some(), "it is said");
+    a.status("Something else");
+    frames(&ctx, &mut a, 3);
+    assert_eq!(a.status_msg.clone().map(|(s, _)| s).as_deref(), Some("Something else"), "once");
+    assert_eq!((typed(&a, In::Pane, &pictures).as_str(), alt(&a, &pictures[0]).as_str()), ("ab", ""));
+    a.session.sel = Selection::caret(Pos::body(0, 0));
+    frames(&ctx, &mut a, 3);
+    assert!(a.has_unsaved_documents(), "nobody would be asked");
+    a.session.doc.settings.protection = None;
+    select(&mut a, &pictures[0]);
+    frames(&ctx, &mut a, 3);
+    click(&ctx, &mut a, WINDOW, alt_field(true));
+    press(&ctx, &mut a, WINDOW, Key::End);
+    type_in(&ctx, &mut a, WINDOW, "c");
+    let pos = place(&mut a, To::Blank, &pictures);
+    click(&ctx, &mut a, WINDOW, pos);
+    frames(&ctx, &mut a, 2);
+    assert_eq!(alt(&a, &pictures[0]), "abc");
+}
+
+/// Half of a number is another size: the pause does not send it.
+#[test]
+fn half_a_size_does_not_go_with_the_pause() {
+    let ctx = backend();
+    let (mut a, pictures) = two_pictures(&ctx, Services::default());
+    let was = size(&a, &pictures[0]);
+    click(&ctx, &mut a, WINDOW, field(WINDOW, Role::SpinButton, "W:"));
+    type_in(&ctx, &mut a, WINDOW, "1");
+    a.pause_typing();
+    frames(&ctx, &mut a, 3);
+    assert_eq!(size(&a, &pictures[0]), was);
+    assert!(a.field_drafts.wait(a.session.document_id()));
+    type_in(&ctx, &mut a, WINDOW, "2");
+    press(&ctx, &mut a, WINDOW, Key::Enter);
+    frames(&ctx, &mut a, 2);
+    let k = crate::options::unit().pt_per_unit();
+    assert!((size(&a, &pictures[0]).0 - 12.0 * k).abs() < 0.01, "{:?}", size(&a, &pictures[0]));
+}
+
+/// The same document in two windows, each with the pane of the same picture: what is typed in one is of that one, a step to
+/// undo in all, and Esc takes all of it back.
+#[test]
+fn a_document_in_two_windows_has_a_field_in_each() {
+    for number in [false, true] {
+        for esc in [false, true] {
+            let what = format!("number {number}, Esc {esc}");
+            let ctx = backend();
+            let (mut a, pictures) = two_pictures(&ctx, Services::default());
+            let was = size(&a, &pictures[0]);
+            a.run("view.newWindow", json!({})).unwrap();
+            frames(&ctx, &mut a, 3);
+            let second = a.active_viewport();
+            assert_ne!(second, WINDOW);
+            focus(second);
+            select(&mut a, &pictures[0]);
+            a.session.view.alt_text_pane = true;
+            a.run("ui.tab", json!({"tab": "Picture Format"})).unwrap();
+            frames(&ctx, &mut a, 4);
+            let undo = a.session.undo_depth();
+            let at = if number { field(second, Role::SpinButton, "W:") } else { middle(second, "field", |n| n.role() == Role::MultilineTextInput) };
+            click(&ctx, &mut a, second, at);
+            for typed in ["1", "2", "3"] {
+                type_in(&ctx, &mut a, second, typed);
+                frames(&ctx, &mut a, 2);
+                assert_eq!((alt(&a, &pictures[0]).as_str(), size(&a, &pictures[0]), a.session.undo_depth()), ("", was, undo), "{what}: still typing");
+            }
+            press(&ctx, &mut a, second, if esc { Key::Escape } else { Key::Tab });
+            frames(&ctx, &mut a, 3);
+            let given = if number { size(&a, &pictures[0]) != was } else { alt(&a, &pictures[0]) == "123" };
+            assert_eq!((given, a.session.undo_depth()), (!esc, undo + usize::from(!esc)), "{what}");
+        }
+    }
+}
+
+/// A text begun in each of two windows on the document: both go in, each where it is for.
+#[test]
+fn two_windows_on_a_document_do_not_lose_each_others_text() {
+    let mut a = app("First");
+    for _ in 0..2 {
+        a.run("insert.shape", json!({"kind": "rectangle"})).unwrap();
+        a.run("caret.docEnd", json!({})).unwrap();
+        a.run("text.newParagraph", json!({})).unwrap();
+    }
+    for (at, text) in objects(&a).into_iter().zip(["One", "Two"]) {
+        a.type_for_test(Place::Object(at), text);
+    }
+    a.give_typed(None);
+    assert_eq!(alts(&a), ["One", "Two"], "{:?}", a.status_msg);
+}
+
+/// A macro being recorded has the description when it is given to the selected picture, before what the person did next; one
+/// given with something else selected would go to that when the macro runs, so it is left out.
+#[test]
+fn a_macro_has_a_description_only_where_it_finds_the_picture() {
+    for elsewhere in [false, true] {
+        let ctx = backend();
+        let (mut a, pictures) = two_pictures(&ctx, Services::default());
+        a.run("tools.recordMacro", json!({"name": "m"})).unwrap();
+        click(&ctx, &mut a, WINDOW, alt_field(true));
+        type_in(&ctx, &mut a, WINDOW, "A blue square");
+        if elsewhere {
+            a.session.sel = Selection::caret(Pos::body(0, 0));
+            frames(&ctx, &mut a, 2);
+        }
+        a.run("caret.docEnd", json!({})).unwrap();
+        a.run("text.insert", json!({"text": "!"})).unwrap();
+        a.run("tools.recordMacro", json!({})).unwrap();
+        assert_eq!(alt(&a, &pictures[0]), "A blue square");
+        let steps: Vec<&str> = a.session.macros["m"].iter().map(|(id, _)| id.as_str()).collect();
+        let expected: &[&str] = if elsewhere { &["caret.docEnd", "text.insert"] } else { &["object.altText", "caret.docEnd", "text.insert"] };
+        assert_eq!(steps, expected, "elsewhere {elsewhere}");
+        select(&mut a, &pictures[1]);
+        a.run("tools.macros", json!({"run": "m"})).unwrap();
+        assert_eq!(alt(&a, &pictures[1]), if elsewhere { "" } else { "A blue square" });
+    }
+}
+
+/// Every place of the interface that reaches the session without [`WordApp::execute`], which gives what is typed first. A new
+/// one that may change a document has to do that itself (`give_typed`), and then be counted here.
+#[test]
+fn every_way_around_execute_is_known() {
+    // `ai_artifact`, `ai_edit` and `ai_ui` have it done by `First`; `field_drafts` is what does it.
+    let known = [
+        ("control.rs", 4),   // another document's command and its closing, and two that read
+        ("dialogs.rs", 3),   // `run_as_one_step`, and two reports that only read
+        ("documents.rs", 1), // the Start screen's own blank document
+        ("ink.rs", 2),       // finds ink
+        ("keys.rs", 2),      // the input method's edit in two halves
+        ("lib.rs", 6),       // `execute` itself, a save that failed, a request to close, AutoSave
+        ("printing.rs", 1),  // under `file.print`
+        ("windows.rs", 1),   // `file.close`, once it asked
+        ("zotero.rs", 1),
+    ];
+    let around = [
+        "session.run(",
+        "session.run_ime(",
+        "session.undo(",
+        "session.redo(",
+        "session.undo_steps(",
+        "session.restore(",
+        "session.set_document(",
+        "session.with_document(",
+        "session.close_document(",
+        "session.edit_snapshot(",
+        "session.touch(",
+        "&mut app.session,",
+        "&mut app.session)",
+        "&mut self.session,",
+        "&mut self.session)",
+        "session.doc =",
+    ];
+    let mut found = Vec::new();
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files: Vec<_> = std::fs::read_dir(folder).unwrap().map(|f| f.unwrap().path()).collect();
+    files.sort();
+    for file in files {
+        let name = file.file_name().unwrap().to_string_lossy().into_owned();
+        let own = ["ai_artifact.rs", "ai_edit.rs", "ai_ui.rs", "field_drafts.rs"].contains(&name.as_str());
+        if own || !name.ends_with(".rs") || name.ends_with("_tests.rs") || name.starts_with("tests_") {
+            continue;
+        }
+        let source = std::fs::read_to_string(&file).unwrap();
+        let lines: Vec<&str> = source.lines().collect();
+        let tests = lines.windows(2).position(|l| l[0] == "#[cfg(test)]" && l[1].contains("mod ") && l[1].ends_with('{'));
+        let production = &lines[..tests.unwrap_or(lines.len())];
+        let reads = |line: &str| READS.iter().any(|id| line.contains(&format!("session.run(\"{id}\"")));
+        let count = production.iter().filter(|l| !l.trim_start().starts_with("//") && around.iter().any(|w| l.contains(w)) && !reads(l)).count();
+        if count > 0 {
+            found.push((name, count));
+        }
+    }
+    assert_eq!(found.iter().map(|(name, n)| (name.as_str(), *n)).collect::<Vec<_>>(), known);
+}
+
+/// The commands that change no document (one moves the caret, one the ribbon), asked for while the window is drawn.
+const READS: [&str; 18] = [
+    "caret.set",
+    "developer.control",
+    "document.inspect",
+    "edit.find",
+    "equation.get",
+    "equation.structureActions",
+    "file.exportPng",
+    "file.info",
+    "format.state",
+    "layout.manualHyphenation",
+    "references.noteOptions",
+    "review.comments",
+    "review.suggestions",
+    "review.thesaurus",
+    "review.wordCount",
+    "select.range",
+    "styles.organizer",
+    "tools.customizeRibbon",
+];
 
 /// Where a shortcut about files is pressed.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -337,7 +816,7 @@ fn typed(a: &WordApp, of: In, pictures: &[Pos; 2]) -> String {
     match of {
         In::Pane | In::Ribbon => {
             let (field, now) = (if of == In::Pane { "pane" } else { "ribbon" }, alt(a, &pictures[0]));
-            a.typed_in(field, &crate::field_drafts::Place::Object(pictures[0].clone()), &now)
+            a.typed_in(field, &Place::Object(pictures[0].clone()), &now)
         }
         In::Find => match &a.dialog {
             Some(crate::dialogs::Dialog::Find { query, .. }) => query.clone(),
@@ -488,7 +967,9 @@ fn a_description_of_another_window_counts_until_its_document_closes() {
     let described = a.session.document_id();
     click(&ctx, &mut a, WINDOW, alt_field(true));
     type_in(&ctx, &mut a, WINDOW, "A blue square");
-    a.run("file.new", json!({})).unwrap();
+    // Another program opens a document: no command of this window gives the text.
+    a.session.run("file.new", &json!({})).unwrap();
+    a.sync_document();
     assert!(a.session.document_id() != described && !a.session.dirty);
     assert!(a.has_unsaved_documents(), "nobody would be asked");
     assert!(a.field_drafts.wait(described));

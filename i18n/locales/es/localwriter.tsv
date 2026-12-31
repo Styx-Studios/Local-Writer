@@ -2422,3 +2422,4 @@ preview	Title	Título
 	Advanced Properties…	Propiedades avanzadas…
 	View and edit the document's custom properties.	Ver y editar las propiedades personalizadas del documento.
 	This document is protected with a password.	Este documento está protegido con contraseña.
+	The document changed before what you typed in a field could be kept. You had typed: {text}	El documento cambió antes de que se pudiera guardar lo que escribió en un campo. Había escrito: {text}

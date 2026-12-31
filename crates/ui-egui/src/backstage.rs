@@ -1044,6 +1044,7 @@ mod tests {
             "View and edit the document's custom properties.",
             "The clipboard is empty.",
             "This document is protected with a password.",
+            "The document changed before what you typed in a field could be kept. You had typed: {text}",
         ];
         for code in ["pt-br", "es", "de", "fr", "it", "nl"] {
             let lang = crate::i18n::Lang::from_code(code).unwrap();

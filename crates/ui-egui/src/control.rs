@@ -183,10 +183,11 @@ fn handle_in(app: &mut WordApp, doc: u64, method: &str, p: &Value) -> Outcome {
             if id.starts_with("ui.") {
                 return err(format!("`{id}` works on the window: make the document active first (view.switchWindows {{\"id\": {doc}}})"));
             }
+            app.give_typed(Some(doc));
             // Close, with the same guard as the window's: unsaved changes need `force`.
             if id == "file.close" {
                 let force = params.get("force").and_then(Value::as_bool) == Some(true);
-                if !force && app.session.documents().iter().any(|d| d.id == doc && d.dirty) {
+                if !force && app.is_unsaved(doc) {
                     return err(UNSAVED);
                 }
                 return match app.session.close_document(doc) {

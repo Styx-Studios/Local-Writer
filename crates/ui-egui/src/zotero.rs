@@ -190,6 +190,7 @@ pub fn poll(app: &mut WordApp, ctx: &egui::Context) {
             let _ = p.reply.send(Err("Local Writer replaced the document this command started in".into()));
             continue;
         }
+        app.give_typed(Some(app.zotero.document));
         let rev = app.session.rev();
         let mut host = AppHost { ctx };
         let r = app.zotero.bridge.handle(&mut app.session, &mut host, &p.call);
@@ -345,6 +346,34 @@ mod tests {
         // One undo step.
         app.run("edit.undo", json!({})).unwrap();
         assert_eq!(app.session.doc.plain_text(StoryRef::Body), "Cite: ");
+    }
+
+    /// The description being typed for a picture goes to it before a citation moves it.
+    #[test]
+    fn a_citation_waits_for_what_is_typed_in_a_field() {
+        let (addr, server) = fake_zotero(vec![
+            json!(["Application_getActiveDocument", [3]]),
+            json!(["Document_insertField", [1, "ReferenceMark", 0]]),
+            json!(["Field_setCode", [1, 1, "ITEM CSL_CITATION {}"]]),
+            json!(["Field_setText", [1, 1, "(Doe, 2020)", false]]),
+            json!(["Document_complete", [1]]),
+        ]);
+        let mut app = WordApp::new(Session::new(Document::new()), Services::default());
+        app.run("insert.shape", json!({"kind": "rectangle"})).unwrap();
+        let (at, _) = localwriter_engine::cmd::objects::selected(&app.session).unwrap();
+        app.session.sel = localwriter_engine::Selection::caret(localwriter_doc::Pos::body(0, 0));
+        app.zotero.options.addr = addr;
+        let ctx = egui::Context::default();
+        app.ctx = Some(ctx.clone());
+        app.run("ui.zotero.addEditCitation", json!({})).unwrap();
+        app.type_for_test(crate::field_drafts::Place::Object(at.clone()), "A box");
+        pump(&mut app, &ctx, |a| a.zotero.busy.is_none());
+        server.join().unwrap();
+        let para = app.session.doc.para_at(&at).unwrap();
+        let said: Vec<&str> =
+            para.object_offsets().into_iter().map(|off| para.object_at(off).unwrap().alt_text()).filter(|t| !t.is_empty()).collect();
+        assert_eq!(said, ["A box"]);
+        assert!(app.status_msg.as_ref().is_none_or(|(s, _)| !s.contains("A box")), "{:?}", app.status_msg);
     }
 
     #[test]

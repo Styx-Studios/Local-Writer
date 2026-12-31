@@ -1194,6 +1194,8 @@ impl WordApp {
             self.status(e.clone());
             return Err(e);
         }
+        // Any command: many that are not edits change the document (Undo, Repeat, a macro, an older version).
+        self.give_typed(Some(self.session.document_id()));
         if let Some(r) = self.ui_command(id, &params) {
             return r;
         }
@@ -1279,10 +1281,6 @@ impl WordApp {
             return Ok(json!({"downloaded": name, "bytes": bytes.len()}));
         }
         let document = self.session.document_id();
-        // A change can move what a text still in its field is for.
-        if self.session.registry.get(id).is_some_and(|c| c.mutates) {
-            self.give_typed(Some(document));
-        }
         let body_epoch = self.session.ime_body_epoch();
         let math_session = self.session.math.as_ref().map(|m| m.session);
         let composing_before = !self.canvas.ime_preedit.is_empty();
@@ -1861,8 +1859,8 @@ impl WordApp {
             return;
         }
         if req.get("close").is_some() {
-            let dirty = self.session.documents().iter().any(|d| d.id == document && d.dirty);
-            if dirty {
+            self.give_typed(Some(document));
+            if self.is_unsaved(document) {
                 log::warn!("not closing document {document}: it has unsaved changes");
             } else if let Err(e) = self.session.close_document(document) {
                 log::warn!("closing document {document}: {e}");

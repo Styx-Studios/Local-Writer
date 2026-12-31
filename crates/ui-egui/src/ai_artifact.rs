@@ -133,8 +133,8 @@ impl Artifact {
     }
 
     /// What arrived since the last frame, applied once the answer is whole. Returns the message the
-    /// status bar shows when a document was written.
-    pub fn poll(&mut self, session: &mut Session) -> Option<String> {
+    /// status bar shows when a document was written. `first` runs before anything is written.
+    pub fn poll(&mut self, session: &mut Session, first: crate::ai_ui::First) -> Option<String> {
         let stream = self.stream.as_ref()?;
         let (pieces, done) = stream.poll();
         for piece in pieces {
@@ -163,6 +163,7 @@ impl Artifact {
             }
         };
         let kind = kind_of(&request);
+        first(session);
         match apply(session, kind, &outcome) {
             Ok(copy) => Some(match copy {
                 Some(path) => i18n::fmt(tl!("The AI wrote the copy beside the original: {name}"), &[("name", &name_of(&path))]),

@@ -96,6 +96,9 @@ impl Default for AiState {
     }
 }
 
+/// What has to be done to the document before the assistant changes it.
+pub(crate) type First<'a> = &'a mut dyn FnMut(&mut Session);
+
 impl AiState {
     /// The person's connections file and keychain from now on: the app's start calls it
     /// ([`crate::WordApp::use_system`]), a test never.
@@ -189,8 +192,8 @@ impl AiState {
     }
 
     /// What arrived since the last frame. Called once per frame from the app's own loop. What the
-    /// status bar has to say (the document was edited, or why not) is returned.
-    pub fn poll(&mut self, session: &mut Session) -> Option<String> {
+    /// status bar has to say (the document was edited, or why not) is returned. `first` runs before the document changes.
+    pub fn poll(&mut self, session: &mut Session, first: First) -> Option<String> {
         if let Some(job) = &self.models_job {
             match job.try_recv() {
                 Ok(Ok(models)) => {
@@ -221,7 +224,10 @@ impl AiState {
         self.stream = None;
         let basis = self.basis.take();
         match result {
-            Ok(whole) => self.finish(session, basis, whole),
+            Ok(whole) => {
+                first(session);
+                self.finish(session, basis, whole)
+            }
             Err(error) => {
                 self.panel.finish(Err(error));
                 None
@@ -377,7 +383,7 @@ impl AiState {
 
     /// The panel itself, drawn inside the app's right side panel. What it has to say to the status
     /// bar (an answer put in the document, or why it could not be) is returned.
-    fn draw(&mut self, ui: &mut egui::Ui, session: &mut Session, model: &str, ready: bool) -> Option<String> {
+    fn draw(&mut self, ui: &mut egui::Ui, session: &mut Session, first: First, model: &str, ready: bool) -> Option<String> {
         let (context, blocked) = self.context_for(session);
         let mut notice = None;
         let system = self.system_for(session, blocked);
@@ -396,6 +402,7 @@ impl AiState {
             ui::ChatAction::Stop => self.stop(),
             ui::ChatAction::Clear => self.panel.clear(),
             ui::ChatAction::Insert => {
+                first(session);
                 notice = Some(match self.insert_answer(session) {
                     Ok(()) => tl!("Answer inserted into the document.").to_string(),
                     Err(error) => error,
@@ -727,29 +734,32 @@ pub fn panel(app: &mut WordApp, ui: &mut egui::Ui) {
         return;
     }
     app.ai.load();
-    let WordApp { ai, session, .. } = app;
+    let WordApp { ai, session, field_drafts, .. } = app;
     let model = ai.model().to_string();
     let ready = ai.ready();
     let mut notice = None;
     egui::Panel::right("ai-chat").resizable(true).default_size(360.0).max_size(560.0).show(ui, |ui| {
         ai.artifact.controls(ui);
-        notice = ai.draw(ui, session, &model, ready);
+        notice = ai.draw(ui, session, &mut |s| field_drafts.give_before(s), &model, ready);
     });
     if let Some(notice) = notice {
         app.status(notice);
     }
+    app.say_about_fields();
 }
 
 /// The connections dialog (a modal over the window), the artifact dialog and the requests in
 /// flight: drawn where the other dialogs are.
 pub fn show(app: &mut WordApp, ctx: &egui::Context) {
     let notices = {
-        let WordApp { ai, session, .. } = app;
-        [ai.poll(session), ai.artifact.poll(session)]
+        let WordApp { ai, session, field_drafts, .. } = app;
+        let first: First = &mut |s| field_drafts.give_before(s);
+        [ai.poll(session, first), ai.artifact.poll(session, first)]
     };
     for notice in notices.into_iter().flatten() {
         app.status(notice);
     }
+    app.say_about_fields();
     let WordApp { ai, session, .. } = app;
     let connection = ai.ready_connection();
     ai.artifact.dialog(session, connection, ctx);

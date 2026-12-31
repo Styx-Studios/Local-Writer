@@ -1982,9 +1982,16 @@ fn page_layout_commands(
     })
 }
 
+#[cfg(test)]
+pub(crate) fn one_step_for_test(app: &mut WordApp, commands: Vec<(&str, Value)>) -> Result<(), String> {
+    run_as_one_step(app, commands)
+}
+
 /// Run a dialog's commands as one undo step. If one fails, put the document and the undo stack
 /// back as they were (nothing applied) and return its error.
 fn run_as_one_step(app: &mut WordApp, commands: Vec<(&str, Value)>) -> Result<(), String> {
+    // Putting the document back must not take what is typed in a field.
+    app.give_typed(Some(app.session.document_id()));
     let snapshot = app.session.edit_snapshot();
     for (i, (id, params)) in commands.into_iter().enumerate() {
         if i > 0 {

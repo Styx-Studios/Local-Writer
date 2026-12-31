@@ -220,11 +220,11 @@ fn work_that_stopped_moving_holds_an_update_for_a_while_only() {
     app.ai.ask_for_test(stream);
     assert!(app.open_work(&ctx, start).is_some() && app.open_work(&ctx, minutes(9)).is_some());
     deltas.send("One more sentence.".into()).unwrap();
-    app.ai.poll(&mut app.session);
+    app.ai.poll(&mut app.session, &mut |_| {});
     assert!(app.open_work(&ctx, minutes(12)).is_some() && app.open_work(&ctx, minutes(21)).is_some(), "it moved at 12");
     assert!(!app.open_work(&ctx, minutes(23)).is_some(), "nothing new in 11 minutes");
     done.send(Ok("One more sentence.".into())).unwrap();
-    app.ai.poll(&mut app.session);
+    app.ai.poll(&mut app.session, &mut |_| {});
     assert!(!app.open_work(&ctx, minutes(24)).is_some());
     // The next piece of work starts anew.
     app.zotero.busy = Some(localwriter_zotero::client::Command::Refresh);

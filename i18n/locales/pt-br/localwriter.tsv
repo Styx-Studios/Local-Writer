@@ -2139,3 +2139,4 @@
 	Advanced Properties…	Propriedades avançadas…
 	View and edit the document's custom properties.	Ver e editar as propriedades personalizadas do documento.
 	This document is protected with a password.	Este documento está protegido por senha.
+	The document changed before what you typed in a field could be kept. You had typed: {text}	O documento mudou antes de guardar o que foi digitado em um campo. O texto era: {text}
