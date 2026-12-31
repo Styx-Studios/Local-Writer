@@ -627,6 +627,7 @@ impl WordApp {
     /// program may still cancel the end. `meanwhile` runs while the first copy is being written. Runs inside the system's message: no dialog, and nothing is waited for
     /// after `deadline`. Returns what has no copy.
     pub fn save_for_session_end(&mut self, deadline: Instant, meanwhile: impl FnOnce()) -> SessionEndCopies {
+        self.give_typed(None);
         let unsent = self.unsent_comments();
         self.session.save_recovery_now(&unsent, deadline, meanwhile)
     }

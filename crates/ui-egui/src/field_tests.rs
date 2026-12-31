@@ -1,0 +1,485 @@
+//! What is typed in the fields of the panes and of the ribbon ([`crate::field_drafts`]), and the keyboard that goes back to
+//! them, in windows that draw as the system's do: a frame for the press of a button and another for its release.
+
+use egui::{Key, Modifiers, ViewportId, accesskit::Role};
+use localwriter_doc::para::OBJ;
+use localwriter_doc::{Document, Pos, StoryRef};
+use localwriter_engine::{Selection, Session};
+use serde_json::json;
+
+use super::tests::{CTRL, WIDTH, app, backend, button, click, docx_on_disk, field, focus, frames, middle, press, prompt, strike, text, type_in};
+use crate::{Services, WordApp};
+
+const WINDOW: ViewportId = ViewportId::ROOT;
+
+/// Where the pointer goes on the page.
+#[derive(Clone, Copy, Debug)]
+enum To {
+    /// Where there is no text.
+    Blank,
+    Other,
+    Home,
+}
+
+/// "First", a picture, and another one two lines below, the first of them selected with its Alt Text pane and Picture
+/// Format, and nothing to save.
+fn two_pictures(ctx: &egui::Context, services: Services) -> (WordApp, [Pos; 2]) {
+    WIDTH.set(2560.0);
+    ctx.enable_accesskit();
+    let mut png = Vec::new();
+    image::RgbaImage::new(100, 50).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+    let picture = json!({"data": localwriter_engine::cmd::insert::base64_encode(&png)});
+    let mut a = WordApp::new(Session::new(Document::new()), services);
+    a.run("text.insert", json!({"text": "First"})).unwrap();
+    let mut pictures = Vec::new();
+    for after in ["\n\n", "\nLast"] {
+        a.session.run("insert.picture", &picture).unwrap();
+        let mut at = a.session.sel.focus.clone();
+        at.off -= OBJ.len_utf8();
+        assert!(a.session.doc.para_at(&at).unwrap().object_at(at.off).is_some());
+        pictures.push(at);
+        a.run("caret.docEnd", json!({})).unwrap();
+        a.run("text.insert", json!({"text": after})).unwrap();
+    }
+    let pictures: [Pos; 2] = pictures.try_into().unwrap();
+    select(&mut a, &pictures[0]);
+    a.run("ui.tab", json!({"tab": "Picture Format"})).unwrap();
+    a.session.view.alt_text_pane = true;
+    focus(WINDOW);
+    frames(ctx, &mut a, 4);
+    a.session.dirty = false;
+    frames(ctx, &mut a, 2);
+    (a, pictures)
+}
+
+fn select(a: &mut WordApp, picture: &Pos) {
+    a.session.sel = Selection { anchor: picture.clone(), focus: Pos { off: picture.off + OBJ.len_utf8(), ..picture.clone() } };
+}
+
+fn selected(a: &WordApp) -> Option<Pos> {
+    localwriter_engine::cmd::objects::selected(&a.session).map(|(pos, _)| pos)
+}
+
+fn alt(a: &WordApp, picture: &Pos) -> String {
+    a.session.doc.para_at(picture).and_then(|p| p.object_at(picture.off)).expect("the picture is there").alt_text().to_string()
+}
+
+fn size(a: &WordApp, picture: &Pos) -> (f32, f32) {
+    match a.session.doc.para_at(picture).and_then(|p| p.object_at(picture.off)) {
+        Some(localwriter_doc::para::InlineObject::Image { w, h, .. }) => (*w, *h),
+        _ => panic!("the picture is there"),
+    }
+}
+
+/// Where the alternative text is typed: the ribbon's field, or the pane's.
+fn alt_field(pane: bool) -> egui::Pos2 {
+    let role = if pane { Role::MultilineTextInput } else { Role::TextInput };
+    middle(WINDOW, "field", |n| n.role() == role && (pane || n.placeholder() == Some("Alt text")))
+}
+
+fn place(a: &mut WordApp, to: To, pictures: &[Pos; 2]) -> egui::Pos2 {
+    match to {
+        To::Blank => {
+            let (page, seen) = (a.canvas.page_rects[0], a.canvas.viewport.unwrap());
+            egui::pos2(page.center().x, seen.max.y.min(page.max.y) - 60.0)
+        }
+        To::Other => {
+            let here = a.session.sel.clone();
+            a.session.sel = Selection::caret(Pos { off: pictures[1].off + OBJ.len_utf8(), ..pictures[1].clone() });
+            let (caret, height) = crate::canvas::caret_screen(a).unwrap();
+            a.session.sel = here;
+            egui::pos2(caret.x - 20.0, caret.y + height / 2.0)
+        }
+        To::Home => middle(WINDOW, "Home", |n| n.role() == Role::Button && n.label() == Some("Home")),
+    }
+}
+
+/// The description of a picture, typed in the pane or in the ribbon, goes to that picture as the person clicks the page,
+/// another picture or a tab: one step to undo, the selection where the click put it.
+#[test]
+fn a_description_goes_to_its_picture_wherever_the_click_lands() {
+    for pane in [false, true] {
+        for to in [To::Blank, To::Other, To::Home] {
+            let what = format!("pane {pane}, {to:?}");
+            let ctx = backend();
+            let (mut a, pictures) = two_pictures(&ctx, Services::default());
+            let undo = a.session.undo_depth();
+            click(&ctx, &mut a, WINDOW, alt_field(pane));
+            type_in(&ctx, &mut a, WINDOW, "A blue square");
+            assert_eq!((selected(&a).as_ref(), alt(&a, &pictures[0]).as_str()), (Some(&pictures[0]), ""), "{what}: it is still being typed");
+            let pos = place(&mut a, to, &pictures);
+            click(&ctx, &mut a, WINDOW, pos);
+            frames(&ctx, &mut a, 2);
+            let wanted = match to {
+                To::Blank => None,
+                To::Other => Some(&pictures[1]),
+                To::Home => Some(&pictures[0]),
+            };
+            assert_eq!(selected(&a).as_ref(), wanted, "{what}");
+            assert_eq!([alt(&a, &pictures[0]), alt(&a, &pictures[1])], ["A blue square", ""], "{what}");
+            assert_eq!(a.session.undo_depth(), undo + 1, "{what}");
+            assert!(a.session.dirty && a.window_title().contains('•'), "{what}: {}", a.window_title());
+            assert!(!a.close_requested(), "{what}: it closed without a word");
+            assert_eq!(prompt(&a), Some("saveChanges"), "{what}");
+            a.run("ui.saveChanges", json!({"answer": "cancel"})).unwrap();
+            a.run("edit.undo", json!({})).unwrap();
+            assert_eq!(alt(&a, &pictures[0]), "", "{what}");
+        }
+    }
+}
+
+/// Something else is selected, and nothing has been drawn since: nothing that happens at that moment goes without the text,
+/// and what moves the picture does not send it elsewhere.
+#[test]
+fn a_description_counts_before_its_field_is_seen_gone() {
+    type Act = fn(&egui::Context, &mut WordApp);
+    let asks: [(&str, Act); 2] = [
+        ("the window's button", |_, a| assert!(!a.close_requested(), "it closed without a word")),
+        ("Ctrl+W", |_, a| assert_eq!(a.run("file.close", json!({})).unwrap(), json!({"pending": "saveChanges"}))),
+    ];
+    let begun = |ctx: &egui::Context| {
+        let (mut a, pictures) = two_pictures(ctx, Services::default());
+        click(ctx, &mut a, WINDOW, alt_field(true));
+        type_in(ctx, &mut a, WINDOW, "A blue square");
+        a.session.run("caret.docEnd", &json!({})).unwrap();
+        assert_eq!((selected(&a), alt(&a, &pictures[0]).as_str()), (None, ""));
+        (a, pictures)
+    };
+    for (what, act) in asks {
+        let ctx = backend();
+        let (mut a, pictures) = begun(&ctx);
+        assert!(a.has_unsaved_documents() && a.window_title().contains('•'), "{what}");
+        assert!(crate::control::close_refused(&a, "file.close", &json!({})).is_some(), "{what}: an agent would close it");
+        act(&ctx, &mut a);
+        assert_eq!((prompt(&a), alt(&a, &pictures[0]).as_str()), (Some("saveChanges"), "A blue square"), "{what}");
+    }
+
+    let ctx = backend();
+    let (mut a, pictures) = begun(&ctx);
+    let path = docx_on_disk("description-saved", "x");
+    a.run("file.save", json!({"path": path.to_string_lossy()})).unwrap();
+    let saved = localwriter_engine::io::open_path(&path).unwrap();
+    std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    assert_eq!(saved.para_at(&pictures[0]).unwrap().object_at(pictures[0].off).unwrap().alt_text(), "A blue square");
+    assert!(!a.session.dirty);
+
+    let ctx = backend();
+    let (mut a, pictures) = begun(&ctx);
+    let copies = a.save_for_session_end(std::time::Instant::now(), || {});
+    assert_eq!((copies.missing, alt(&a, &pictures[0]).as_str()), (1, "A blue square"), "it is work to copy");
+
+    let ctx = backend();
+    let (mut a, pictures) = begun(&ctx);
+    a.session.run("caret.docStart", &json!({})).unwrap();
+    a.run("text.insert", json!({"text": "\n"})).unwrap();
+    assert!(a.session.doc.para_at(&pictures[0]).and_then(|p| p.object_at(pictures[0].off)).is_none(), "it moved");
+    let doc = &a.session.doc;
+    let paragraphs = doc.para_paths(StoryRef::Body).into_iter().filter_map(|path| doc.para(StoryRef::Body, &path));
+    let said: Vec<String> =
+        paragraphs.flat_map(|p| p.object_offsets().into_iter().map(|off| p.object_at(off).unwrap().alt_text().to_string())).collect();
+    assert_eq!(said, ["A blue square", ""]);
+}
+
+/// A size typed for a picture goes to it the same way; Esc leaves the picture as it is, and the arrow keys do not wait.
+#[test]
+fn a_size_goes_to_its_picture_wherever_the_click_lands() {
+    let width = || field(WINDOW, Role::SpinButton, "W:");
+    let k = crate::options::unit().pt_per_unit();
+    for to in [To::Blank, To::Other, To::Home] {
+        let ctx = backend();
+        let (mut a, pictures) = two_pictures(&ctx, Services::default());
+        let (undo, was) = (a.session.undo_depth(), size(&a, &pictures[0]));
+        click(&ctx, &mut a, WINDOW, width());
+        type_in(&ctx, &mut a, WINDOW, "2");
+        assert_eq!(size(&a, &pictures[0]), was, "{to:?}: it is still being typed");
+        let pos = place(&mut a, to, &pictures);
+        click(&ctx, &mut a, WINDOW, pos);
+        frames(&ctx, &mut a, 2);
+        assert!((size(&a, &pictures[0]).0 - 2.0 * k).abs() < 0.01, "{to:?}: {:?}", size(&a, &pictures[0]));
+        assert_eq!((size(&a, &pictures[1]), a.session.undo_depth()), (was, undo + 1), "{to:?}");
+    }
+    let ctx = backend();
+    let (mut a, pictures) = two_pictures(&ctx, Services::default());
+    let (undo, was) = (a.session.undo_depth(), size(&a, &pictures[0]));
+    click(&ctx, &mut a, WINDOW, width());
+    type_in(&ctx, &mut a, WINDOW, "2");
+    press(&ctx, &mut a, WINDOW, Key::Escape);
+    frames(&ctx, &mut a, 2);
+    assert_eq!((size(&a, &pictures[0]), a.session.undo_depth()), (was, undo), "Esc");
+    click(&ctx, &mut a, WINDOW, width());
+    press(&ctx, &mut a, WINDOW, Key::ArrowUp);
+    assert!(size(&a, &pictures[0]).0 > was.0, "a step of the arrow keys");
+}
+
+/// The title of a table, and the size of a cell, as the click takes the caret out of the table.
+#[test]
+fn what_is_typed_for_a_table_goes_to_it_as_the_caret_leaves() {
+    for wide in [false, true] {
+        let ctx = backend();
+        WIDTH.set(2560.0);
+        ctx.enable_accesskit();
+        let mut a = app("First");
+        a.run("text.insert", json!({"text": "\n"})).unwrap();
+        a.run("insert.table", json!({"rows": 2, "cols": 2})).unwrap();
+        a.session.view.alt_text_pane = true;
+        a.run("ui.tab", json!({"tab": "Table Layout"})).unwrap();
+        focus(WINDOW);
+        frames(&ctx, &mut a, 4);
+        let (table, _, _) = a.session.sel.focus.path.cell().unwrap();
+        let k = crate::options::unit().pt_per_unit();
+        let at = if wide { field(WINDOW, Role::SpinButton, "Width:") } else { field(WINDOW, Role::TextInput, "Title:") };
+        click(&ctx, &mut a, WINDOW, at);
+        type_in(&ctx, &mut a, WINDOW, if wide { "3" } else { "Prices" });
+        let first = crate::canvas::page_to_screen(&mut a, 0, 300.0, 80.0).unwrap();
+        click(&ctx, &mut a, WINDOW, first);
+        frames(&ctx, &mut a, 2);
+        assert!(a.session.sel.focus.path.cell().is_none(), "the caret is out of the table");
+        let table = a.session.doc.table(StoryRef::Body, &table).unwrap();
+        if wide {
+            assert!(table.grid.iter().any(|w| (w - 3.0 * k).abs() < 0.5), "{:?}", table.grid);
+        } else {
+            assert_eq!(table.props.caption.as_deref(), Some("Prices"));
+        }
+    }
+}
+
+/// Esc in the description of a picture puts back the one it had, in the pane and in the ribbon, also when the document has
+/// had part of the new one since the person paused.
+#[test]
+fn esc_in_a_description_puts_back_the_one_before() {
+    for pane in [false, true] {
+        for paused in [false, true] {
+            let what = format!("pane {pane}, paused {paused}");
+            let ctx = backend();
+            let (mut a, pictures) = two_pictures(&ctx, Services::default());
+            a.session.run("object.altText", &json!({"text": "A box"})).unwrap();
+            a.session.dirty = false;
+            frames(&ctx, &mut a, 2);
+            let undo = a.session.undo_depth();
+            click(&ctx, &mut a, WINDOW, alt_field(pane));
+            strike(&ctx, &mut a, WINDOW, Modifiers::NONE, Key::End);
+            type_in(&ctx, &mut a, WINDOW, " of ");
+            if paused {
+                a.pause_typing();
+                frames(&ctx, &mut a, 2);
+                assert_eq!((alt(&a, &pictures[0]).as_str(), a.session.dirty), ("A box of ", true), "{what}: a copy of the document has it");
+                type_in(&ctx, &mut a, WINDOW, "tea");
+                a.pause_typing();
+                frames(&ctx, &mut a, 2);
+                assert_eq!((alt(&a, &pictures[0]).as_str(), a.session.undo_depth()), ("A box of tea", undo + 1), "{what}: one step to undo");
+            }
+            press(&ctx, &mut a, WINDOW, Key::Escape);
+            frames(&ctx, &mut a, 3);
+            assert_eq!(alt(&a, &pictures[0]), "A box", "{what}");
+            assert_eq!((a.session.undo_depth(), a.session.dirty), (undo + usize::from(paused), paused), "{what}");
+            assert_eq!(selected(&a).as_ref(), Some(&pictures[0]), "{what}");
+        }
+    }
+}
+
+/// Where a shortcut about files is pressed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum In {
+    Pane,
+    Ribbon,
+    Find,
+    Comment,
+}
+
+/// The dialogs of the system the app asked for, still open.
+type Asked = std::rc::Rc<std::cell::RefCell<Vec<std::sync::mpsc::Sender<crate::file_dialogs::FileDialogAnswer>>>>;
+
+fn asking() -> (Services, Asked) {
+    let asked = Asked::default();
+    let log = asked.clone();
+    let show = move |_| {
+        let (tx, rx) = std::sync::mpsc::channel();
+        log.borrow_mut().push(tx);
+        rx
+    };
+    (Services { file_dialog: Some(Box::new(show)), ..Default::default() }, asked)
+}
+
+/// `of` is being typed in a field, "ab" so far.
+fn typing(ctx: &egui::Context, of: In, services: Services) -> (WordApp, [Pos; 2]) {
+    let (mut a, pictures) = two_pictures(ctx, services);
+    match of {
+        In::Pane | In::Ribbon => click(ctx, &mut a, WINDOW, alt_field(of == In::Pane)),
+        In::Find => {
+            // Closing asks about something.
+            a.session.dirty = true;
+            a.run("ui.dialog", json!({"name": "find"})).unwrap();
+            frames(ctx, &mut a, 4);
+        }
+        In::Comment => {
+            a.session.run("select.all", &json!({})).unwrap();
+            a.session.view.comments_pane = true;
+            a.run("review.newComment", json!({})).unwrap();
+            frames(ctx, &mut a, 4);
+        }
+    }
+    type_in(ctx, &mut a, WINDOW, "ab");
+    assert_eq!(typed(&a, of, &pictures), "ab", "{of:?}");
+    (a, pictures)
+}
+
+/// What is in the field, whether the document has it or not.
+fn typed(a: &WordApp, of: In, pictures: &[Pos; 2]) -> String {
+    match of {
+        In::Pane | In::Ribbon => {
+            let (field, now) = (if of == In::Pane { "pane" } else { "ribbon" }, alt(a, &pictures[0]));
+            a.typed_in(field, &crate::field_drafts::Place::Object(pictures[0].clone()), &now)
+        }
+        In::Find => match &a.dialog {
+            Some(crate::dialogs::Dialog::Find { query, .. }) => query.clone(),
+            _ => panic!("the box is gone"),
+        },
+        In::Comment => {
+            let (&id, c) = a.session.doc.comments.iter().next().unwrap();
+            let sent = a.session.doc.plain_text(StoryRef::Part(c.part)).trim_end().to_string();
+            crate::panes::comment_draft(a, id).unwrap_or(sent)
+        }
+    }
+}
+
+/// What a shortcut about files brings up is given up: the next letter goes to the field, not to the page, where it would take
+/// the place of the picture.
+#[test]
+fn the_keyboard_goes_back_to_the_field_a_shortcut_was_pressed_in() {
+    for of in [In::Pane, In::Ribbon, In::Find, In::Comment] {
+        for key in [Key::P, Key::W, Key::O, Key::S] {
+            for list in [false, true] {
+                let what = format!("{of:?}, Ctrl+{key:?}, list {list}");
+                let asks = matches!(key, Key::O | Key::S);
+                if list && !asks {
+                    continue;
+                }
+                let ctx = backend();
+                let (services, asked) = asking();
+                let (mut a, pictures) = typing(&ctx, of, services);
+                let body = text(&a);
+                strike(&ctx, &mut a, WINDOW, CTRL, key);
+                frames(&ctx, &mut a, 3);
+                if asks {
+                    let system = asked.borrow_mut().pop().unwrap_or_else(|| panic!("{what}: nothing was asked"));
+                    system.send(if list { Err("none here".into()) } else { Ok(vec![]) }).unwrap();
+                    frames(&ctx, &mut a, 4);
+                    assert_eq!(a.file_browser.open.is_some(), list, "{what}");
+                    if list {
+                        press(&ctx, &mut a, WINDOW, Key::Escape);
+                    }
+                } else {
+                    assert!(if key == Key::P { a.ui.backstage } else { prompt(&a) == Some("saveChanges") }, "{what}");
+                    press(&ctx, &mut a, WINDOW, Key::Escape);
+                }
+                frames(&ctx, &mut a, 3);
+                assert!(!a.ui.backstage && !a.file_dialog_open() && prompt(&a) != Some("saveChanges"), "{what}: it is still up");
+                type_in(&ctx, &mut a, WINDOW, "c");
+                assert_eq!((typed(&a, of, &pictures).as_str(), text(&a)), ("abc", body), "{what}");
+            }
+        }
+    }
+}
+
+/// Cancel chosen with the keyboard, and with the mouse.
+#[test]
+fn the_button_that_cancels_a_close_gives_the_keyboard_back_to_the_field() {
+    for mouse in [false, true] {
+        let ctx = backend();
+        let (mut a, pictures) = typing(&ctx, In::Pane, Services::default());
+        strike(&ctx, &mut a, WINDOW, CTRL, Key::W);
+        frames(&ctx, &mut a, 4);
+        assert_eq!(prompt(&a), Some("saveChanges"));
+        if mouse {
+            click(&ctx, &mut a, WINDOW, button(WINDOW, "Cancel"));
+        } else {
+            let cancel = button(WINDOW, "Cancel");
+            let there = || ctx.memory(|m| m.focused()).and_then(|id| ctx.read_response(id)).is_some_and(|r| r.rect.contains(cancel));
+            for _ in 0..4 {
+                if !there() {
+                    press(&ctx, &mut a, WINDOW, Key::Tab);
+                }
+            }
+            assert!(there(), "Tab goes to Cancel");
+            press(&ctx, &mut a, WINDOW, Key::Enter);
+        }
+        frames(&ctx, &mut a, 3);
+        assert_eq!(prompt(&a), None, "mouse {mouse}: Cancel");
+        type_in(&ctx, &mut a, WINDOW, "c");
+        assert_eq!(typed(&a, In::Pane, &pictures), "abc", "mouse {mouse}");
+    }
+}
+
+/// The field is not there any more as the print page closes: the page has the keyboard.
+#[test]
+fn a_field_that_is_gone_leaves_the_keyboard_to_the_page() {
+    let ctx = backend();
+    let (mut a, _) = typing(&ctx, In::Pane, Services::default());
+    strike(&ctx, &mut a, WINDOW, CTRL, Key::P);
+    frames(&ctx, &mut a, 3);
+    assert!(a.ui.backstage);
+    a.session.view.alt_text_pane = false;
+    a.session.run("caret.docEnd", &json!({})).unwrap();
+    press(&ctx, &mut a, WINDOW, Key::Escape);
+    frames(&ctx, &mut a, 5);
+    assert!(!a.ui.backstage);
+    type_in(&ctx, &mut a, WINDOW, "c");
+    assert!(text(&a).ends_with("Lastc"), "{}", text(&a));
+}
+
+/// Enter in a number of the ribbon applies it, and the next letter goes to the text; with a picture selected it goes nowhere,
+/// for it would take the place of the picture.
+#[test]
+fn enter_in_a_number_of_the_ribbon_goes_back_to_the_text() {
+    for picture in [false, true] {
+        let ctx = backend();
+        let (mut a, pictures) = two_pictures(&ctx, Services::default());
+        if !picture {
+            a.run("caret.docEnd", json!({})).unwrap();
+            a.run("ui.tab", json!({"tab": "Layout"})).unwrap();
+            frames(&ctx, &mut a, 4);
+        }
+        let body = text(&a);
+        let number = if picture { field(WINDOW, Role::SpinButton, "W:") } else { field(WINDOW, Role::SpinButton, "Left:") };
+        click(&ctx, &mut a, WINDOW, number);
+        type_in(&ctx, &mut a, WINDOW, "1");
+        press(&ctx, &mut a, WINDOW, Key::Enter);
+        type_in(&ctx, &mut a, WINDOW, "c");
+        let k = crate::options::unit().pt_per_unit();
+        if picture {
+            assert_eq!((text(&a), size(&a, &pictures[0]).0.round()), (body, k.round()));
+        } else {
+            assert_eq!(text(&a), body + "c");
+            let left = a.session.doc.para_at(&a.session.sel.focus).unwrap().props.indent_left;
+            assert_eq!(left.map(f32::round), Some(k.round()));
+        }
+    }
+}
+
+/// A click on the font selects all of it, and so does the Bookmark dialog that opens with a name: what is typed goes in its
+/// place. A second click puts the caret where it is.
+#[test]
+fn what_is_typed_takes_the_place_of_the_font_and_of_the_bookmark() {
+    let ctx = backend();
+    WIDTH.set(2560.0);
+    ctx.enable_accesskit();
+    let mut a = app("First");
+    focus(WINDOW);
+    a.run("select.all", json!({})).unwrap();
+    frames(&ctx, &mut a, 4);
+    let font = middle(WINDOW, "Font", |n| n.role() == Role::TextInput && n.label() == Some("Font"));
+    click(&ctx, &mut a, WINDOW, font);
+    type_in(&ctx, &mut a, WINDOW, "Courier Nova");
+    press(&ctx, &mut a, WINDOW, Key::Enter);
+    assert_eq!(a.session.run("format.state", &json!({})).unwrap()["font"], "Courier Nova");
+
+    a.run("insert.bookmark", json!({"name": "Yankee"})).unwrap();
+    a.run("ui.dialog", json!({"name": "bookmark"})).unwrap();
+    frames(&ctx, &mut a, 5);
+    type_in(&ctx, &mut a, WINDOW, "Zulu");
+    assert!(matches!(&a.dialog, Some(crate::dialogs::Dialog::Bookmark { name, .. }) if name == "Zulu"), "{:?}", a.dialog);
+    click(&ctx, &mut a, WINDOW, field(WINDOW, Role::TextInput, "Bookmark name:"));
+    press(&ctx, &mut a, WINDOW, Key::End);
+    type_in(&ctx, &mut a, WINDOW, "s");
+    assert!(matches!(&a.dialog, Some(crate::dialogs::Dialog::Bookmark { name, .. }) if name == "Zulus"), "{:?}", a.dialog);
+}

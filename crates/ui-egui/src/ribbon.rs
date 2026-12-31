@@ -4,6 +4,7 @@ use egui::{Align2, Rect, Sense, Stroke, Ui, pos2, vec2};
 use serde_json::{Value, json};
 
 use crate::colors::{Remember, Target};
+use crate::field_drafts::Place;
 use crate::options::MeasureExt;
 use crate::theme::{Tokens, medium, regular, semibold};
 use crate::widgets::{CONTENT_H, LABEL_H, big, big_toggle, group, menu_button, small, split};
@@ -2109,9 +2110,9 @@ fn record_box(ui: &mut Ui, app: &mut WordApp) {
     if r.changed() {
         ui.data_mut(|d| d.insert_temp(key, text.clone()));
     }
-    if r.lost_focus() {
+    if !crate::widgets::keeps_keyboard(&r) {
         ui.data_mut(|d| d.remove::<String>(key));
-        if ui.input(|i| i.key_pressed(egui::Key::Enter)) && text.trim() != shown {
+        if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) && text.trim() != shown {
             let _ = app.run("mailings.goToRecord", json!({"record": text.trim()}));
         }
     }
@@ -2838,9 +2839,9 @@ fn picture_format(app: &mut WordApp, ui: &mut Ui) {
     });
     // The launcher opens the Size dialog: scale, Lock aspect ratio, the original size (#2573).
     group(ui, "Size", Some("picture.size"), app, |ui, app| {
-        let (media, off, w0, h0, crop0, alt0) = match localwriter_engine::cmd::objects::selected(&app.session) {
-            Some((pos, localwriter_doc::para::InlineObject::Image { media, w, h, alt, crop, .. })) => (media, pos.off, w, h, crop, alt),
-            _ => (String::new(), 0, 0.0, 0.0, [0.0; 4], String::new()),
+        let (pos, w0, h0, crop0, alt0) = match localwriter_engine::cmd::objects::selected(&app.session) {
+            Some((pos, localwriter_doc::para::InlineObject::Image { w, h, alt, crop, .. })) => (pos, w, h, crop, alt),
+            _ => Default::default(),
         };
         // `picture.size` locks the aspect ratio unless told otherwise, so one dimension suffices.
         // The fields show the interface unit and take a size typed in any unit, pixels too
@@ -2850,17 +2851,23 @@ fn picture_format(app: &mut WordApp, ui: &mut Ui) {
         let k = unit.pt_per_unit();
         stack(ui, |ui| {
             crate::widgets::row(ui, |ui| {
-                for (label, key, pt) in [("W:", "width", w0), ("H:", "height", h0)] {
+                let sides = [("W:", "width", w0, Place::PictureWidth(pos.clone())), ("H:", "height", h0, Place::PictureHeight(pos.clone()))];
+                for (label, key, pt, place) in sides {
                     let name = ui.label(egui::RichText::new(tl!(label)).small());
                     let was = pt / k;
-                    let mut v = was;
+                    let current = was.to_string();
+                    let mut v = app.typed_in("ribbon", &place, &current).parse().unwrap_or(was);
+                    // Read before the field takes them.
+                    let steps = ui.input(|i| i.key_pressed(egui::Key::ArrowUp) || i.key_pressed(egui::Key::ArrowDown));
                     let field = egui::DragValue::new(&mut v).speed(1.0 / k).length(1.0..=4000.0, unit);
-                    let r = ui.add(field.update_while_editing(false)).labelled_by(name.id).on_hover_text(tl!(
+                    let r = ui.add(field).labelled_by(name.id).on_hover_text(tl!(
                         "Type a size in any unit, such as 5 cm or 300 px. The other side follows, so the picture keeps its proportions."
                     ));
-                    // While typing, the field reports each keystroke as a change; only a new
-                    // value (Enter, Tab, a click elsewhere, a drag) resizes, and Esc cancels.
-                    if r.changed() && v != was {
+                    // What is typed waits for its end (Enter, Tab, a click elsewhere; Esc cancels); a drag and the arrow keys don't.
+                    if !r.changed() || !(steps || r.dragged()) {
+                        app.typed_in_field("ribbon", &place, &r, &v.to_string(), &current);
+                    } else if v != was {
+                        app.forget_typed("ribbon", &place);
                         if r.dragged() && !r.drag_started() {
                             app.session.join_next_undo();
                         }
@@ -2897,18 +2904,11 @@ fn picture_format(app: &mut WordApp, ui: &mut Ui) {
             ui.add_space(2.0);
             crate::widgets::row(ui, |ui| {
                 ui.label(egui::RichText::new(tl!("Alt:")).small());
-                // Frame-local buffers lose keystrokes; keep the draft in egui temp memory keyed
-                // by picture (same pattern as the comment editor in panes.rs).
-                let key = app.window_id(("picture_alt", app.session.document_id(), &media, off));
-                let mut alt = crate::widgets::draft(ui, key, &alt0);
-                let r = ui.add(egui::TextEdit::singleline(&mut alt).desired_width(120.0).hint_text(tl!("Alt text")));
-                // The click that took focus may have selected another picture; never commit
-                // one picture's draft onto another.
-                if let Some(alt) = crate::widgets::draft_ended(ui, key, &r, &alt, &alt0)
-                    && app.selected_picture_media().as_deref() == Some(media.as_str())
-                {
-                    let _ = app.run("picture.altText", json!({"text": alt}));
-                }
+                let place = Place::Object(pos);
+                let on = crate::widgets::enabled(app, "picture.altText");
+                let mut alt = app.typed_in("ribbon", &place, &alt0);
+                let r = ui.add_enabled(on, egui::TextEdit::singleline(&mut alt).desired_width(120.0).hint_text(tl!("Alt text")));
+                app.typed_in_field("ribbon", &place, &r, &alt, &alt0);
             });
         });
     });

@@ -2,10 +2,10 @@
 //! Alt Text pane (the selected object's or table's alternative text).
 
 use egui::Ui;
-use localwriter_doc::Pos;
 use serde_json::{Value, json};
 
 use crate::WordApp;
+use crate::field_drafts::Place;
 use crate::theme::{regular, semibold};
 
 /// Review › Check Accessibility: the findings for the document as it is now.
@@ -90,12 +90,8 @@ pub fn alt_text(app: &mut WordApp, ui: &mut Ui) {
         let decorative = obj.is_decorative();
         let hint = ui.label(egui::RichText::new(tl!("Describe what this object shows, for people who can't see it.")).weak());
         ui.add_space(4.0);
-        let key = app.window_id(("alt_obj", app.session.document_id(), &pos));
-        if let Some(text) = draft_box(ui, key, obj.alt_text(), !decorative, true, hint.id)
-            && still_selected(app, &pos)
-        {
-            let _ = app.run("object.altText", json!({"text": text}));
-        }
+        let on = !decorative && crate::widgets::enabled(app, "object.altText");
+        text_box(app, ui, Place::Object(pos), obj.alt_text(), on, true, hint.id);
         ui.add_space(6.0);
         let mut d = decorative;
         if ui.checkbox(&mut d, tl!("Mark as decorative")).changed() {
@@ -110,32 +106,23 @@ pub fn alt_text(app: &mut WordApp, ui: &mut Ui) {
         .cell()
         .and_then(|(tp, _, _)| app.session.doc.table(focus.story, &tp).map(|t| (tp, t.props.caption.clone(), t.props.description.clone())));
     if let Some((tp, caption, description)) = table {
-        let document = app.session.document_id();
+        let on = crate::widgets::enabled(app, "table.altText");
         ui.label(egui::RichText::new(tl!("Describe what this table shows, for people who can't see it.")).weak());
         ui.add_space(4.0);
         let title = ui.label(tl!("Title:"));
-        if let Some(t) = draft_box(ui, app.window_id(("alt_table_title", document, &tp)), caption.as_deref().unwrap_or(""), true, false, title.id) {
-            let _ = app.run("table.altText", json!({"title": t}));
-        }
+        text_box(app, ui, Place::TableTitle(focus.story, tp.clone()), caption.as_deref().unwrap_or(""), on, false, title.id);
         ui.add_space(4.0);
         let text = ui.label(tl!("Description:"));
-        if let Some(t) = draft_box(ui, app.window_id(("alt_table_text", document, &tp)), description.as_deref().unwrap_or(""), true, true, text.id) {
-            let _ = app.run("table.altText", json!({"text": t}));
-        }
+        text_box(app, ui, Place::TableText(focus.story, tp), description.as_deref().unwrap_or(""), on, true, text.id);
         return;
     }
     ui.label(egui::RichText::new(tl!("Select a picture, shape, chart or table to describe it.")).weak());
 }
 
-fn still_selected(app: &WordApp, pos: &Pos) -> bool {
-    localwriter_engine::cmd::objects::selected(&app.session).is_some_and(|(p, _)| &p == pos)
-}
-
-/// A text box editing `current`; the draft lives in egui memory, under `key`, while it has the keyboard (frame-local
-/// buffers lose keystrokes). Returns the new text when editing ends with a change.
-fn draft_box(ui: &mut Ui, key: egui::Id, current: &str, enabled: bool, multiline: bool, label: egui::Id) -> Option<String> {
-    let mut text = crate::widgets::draft(ui, key, current);
+/// A text box for `place`, which has `current` in the document ([`crate::field_drafts`]).
+fn text_box(app: &mut WordApp, ui: &mut Ui, place: Place, current: &str, enabled: bool, multiline: bool, label: egui::Id) {
+    let mut text = app.typed_in("pane", &place, current);
     let edit = if multiline { egui::TextEdit::multiline(&mut text).desired_rows(5) } else { egui::TextEdit::singleline(&mut text) };
     let r = ui.add_enabled(enabled, edit.desired_width(f32::INFINITY)).labelled_by(label);
-    crate::widgets::draft_ended(ui, key, &r, &text, current)
+    app.typed_in_field("pane", &place, &r, &text, current);
 }

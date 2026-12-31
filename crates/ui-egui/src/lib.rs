@@ -49,6 +49,7 @@ pub mod dialogs_table_style;
 pub mod dialogs_templates;
 pub mod documents;
 pub mod equation_tab;
+mod field_drafts;
 /// The built-in file browser, for desktops without a system file dialog (#576).
 pub mod file_browser;
 pub mod file_dialogs;
@@ -735,6 +736,8 @@ pub struct WordApp {
     no_document: Option<u64>,
     /// Comment and reply text typed but not yet written to the document (#1348).
     pub(crate) comment_drafts: panes::CommentDrafts,
+    /// What is being typed in the other fields that give their text to the document only as they lose the keyboard, in every window.
+    pub(crate) field_drafts: field_drafts::FieldDrafts,
     /// The document the window's per-document state belongs to; when the session's active
     /// document is another, [`WordApp::sync_document`] puts that state aside and brings the
     /// other's.
@@ -893,6 +896,7 @@ impl WordApp {
             recovery_notice: None,
             no_document: None,
             comment_drafts: Default::default(),
+            field_drafts: Default::default(),
             parked: Default::default(),
             windows: windows::Windows::new(shown_document),
             print_document: None,
@@ -1084,6 +1088,9 @@ impl WordApp {
         // part of it: saving and exporting go on without it (the refusal stays on the status
         // line), and replacing the document asks Save / Don't Save / Cancel about it. Nor is a reply
         // still being typed part of a save by its shortcut.
+        if closing::saves(id) || flushes_comment_drafts(id, &params) {
+            self.give_typed(Some(self.session.document_id()));
+        }
         let refused = if closing::saves(id) {
             panes::flush_for_a_save(self).err()
         } else if flushes_comment_drafts(id, &params) {
@@ -1277,6 +1284,10 @@ impl WordApp {
             return Ok(json!({"downloaded": name, "bytes": bytes.len()}));
         }
         let document = self.session.document_id();
+        // A change can move what a text still in its field is for.
+        if self.session.registry.get(id).is_some_and(|c| c.mutates) {
+            self.give_typed(Some(document));
+        }
         let body_epoch = self.session.ime_body_epoch();
         let math_session = self.session.math.as_ref().map(|m| m.session);
         let composing_before = !self.canvas.ime_preedit.is_empty();
@@ -1645,6 +1656,7 @@ impl WordApp {
         if self.held_by_a_dialog(closing::Close::App) {
             return false;
         }
+        self.give_typed(None);
         // What is in a field of a document that has nothing to save goes to it first: then it may have.
         if self.a_saved_document_has_a_field_in_use() && self.waits_for_a_field(closing::Close::App) {
             return false;
@@ -2615,6 +2627,7 @@ impl WordApp {
         self.sync_document();
         let document = self.session.document_id();
         self.ask_for_a_password();
+        self.give_paused(ctx);
         let typed = self.unsent_comments();
         self.session.set_unsent_comments(typed);
         self.session.recovery_tick();
@@ -2785,7 +2798,7 @@ impl WordApp {
     /// Tell the host whether the document has unsaved changes ([`Services::on_dirty`]).
     fn report_dirty(&self) {
         if let Some(f) = &self.services.on_dirty {
-            f(self.session.dirty || panes::has_comment_drafts(self));
+            f(self.session.dirty || panes::has_comment_drafts(self) || self.field_drafts.wait(self.session.document_id()));
         }
     }
 
@@ -2955,6 +2968,7 @@ impl WordApp {
             self.show_overlays(ui, &ctx);
         }
         if !moved(self) {
+            self.give_left_fields(&ctx);
             self.sync_title_and_frame(&ctx, t0);
         }
         if !moved(self) {

@@ -640,8 +640,7 @@ fn a_dialog_changed_in_another_window_holds_the_app() {
     assert_eq!(app.windows.shown(), first, "the window that holds it comes forward");
 }
 
-/// The description of a table goes to the document as its field loses the keyboard: the close waits for that, then asks
-/// about the document, which has it.
+/// The description of a table that is still in its field: the close asks about the document, which has it by then.
 #[test]
 fn what_is_in_a_field_is_asked_about() {
     type Way = (&'static str, fn(&mut WordApp));
@@ -663,7 +662,9 @@ fn what_is_in_a_field_is_asked_about() {
         h.run_steps(2);
         h.state_mut().session.dirty = false;
         close(h.state_mut());
-        assert!(h.state().dialog.is_none() && !h.state().quit_requested, "{way}");
+        assert!(!h.state().quit_requested, "{way}");
+        let has_it = |h: &egui_kittest::Harness<'static, WordApp>| serde_json::to_string(&h.state().session.doc).unwrap().contains("Prices");
+        assert!(h.state().dialog.is_none() || has_it(&h), "{way}: it asked with the text still in the field");
         h.run_steps(3);
         assert!(matches!(h.state().dialog, Some(Dialog::SaveChanges { .. })), "{way}: nothing asked");
         assert!(serde_json::to_string(&h.state().session.doc).unwrap().contains("Prices"), "{way}: the text is lost");
@@ -706,7 +707,8 @@ fn quitting_takes_the_text_of_a_field_in_another_window_first() {
     let changed = h.state().session.document_id();
     assert_ne!(changed, table);
     assert!(!h.state_mut().close_requested());
-    assert!(h.state().dialog.is_none(), "it asked with the text still in the field");
+    let has_it = |app: &mut WordApp| app.session.with_document(table, |s| serde_json::to_string(&s.doc).unwrap().contains("Prices")).unwrap();
+    assert!(h.state().dialog.is_none() || has_it(h.state_mut()), "it asked with the text still in the field");
     h.run_steps(4);
     let mut asked = Vec::new();
     for _ in 0..2 {

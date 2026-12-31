@@ -120,7 +120,7 @@ pub(crate) fn close_refused(app: &WordApp, id: &str, params: &Value) -> Option<&
     if force {
         return None;
     }
-    if id == "file.close" && app.session.dirty {
+    if id == "file.close" && (app.session.dirty || app.field_drafts.wait(app.session.document_id())) {
         return Some(UNSAVED);
     }
     // Comment text still being typed is unsaved work too (#1348): replacing the document would drop it.

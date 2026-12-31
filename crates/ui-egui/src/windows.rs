@@ -610,7 +610,7 @@ impl WordApp {
             return APP_NAME.to_string();
         }
         let name = self.windows.menu_title(self.windows.shown).map(str::to_string).unwrap_or_else(|| self.title_stem());
-        title(&name, self.session.dirty)
+        title(&name, self.session.dirty || self.field_drafts.wait(self.session.document_id()))
     }
 
     /// Draw every window, each in its viewport (see the module documentation).
@@ -850,6 +850,10 @@ impl WordApp {
 }
 
 #[cfg(test)]
+#[path = "field_tests.rs"]
+mod field_tests;
+
+#[cfg(test)]
 mod tests {
     use std::cell::RefCell;
     use std::collections::HashMap;
@@ -894,7 +898,7 @@ mod tests {
         /// What has the keyboard in each viewport after its last pass.
         static FOCUSED: RefCell<HashMap<ViewportId, Option<egui::Id>>> = RefCell::new(HashMap::new());
         /// How wide every window is.
-        static WIDTH: std::cell::Cell<f32> = const { std::cell::Cell::new(1440.0) };
+        pub(super) static WIDTH: std::cell::Cell<f32> = const { std::cell::Cell::new(1440.0) };
     }
 
     fn input(id: ViewportId) -> RawInput {
@@ -924,7 +928,7 @@ mod tests {
 
     /// A backend with native viewports, as eframe's: each immediate viewport runs a pass of its
     /// own, with its own input.
-    fn backend() -> egui::Context {
+    pub(super) fn backend() -> egui::Context {
         INFOS.with(|i| i.borrow_mut().clear());
         EVENTS.with(|e| e.borrow_mut().clear());
         COMMANDS.with(|c| c.borrow_mut().clear());
@@ -949,7 +953,7 @@ mod tests {
     }
 
     /// One frame of every window.
-    fn frame(ctx: &egui::Context, a: &mut WordApp) {
+    pub(super) fn frame(ctx: &egui::Context, a: &mut WordApp) {
         DRAWN.with(|d| d.borrow_mut().clear());
         let mut raw = input(ViewportId::ROOT);
         a.raw_input_hook(ctx, &mut raw);
@@ -961,7 +965,7 @@ mod tests {
         INFOS.with(|i| i.borrow_mut().values_mut().for_each(|v| v.events.clear()));
     }
 
-    fn frames(ctx: &egui::Context, a: &mut WordApp, n: usize) {
+    pub(super) fn frames(ctx: &egui::Context, a: &mut WordApp, n: usize) {
         for _ in 0..n {
             frame(ctx, a);
         }
@@ -969,7 +973,7 @@ mod tests {
 
     /// Focus viewport `id` alone, as the desktop does when a window is clicked: the one that had it is told that it lost it, in
     /// a pass of its own, before anything is done in the other.
-    fn focus(id: ViewportId) {
+    pub(super) fn focus(id: ViewportId) {
         let told = INFOS.with(|i| {
             let mut i = i.borrow_mut();
             i.entry(id).or_default();
@@ -990,18 +994,18 @@ mod tests {
         COMMANDS.with(|c| c.borrow().get(&id).is_some_and(|v| v.contains(cmd)))
     }
 
-    fn app(text: &str) -> WordApp {
+    pub(super) fn app(text: &str) -> WordApp {
         let mut a = WordApp::new(Session::new(localwriter_doc::Document::new()), Services::default());
         a.run("text.insert", json!({"text": text})).unwrap();
         a
     }
 
-    fn text(a: &WordApp) -> String {
+    pub(super) fn text(a: &WordApp) -> String {
         a.session.doc.plain_text(StoryRef::Body).trim().to_string()
     }
 
     /// The middle of the field that `window` told screen readers is called `label`.
-    fn field(window: ViewportId, role: egui::accesskit::Role, label: &str) -> egui::Pos2 {
+    pub(super) fn field(window: ViewportId, role: egui::accesskit::Role, label: &str) -> egui::Pos2 {
         let nodes = NODES.with(|n| n.borrow().get(&window).cloned()).expect("the window says what it has");
         let says = |id: &egui::accesskit::NodeId| nodes.iter().any(|(n, node)| n == id && [node.label(), node.value()].contains(&Some(label)));
         let found = nodes.iter().find(|(_, node)| node.role() == role && node.labelled_by().iter().any(says));
@@ -1010,7 +1014,7 @@ mod tests {
     }
 
     /// The middle of the first control, among what `window` told screen readers, that is as `wanted` says.
-    fn middle(window: ViewportId, what: &str, wanted: impl Fn(&egui::accesskit::Node) -> bool) -> egui::Pos2 {
+    pub(super) fn middle(window: ViewportId, what: &str, wanted: impl Fn(&egui::accesskit::Node) -> bool) -> egui::Pos2 {
         let nodes = NODES.with(|n| n.borrow().get(&window).cloned()).expect("the window says what it has");
         let labels = || nodes.iter().filter_map(|(_, node)| node.label()).collect::<Vec<_>>();
         let bounds = nodes.iter().find(|(_, node)| wanted(node)).and_then(|(_, node)| node.bounds());
@@ -1018,12 +1022,12 @@ mod tests {
         egui::pos2(((bounds.x0 + bounds.x1) / 2.0) as f32, ((bounds.y0 + bounds.y1) / 2.0) as f32)
     }
 
-    fn button(window: ViewportId, label: &str) -> egui::Pos2 {
+    pub(super) fn button(window: ViewportId, label: &str) -> egui::Pos2 {
         middle(window, label, |node| node.role() == egui::accesskit::Role::Button && node.label() == Some(label))
     }
 
     /// A click at `pos` of `window`, a frame for each event.
-    fn click(ctx: &egui::Context, a: &mut WordApp, window: ViewportId, pos: egui::Pos2) {
+    pub(super) fn click(ctx: &egui::Context, a: &mut WordApp, window: ViewportId, pos: egui::Pos2) {
         let press = |pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
         for event in [egui::Event::PointerMoved(pos), press(true), press(false)] {
             EVENTS.with(|e| e.borrow_mut().entry(window).or_default().push(event));
@@ -1031,7 +1035,7 @@ mod tests {
         }
     }
 
-    fn prompt(a: &WordApp) -> Option<&'static str> {
+    pub(super) fn prompt(a: &WordApp) -> Option<&'static str> {
         a.dialog.as_ref().map(|d| d.name())
     }
 
@@ -1179,7 +1183,7 @@ mod tests {
         assert_eq!((prompt(&a), text(&a).as_str()), (Some("paragraph"), ""));
     }
 
-    fn docx_on_disk(name: &str, body: &str) -> std::path::PathBuf {
+    pub(super) fn docx_on_disk(name: &str, body: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("localwriter-windows-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join(format!("{name}.docx"));
@@ -1450,7 +1454,7 @@ mod tests {
     }
 
     /// `key` goes down and up.
-    fn press(ctx: &egui::Context, a: &mut WordApp, window: ViewportId, key: egui::Key) {
+    pub(super) fn press(ctx: &egui::Context, a: &mut WordApp, window: ViewportId, key: egui::Key) {
         for pressed in [true, false] {
             send(ctx, a, window, egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::NONE });
         }
@@ -1529,16 +1533,16 @@ mod tests {
         }
     }
 
-    const CTRL: egui::Modifiers = egui::Modifiers { ctrl: true, command: true, ..egui::Modifiers::NONE };
+    pub(super) const CTRL: egui::Modifiers = egui::Modifiers { ctrl: true, command: true, ..egui::Modifiers::NONE };
 
     /// `key` with `modifiers` goes down, in a pass with nothing after it.
-    fn strike(ctx: &egui::Context, a: &mut WordApp, window: ViewportId, modifiers: egui::Modifiers, key: egui::Key) {
+    pub(super) fn strike(ctx: &egui::Context, a: &mut WordApp, window: ViewportId, modifiers: egui::Modifiers, key: egui::Key) {
         let event = egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers };
         EVENTS.with(|e| e.borrow_mut().entry(window).or_default().push(event));
         frame(ctx, a);
     }
 
-    fn type_in(ctx: &egui::Context, a: &mut WordApp, window: ViewportId, text: &str) {
+    pub(super) fn type_in(ctx: &egui::Context, a: &mut WordApp, window: ViewportId, text: &str) {
         for c in text.chars() {
             EVENTS.with(|e| e.borrow_mut().entry(window).or_default().push(egui::Event::Text(c.into())));
             frame(ctx, a);

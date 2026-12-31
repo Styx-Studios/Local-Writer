@@ -133,12 +133,13 @@ impl WordApp {
     fn unsaved_documents(&self) -> Vec<u64> {
         let active = self.session.document_id();
         let mut out = Vec::new();
-        if self.has_document() && (self.session.dirty || self.save_unconfirmed() || panes::has_comment_drafts(self)) {
+        let changed = || self.session.dirty || self.save_unconfirmed() || panes::has_comment_drafts(self) || self.field_drafts.wait(active);
+        if self.has_document() && changed() {
             out.push(active);
         }
         for d in self.session.documents() {
             let unconfirmed = || self.saves_in_flight.iter().any(|s| s.marked_saved && s.document == d.id);
-            let drafts = || self.parked.get(&d.id).is_some_and(|p| !p.comment_drafts.is_empty());
+            let drafts = || self.parked.get(&d.id).is_some_and(|p| !p.comment_drafts.is_empty()) || self.field_drafts.wait(d.id);
             if d.id != active && Some(d.id) != self.no_document && (d.dirty || unconfirmed() || drafts()) {
                 out.push(d.id);
             }

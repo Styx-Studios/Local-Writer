@@ -108,10 +108,17 @@ changing anything:** the rules below are the summary, not the whole.
   memory is one for all windows, and another one that shows the same field would erase it or take it. A bare one is for what the
   windows share (textures, measured widths, the recent colors) and for an id that names its document (`comment_reply_open`). The
   drafts of the Options page (`options.rs`) are still under bare ones.
-- **A text that goes into the document as its field loses the keyboard is a draft: `widgets::draft` and `draft_ended`**, under
-  `WordApp::window_id`, which stays the window's when it moves into the root viewport. Whether the field still has the keyboard is
-  `widgets::keeps_keyboard`, never `Response::has_focus`: that one is false while another window of the system is in front, and
-  a draft dropped then is a text lost. In a test with windows, `focus(id)` tells the one that had the focus that it lost it, as the system does.
+- **A text that goes into the document as its field loses the keyboard is kept with the place it is for** (`field_drafts.rs`):
+  `typed_in` before the field is drawn, `typed_in_field` after. Never in egui's memory alone, nor delivered only by `lost_focus`: a
+  press on the page selects something else at once, egui takes the keyboard from the field as the button comes up, and by then the
+  field is another object's or is not drawn. A text goes to its place, selected or not, as its field loses the keyboard or is no longer
+  drawn, before any command that `mutates`, and before a close, a save and the copy at the end of the session. One nobody types in for
+  10 seconds goes too, for the recovery copy, in the same step to undo. While it waits, the document counts as changed. `Esc` puts back
+  what was there. A new field of this kind is a new `Place`. The boxes of the ribbon that apply with Enter alone (font, size, record
+  number) are not of this kind: left without Enter, they go back to what the document has.
+- **Whether a field still has the keyboard is `widgets::keeps_keyboard`**, never `Response::has_focus`: that one is false while another
+  window of the system is in front, and a draft dropped then is a text lost. In a test with windows, `focus(id)` tells the one that had
+  the focus that it lost it, as the system does.
 - **Every way out of the app goes through `WordApp::quit`** (File › Exit, the X, `Alt+F4`): it waits for the field being typed, also
   in another window. `ask_before_quit` alone skips that.
 - **The shortcuts about files work with the keyboard in a text field** (`keys::field_shortcuts`): the field gives its text first, then the

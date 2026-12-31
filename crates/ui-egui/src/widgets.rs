@@ -120,35 +120,6 @@ pub(crate) fn keeps_keyboard(resp: &Response) -> bool {
     resp.ctx.memory(|m| m.has_focus(resp.id))
 }
 
-/// Text being typed in a field that gives it to the document only as it loses the keyboard.
-#[derive(Clone, Default)]
-struct Draft {
-    text: String,
-    /// What the document had as the typing began.
-    was: String,
-}
-
-/// What the field shows: the draft kept under `key`, or `current`, what the document has.
-pub(crate) fn draft(ui: &Ui, key: egui::Id, current: &str) -> String {
-    ui.data(|d| d.get_temp::<Draft>(key)).map_or_else(|| current.to_string(), |d| d.text)
-}
-
-/// After the field `r` was drawn with `text`: keeps the draft while the field has the keyboard, and returns it when that is
-/// over and something changed. Over is also when the field finds itself without the keyboard and did not see it go: its window
-/// moved into the viewport of one that closed.
-pub(crate) fn draft_ended(ui: &Ui, key: egui::Id, r: &Response, text: &str, current: &str) -> Option<String> {
-    if r.changed() {
-        ui.data_mut(|d| d.insert_temp(key, Draft { text: text.to_string(), was: current.to_string() }));
-    }
-    if keeps_keyboard(r) {
-        return None;
-    }
-    let typed = ui.data_mut(|d| d.remove_temp::<Draft>(key))?;
-    // Found later, it may be of something else that is now in the same place.
-    let same = r.lost_focus() || typed.was == current;
-    (same && typed.text != current).then_some(typed.text)
-}
-
 /// Where the pass that last had a key that moves the keyboard from control to control is kept.
 fn moved_key() -> egui::Id {
     egui::Id::unique("hint_keyboard_moved")
@@ -1801,39 +1772,6 @@ mod tests {
         assert_eq!(type_into(true, &fonts, &recent, "arial", &[ArrowDown, Enter]).as_deref(), Some("Arial Black"));
         // Nothing recent, nothing typed and no key moved the highlight: the text is committed as before.
         assert_eq!(type_into(true, &fonts, &[], "x", &[Backspace, Enter]).as_deref(), Some(""));
-    }
-
-    /// A draft whose field did not see the keyboard go is for the value it began from. When the document has another there (a
-    /// picture that took the place of the first), nobody typed it for that one.
-    #[test]
-    fn a_draft_found_later_is_only_for_the_value_it_began_from() {
-        for (now, ended) in [("A box", Some("A box!")), ("A cat", None)] {
-            let ctx = egui::Context::default();
-            let (key, field) = (egui::Id::unique("draft"), egui::Id::unique("field"));
-            let pass = |current: Option<&str>, events: Vec<egui::Event>| {
-                let mut out = None;
-                ctx.run_ui(egui::RawInput { events, ..Default::default() }, |ui| {
-                    let Some(current) = current else { return };
-                    let mut text = draft(ui, key, current);
-                    let r = ui.add(egui::TextEdit::singleline(&mut text).id(field));
-                    let v = draft_ended(ui, key, &r, &text, current);
-                    out = out.take().or(v);
-                })
-                .drop_without_applying_deltas();
-                out
-            };
-            pass(Some("A box"), vec![]);
-            ctx.memory_mut(|m| m.request_focus(field));
-            pass(Some("A box"), vec![]);
-            assert_eq!(pass(Some("A box"), vec![egui::Event::Text("!".into())]), None);
-            // The field is not drawn for a while, and the keyboard goes meanwhile.
-            for _ in 0..3 {
-                pass(None, vec![]);
-            }
-            assert!(!ctx.memory(|m| m.has_focus(field)));
-            assert_eq!(pass(Some(now), vec![]).as_deref(), ended, "{now}");
-            assert_eq!(pass(Some(now), vec![]), None, "{now}: it is over");
-        }
     }
 
     /// The same box in another window, which nobody types in, doesn't close the list of this one: Enter takes what it found.
