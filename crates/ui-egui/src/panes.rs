@@ -305,7 +305,9 @@ const HOST: &str = "task_panes";
 
 /// Whether a dialog, the app's own file list or the Colors dialog is open in this window.
 pub(crate) fn question_open(app: &WordApp) -> bool {
-    app.dialog.is_some() || app.file_browser.open.is_some() || app.colors.is_some()
+    // The File page covers Find and Replace, which is there again after it.
+    let covered = app.ui.backstage && matches!(app.dialog, Some(crate::dialogs::Dialog::Find { .. }));
+    (app.dialog.is_some() && !covered) || app.file_browser.open.is_some() || app.colors.is_some()
 }
 
 /// Whether a dialog, file browser, colors dialog, the update card, content-control popup, Zotero

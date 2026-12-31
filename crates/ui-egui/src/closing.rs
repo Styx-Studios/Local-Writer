@@ -128,8 +128,18 @@ pub(crate) struct Begun {
     pub(crate) put_lists_away: bool,
     /// This pass is that one.
     pub(crate) lists_away: bool,
-    /// The text field that a save was asked from, while it asks where to save.
-    pub(crate) saving_from: Option<egui::Id>,
+    /// The text field that a shortcut about files was pressed in, while what the shortcut brought up has the window.
+    pub(crate) from: Option<LeftField>,
+}
+
+/// Where the keyboard goes back to.
+pub(crate) struct LeftField {
+    field: egui::Id,
+    document: u64,
+    /// Find and Replace, whose place a question took.
+    find: Option<Dialog>,
+    /// The passes drawn since the window is free again, the field not there yet.
+    passes: u8,
 }
 
 impl Begun {
@@ -226,6 +236,9 @@ struct Shortcut {
 pub(crate) fn saves(command: &str) -> bool {
     matches!(command, "file.save" | "file.saveAs")
 }
+
+/// How many passes a field that has to have the keyboard back is waited for.
+const RETURNS: u8 = 2;
 
 struct Again {
     what: Close,
@@ -394,14 +407,17 @@ impl WordApp {
         let shown = self.windows.shown();
         let Some(shortcut) = self.closing.shortcut.take_if(|s| s.let_go && s.window == shown) else { return };
         let document = self.session.document_id();
+        let mut find = self.dialog.clone().filter(|d| matches!(d, Dialog::Find { .. }));
         if let Err(e) = self.run(shortcut.command, serde_json::json!({})) {
             // The command said so on the status bar.
             log::info!("{}: {e}", shortcut.command);
         }
         let same = self.windows.shown() == shown && self.session.document_id() == document;
-        if same && saves(shortcut.command) && self.file_dialog_open() {
-            self.begun.saving_from = Some(shortcut.field);
+        if let Some(Dialog::Find { focus, .. }) = &mut find {
+            *focus = false;
         }
+        let find = find.filter(|_| !matches!(self.dialog, Some(Dialog::Find { .. })));
+        self.begun.from = same.then_some(LeftField { field: shortcut.field, document, find, passes: 0 });
         // Also a box of Find and Replace, and while the system asks where to save. What came up over the document keeps the keyboard.
         if same && !self.ui.backstage && crate::keys::document_hears(self, ctx) && ctx.memory(|m| m.focused().is_none()) {
             ctx.memory_mut(|m| m.request_focus(shortcut.field));
@@ -426,11 +442,54 @@ impl WordApp {
 
     /// As the drawn window's pass ends.
     pub(crate) fn end_closing(&mut self, ctx: &egui::Context) {
+        self.back_to_the_field(ctx);
         self.begun.field = ctx.text_edit_focused();
         // A save is over once it asks nothing, and no field lets go for it.
         if !self.file_dialog_open() && !self.lets_go_to_save() {
-            self.begun.saving_from = None;
             panes::reply_save_is_over(self);
+        }
+    }
+
+    /// The print page, the question or the list of files that a shortcut brought up is gone, with nothing done about the
+    /// document: the field the shortcut was pressed in has the keyboard again, unless the person gave it to something else.
+    fn back_to_the_field(&mut self, ctx: &egui::Context) {
+        let Some(from) = &mut self.begun.from else { return };
+        if from.document != self.session.document_id() {
+            self.begun.from = None;
+            return;
+        }
+        let asks = self.dialog.as_ref().is_some_and(|d| !matches!(d, Dialog::Find { .. }));
+        if asks || self.ui.backstage || self.file_dialog_open() || self.waits_to_close() || !crate::keys::document_hears(self, ctx) {
+            return;
+        }
+        let Some(from) = &mut self.begun.from else { return };
+        if self.dialog.is_none() && from.find.is_some() {
+            self.dialog = from.find.take();
+            ctx.request_repaint();
+            return;
+        }
+        let field = from.field;
+        let page = self.canvas.widget_id.map(|(id, _)| id);
+        // The button that answered has it still in the pass it was drawn last.
+        let has = ctx.memory(|m| m.focused());
+        let free = has.is_none_or(|id| Some(id) == page);
+        if has == Some(field) {
+            self.begun.from = None;
+        } else if free && ctx.viewport(|v| v.this_pass.widgets.contains(field)) {
+            self.begun.from = None;
+            ctx.memory_mut(|m| m.request_focus(field));
+            // The page was to have it.
+            (self.canvas.want_focus, self.canvas.focused) = (false, false);
+            ctx.request_repaint();
+        } else if from.passes < RETURNS {
+            // What was over the window was drawn in its place: the field is there in the next pass.
+            from.passes += 1;
+            self.canvas.want_focus = false;
+            ctx.request_repaint();
+        } else {
+            self.begun.from = None;
+            self.canvas.want_focus = free;
+            ctx.request_repaint();
         }
     }
 

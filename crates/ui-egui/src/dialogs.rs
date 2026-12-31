@@ -1793,6 +1793,9 @@ fn count_dialog_frame(ctx: &egui::Context, id: egui::Id) {
 /// its body, keeps it open when it stays, and gives the Save Changes prompt the AccessKit
 /// alert-dialog role.
 pub fn show(app: &mut WordApp, ctx: &egui::Context) {
+    if app.ui.backstage && matches!(app.dialog, Some(Dialog::Find { .. })) {
+        return;
+    }
     let Some(mut d) = app.dialog.take() else {
         let (top, focused, given, ring) = (dialog_top_key(ctx), dialog_focused_key(ctx), dialog_given_key(ctx), tab_ring_key(ctx));
         ctx.data_mut(|d| {

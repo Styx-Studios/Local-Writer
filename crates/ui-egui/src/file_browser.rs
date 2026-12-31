@@ -300,13 +300,8 @@ impl WordApp {
         if let Err(e) = self.finish_pick(b.after, picked) {
             log::warn!("file browser: {e}");
         }
-        // The keyboard goes back to the field that a save was asked from, if it is still drawn, and else to the page.
-        let from = self.begun.saving_from.take();
-        let field = self.ctx.clone().zip(from).filter(|(ctx, field)| ctx.read_response(*field).is_some());
-        self.canvas.want_focus = field.is_none();
-        if let Some((ctx, field)) = field {
-            ctx.memory_mut(|m| m.request_focus(field));
-        }
+        // Unless a shortcut pressed in a field opened it: the field has it again as this pass ends.
+        self.canvas.want_focus = self.begun.from.is_none();
     }
 }
 
