@@ -26,7 +26,7 @@ enum To {
 
 /// "First", a picture, and another one two lines below, the first of them selected with its Alt Text pane and Picture
 /// Format, and nothing to save.
-fn two_pictures(ctx: &egui::Context, services: Services) -> (WordApp, [Pos; 2]) {
+pub(super) fn two_pictures(ctx: &egui::Context, services: Services) -> (WordApp, [Pos; 2]) {
     WIDTH.set(2560.0);
     ctx.enable_accesskit();
     let mut png = Vec::new();
@@ -55,7 +55,7 @@ fn two_pictures(ctx: &egui::Context, services: Services) -> (WordApp, [Pos; 2]) 
     (a, pictures)
 }
 
-fn select(a: &mut WordApp, picture: &Pos) {
+pub(super) fn select(a: &mut WordApp, picture: &Pos) {
     a.session.sel = Selection { anchor: picture.clone(), focus: Pos { off: picture.off + OBJ.len_utf8(), ..picture.clone() } };
 }
 
@@ -63,11 +63,11 @@ fn selected(a: &WordApp) -> Option<Pos> {
     localwriter_engine::cmd::objects::selected(&a.session).map(|(pos, _)| pos)
 }
 
-fn alt(a: &WordApp, picture: &Pos) -> String {
+pub(super) fn alt(a: &WordApp, picture: &Pos) -> String {
     a.session.doc.para_at(picture).and_then(|p| p.object_at(picture.off)).expect("the picture is there").alt_text().to_string()
 }
 
-fn size(a: &WordApp, picture: &Pos) -> (f32, f32) {
+pub(super) fn size(a: &WordApp, picture: &Pos) -> (f32, f32) {
     match a.session.doc.para_at(picture).and_then(|p| p.object_at(picture.off)) {
         Some(localwriter_doc::para::InlineObject::Image { w, h, .. }) => (*w, *h),
         _ => panic!("the picture is there"),
@@ -75,7 +75,7 @@ fn size(a: &WordApp, picture: &Pos) -> (f32, f32) {
 }
 
 /// Where the alternative text is typed: the ribbon's field, or the pane's.
-fn alt_field(pane: bool) -> egui::Pos2 {
+pub(super) fn alt_field(pane: bool) -> egui::Pos2 {
     let role = if pane { Role::MultilineTextInput } else { Role::TextInput };
     middle(WINDOW, "field", |n| n.role() == role && (pane || n.placeholder() == Some("Alt text")))
 }
@@ -329,7 +329,7 @@ fn a_description_goes_on_after_another_change() {
 }
 
 /// The descriptions of the objects of the document, in order.
-fn alts(a: &WordApp) -> Vec<String> {
+pub(super) fn alts(a: &WordApp) -> Vec<String> {
     let doc = &a.session.doc;
     let paragraphs = doc.para_paths(StoryRef::Body).into_iter().filter_map(|path| doc.para(StoryRef::Body, &path));
     paragraphs.flat_map(|p| p.object_offsets().into_iter().map(|off| p.object_at(off).unwrap().alt_text().to_string())).collect()
@@ -348,7 +348,7 @@ fn a_line_before(a: &mut WordApp) {
     a.run("text.newParagraph", json!({})).unwrap();
 }
 
-fn toolbar(ctx: &egui::Context, command: &str) -> egui::Pos2 {
+pub(super) fn toolbar(ctx: &egui::Context, command: &str) -> egui::Pos2 {
     ctx.read_response(crate::chrome::qat_button_id(command)).expect("the button is there").rect.center()
 }
 
@@ -816,8 +816,9 @@ fn a_reply_left_out_of_a_save_is_not_sent_by_the_other_window() {
     assert_eq!(crate::panes::reply_draft(&a, id).as_deref(), Some("Half"));
 }
 
-/// Every place of the interface that reaches the session without [`WordApp::execute`], which gives what is typed first. A new
-/// one that may change a document has to do that itself (`give_typed`), and then be counted here.
+/// Every place of the interface and of the app that reaches the session without [`WordApp::execute`], which gives what is typed
+/// first. A new one that may change a document has to do that itself (`give_typed`), and then be counted here. It reads the
+/// source as text, with no comments and no spaces: a call written over several lines counts too.
 #[test]
 fn every_way_around_execute_is_known() {
     // `ai_artifact`, `ai_edit` and `ai_ui` have it done by `First`; `field_drafts` is what does it.
@@ -828,49 +829,102 @@ fn every_way_around_execute_is_known() {
         ("ink.rs", 2),       // finds ink
         ("keys.rs", 2),      // the input method's edit in two halves
         ("lib.rs", 6),       // `execute` itself, a save that failed, a request to close, AutoSave
-        ("printing.rs", 1),  // under `file.print`
+        ("printing.rs", 3),  // under `file.print`: the fields, and the page without its background while it prints
         ("windows.rs", 1),   // `file.close`, once it asked
         ("zotero.rs", 1),
+        ("main.rs", 1), // the document of the command line, before there is a window
     ];
-    let around = [
-        "session.run(",
-        "session.run_ime(",
-        "session.undo(",
-        "session.redo(",
-        "session.undo_steps(",
-        "session.restore(",
-        "session.set_document(",
-        "session.with_document(",
-        "session.close_document(",
-        "session.edit_snapshot(",
-        "session.touch(",
-        "&mut app.session,",
-        "&mut app.session)",
-        "&mut self.session,",
-        "&mut self.session)",
-        "session.doc =",
-    ];
+    let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut found = Vec::new();
-    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut files: Vec<_> = std::fs::read_dir(folder).unwrap().map(|f| f.unwrap().path()).collect();
-    files.sort();
-    for file in files {
-        let name = file.file_name().unwrap().to_string_lossy().into_owned();
-        let own = ["ai_artifact.rs", "ai_edit.rs", "ai_ui.rs", "field_drafts.rs"].contains(&name.as_str());
-        if own || !name.ends_with(".rs") || name.ends_with("_tests.rs") || name.starts_with("tests_") {
-            continue;
-        }
-        let source = std::fs::read_to_string(&file).unwrap();
-        let lines: Vec<&str> = source.lines().collect();
-        let tests = lines.windows(2).position(|l| l[0] == "#[cfg(test)]" && l[1].contains("mod ") && l[1].ends_with('{'));
-        let production = &lines[..tests.unwrap_or(lines.len())];
-        let reads = |line: &str| READS.iter().any(|id| line.contains(&format!("session.run(\"{id}\"")));
-        let count = production.iter().filter(|l| !l.trim_start().starts_with("//") && around.iter().any(|w| l.contains(w)) && !reads(l)).count();
-        if count > 0 {
-            found.push((name, count));
+    for folder in [crates.join("src"), crates.join("../../apps/localwriter/src")] {
+        let mut files: Vec<_> = std::fs::read_dir(folder).unwrap().map(|f| f.unwrap().path()).collect();
+        files.sort();
+        for file in files {
+            let name = file.file_name().unwrap().to_string_lossy().into_owned();
+            let own = ["ai_artifact.rs", "ai_edit.rs", "ai_ui.rs", "field_drafts.rs"].contains(&name.as_str());
+            if own || !name.ends_with(".rs") || name.ends_with("_tests.rs") || name.starts_with("tests_") {
+                continue;
+            }
+            let source = std::fs::read_to_string(&file).unwrap();
+            let lines: Vec<&str> = source.lines().collect();
+            let tests = lines.windows(2).position(|l| l[0] == "#[cfg(test)]" && l[1].contains("mod ") && l[1].ends_with('{'));
+            let count = ways_around(&lines[..tests.unwrap_or(lines.len())].join("\n"));
+            if count > 0 {
+                found.push((name, count));
+            }
         }
     }
     assert_eq!(found.iter().map(|(name, n)| (name.as_str(), *n)).collect::<Vec<_>>(), known);
+}
+
+/// The scan sees each way there is to write one, and not what only reads.
+#[test]
+fn a_way_around_execute_is_seen_however_it_is_written() {
+    for around in [
+        "app.session.run(id, &params)",
+        "app\n    .session // the document\n    .run(\n        id,\n    )",
+        "let WordApp { ai, session, .. } = app;",
+        "let WordApp { session: s, .. } = app;",
+        "let s = &mut app.session;",
+        "change(&mut self.session, 1)",
+        "self.session.checkpoint(\"Typing\")",
+        "self.session.push_undo(step)",
+        "app.session.doc.settings.zoom = 2",
+        "app.session.doc.body[at] = block",
+        "app.session.doc.para_mut(&pos)",
+        "app.session.doc.insert_object(&pos, object)",
+        "app.session.doc = other",
+    ] {
+        assert_eq!(ways_around(around), 1, "{around}");
+    }
+    for reads in [
+        "app.session.run(\"file.info\", &json!({}))",
+        "// app.session.run(id)",
+        "app.session.doc.settings.zoom == 2",
+        "match app.session.doc.kind { a => app.session.doc.para_at(&pos) }",
+        "let WordApp { session: _, ai, .. } = app;",
+        "let view = &mut app.session.view;",
+    ] {
+        assert_eq!(ways_around(reads), 0, "{reads}");
+    }
+}
+
+/// How many times `source` reaches the session to change it.
+fn ways_around(source: &str) -> usize {
+    const CALLS: [&str; 14] = [
+        "run(",
+        "run_ime(",
+        "undo(",
+        "redo(",
+        "undo_steps(",
+        "restore(",
+        "set_document(",
+        "with_document(",
+        "close_document(",
+        "edit_snapshot(",
+        "touch(",
+        "checkpoint(",
+        "push_undo(",
+        "take_back(",
+    ];
+    let code: String = source.lines().filter_map(|l| l.split("//").next()).flat_map(str::chars).filter(|c| !c.is_whitespace()).collect();
+    let after = |what: &str| -> Vec<&str> { code.match_indices(what).map(|(at, _)| &code[at + what.len()..]).collect() };
+    let reads = |call: &str| READS.iter().any(|id| call.starts_with(&format!("run(\"{id}\"")));
+    let called = after("session.").into_iter().filter(|rest| CALLS.iter().any(|c| rest.starts_with(c)) && !reads(rest)).count();
+    let lent = [after("&mutapp.session"), after("&mutself.session")].concat();
+    let lent = lent.into_iter().filter(|rest| !rest.starts_with(|c: char| c == '.' || c == '_' || c.is_alphanumeric())).count();
+    let taken = after("WordApp{").into_iter().filter(|rest| {
+        let Some((fields, rest)) = rest.split_once('}') else { return false };
+        rest.starts_with('=') && fields.split(',').any(|f| f == "session" || (f.starts_with("session:") && f != "session:_"))
+    });
+    let written = after("session.doc").into_iter().filter(|rest| {
+        let end = rest.find(|c: char| !(c.is_alphanumeric() || "._[]".contains(c))).unwrap_or(rest.len());
+        let (path, then) = rest.split_at(end);
+        let name = path.rsplit('.').next().unwrap_or_default();
+        let assigned = then.starts_with('=') && !then.starts_with("==") && !then.starts_with("=>");
+        assigned || (then.starts_with('(') && (name.ends_with("_mut") || name.starts_with("insert_") || name.starts_with("remove_")))
+    });
+    called + lent + taken.count() + written.count()
 }
 
 /// The commands that change no document (one moves the caret, one the ribbon), asked for while the window is drawn.
