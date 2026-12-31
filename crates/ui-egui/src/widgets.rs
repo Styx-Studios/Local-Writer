@@ -884,7 +884,7 @@ fn combo_impl(
     let mut out = None;
     let edit_id = crate::dialogs::in_this_window(ui.ctx(), (ui.scope_id(), "combo_text", id));
     let te_id = ui.scope_id().with(("combo_edit", id));
-    let search_id = ui.scope_id().with(("combo_search", id));
+    let search_id = crate::dialogs::in_this_window(ui.ctx(), (ui.scope_id(), "combo_search", id));
     let mut text = ui.data_mut(|d| d.get_temp::<String>(edit_id)).unwrap_or_else(|| current.to_string());
     let mut s: ComboSearch = if search { ui.data_mut(|d| d.get_temp(search_id)).unwrap_or_default() } else { ComboSearch::default() };
     let mut focused = false;
@@ -1716,6 +1716,41 @@ mod tests {
         assert_eq!(type_into(true, &fonts, &[], "x", &[Backspace, Enter]).as_deref(), Some(""));
     }
 
+    /// The same box in another window, which nobody types in, doesn't close the list of this one: Enter takes what it found.
+    #[test]
+    fn a_typed_list_is_of_its_window() {
+        let (window, other) = (egui::ViewportId::ROOT, egui::ViewportId::from_hash_of("other"));
+        let fonts: Vec<String> = ["Arial", "Courier New"].map(String::from).to_vec();
+        let ctx = egui::Context::default();
+        let pass = |on: egui::ViewportId, ask: bool, events: Vec<egui::Event>| {
+            let mut raw = egui::RawInput { viewport_id: on, events, ..Default::default() };
+            raw.viewports = [window, other].map(|id| (id, egui::ViewportInfo::default())).into_iter().collect();
+            let mut out = None;
+            ctx.run_ui(raw, |ui| {
+                // An area has the same id in every window.
+                egui::Area::new(egui::Id::unique("toolbar")).show(ui.ctx(), |ui| {
+                    if ask {
+                        ui.memory_mut(|m| m.request_focus(ui.scope_id().with(("combo_edit", "f"))));
+                    }
+                    let v = font_combo_with_recent(ui, "f", 150.0, "", &fonts, &[], None);
+                    out = out.take().or(v);
+                });
+            })
+            .drop_without_applying_deltas();
+            out
+        };
+        for _ in 0..3 {
+            pass(window, true, vec![]);
+        }
+        pass(window, false, vec![egui::Event::Text("cour".into())]);
+        for _ in 0..2 {
+            pass(other, false, vec![]);
+        }
+        let key = egui::Key::Enter;
+        let enter = egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE };
+        assert_eq!(pass(window, false, vec![enter]).as_deref(), Some("Courier New"));
+    }
+
     /// The typed list once held one match and stayed one row tall when the query then matched
     /// many: an area keeps its last size unless a changed query sizes it again.
     #[test]
@@ -1733,7 +1768,7 @@ mod tests {
                 if n == 0 {
                     ui.memory_mut(|m| m.request_focus(ui.scope_id().with(("combo_edit", "f"))));
                 }
-                area = Some(ui.scope_id().with(("combo_search", "f")).with("list"));
+                area = Some(crate::dialogs::in_this_window(ui.ctx(), (ui.scope_id(), "combo_search", "f")).with("list"));
                 font_combo_with_recent(ui, "f", 150.0, "", &fonts, &recent, None);
             })
             .drop_without_applying_deltas();

@@ -21,9 +21,9 @@ fn mark_id(ctx: &egui::Context) -> Id {
     crate::dialogs::in_this_window(ctx, "format_shape.drag_mark")
 }
 
-/// Stable storage id for the gradient stop being edited.
-fn stop_id() -> Id {
-    Id::unique("format_shape.stop")
+/// Stable storage id for the gradient stop being edited in this window.
+fn stop_id(ctx: &egui::Context) -> Id {
+    crate::dialogs::in_this_window(ctx, "format_shape.stop")
 }
 
 /// Forgets a drag's undo mark: called while the pane is closed, so a drag cut short by closing
@@ -222,6 +222,7 @@ fn kind_of(t: usize, focus: [f32; 4], angle: f32, scaled: bool) -> GradientKind 
 /// add and remove, and the selected stop's colour, position, transparency and rotate-with-shape
 /// controls.
 fn gradient(app: &mut WordApp, ui: &mut Ui, theme: &[Rgb], g: &Gradient) {
+    let stop_id = stop_id(ui.ctx());
     egui::Grid::new("format_shape.gradient").num_columns(2).spacing(vec2(8.0, 6.0)).show(ui, |ui| {
         ui.label(tl!("Preset gradients"));
         ui.menu_button("▾", |ui| {
@@ -274,28 +275,28 @@ fn gradient(app: &mut WordApp, ui: &mut Ui, theme: &[Rgb], g: &Gradient) {
     });
     ui.add_space(6.0);
     ui.label(tl!("Gradient stops"));
-    let sel = ui.data(|d| d.get_temp::<usize>(stop_id())).unwrap_or(0).min(g.stops.len().saturating_sub(1));
+    let sel = ui.data(|d| d.get_temp::<usize>(stop_id)).unwrap_or(0).min(g.stops.len().saturating_sub(1));
     ui.horizontal(|ui| {
         stops_bar(app, ui, g, sel);
-        let sel = ui.data(|d| d.get_temp::<usize>(stop_id())).unwrap_or(0).min(g.stops.len().saturating_sub(1));
+        let sel = ui.data(|d| d.get_temp::<usize>(stop_id)).unwrap_or(0).min(g.stops.len().saturating_sub(1));
         if crate::widgets::icon_button(ui, "plus", tl!("Add gradient stop")).clicked() {
             let next = g.stops.get(sel + 1).map_or(100.0, |s| s.pos);
             let here = g.stops.get(sel).map_or(0.0, |s| s.pos);
             let mut st = g.stops.clone();
             if let Some(i) = stops::add(&mut st, (here + next) / 2.0) {
-                ui.data_mut(|d| d.insert_temp(stop_id(), i));
+                ui.data_mut(|d| d.insert_temp(stop_id, i));
                 apply(app, ui, Some(&with(g, |g| g.stops = st)), None);
             }
         }
         if crate::widgets::icon_button(ui, "minus", tl!("Remove gradient stop")).clicked() {
             let mut st = g.stops.clone();
             if stops::remove(&mut st, sel) {
-                ui.data_mut(|d| d.insert_temp(stop_id(), sel.saturating_sub(1)));
+                ui.data_mut(|d| d.insert_temp(stop_id, sel.saturating_sub(1)));
                 apply(app, ui, Some(&with(g, |g| g.stops = st)), None);
             }
         }
     });
-    let sel = ui.data(|d| d.get_temp::<usize>(stop_id())).unwrap_or(0).min(g.stops.len().saturating_sub(1));
+    let sel = ui.data(|d| d.get_temp::<usize>(stop_id)).unwrap_or(0).min(g.stops.len().saturating_sub(1));
     let Some(stop) = g.stops.get(sel).copied() else { return };
     let set = |s: GradStop| with(g, |g| g.stops[sel] = s);
     let mut c = stop.color;
@@ -309,7 +310,7 @@ fn gradient(app: &mut WordApp, ui: &mut Ui, theme: &[Rgb], g: &Gradient) {
         if r.changed() {
             let mut st = g.stops.clone();
             let i = stops::move_to(&mut st, sel, p);
-            ui.data_mut(|d| d.insert_temp(stop_id(), i));
+            ui.data_mut(|d| d.insert_temp(stop_id, i));
             apply(app, ui, Some(&with(g, |g| g.stops = st)), Some(&r));
         }
     });
@@ -327,6 +328,7 @@ fn gradient(app: &mut WordApp, ui: &mut Ui, theme: &[Rgb], g: &Gradient) {
 /// it to move it, click elsewhere to add a stop there; with the bar focused, the arrow keys pick
 /// the previous or next stop.
 fn stops_bar(app: &mut WordApp, ui: &mut Ui, g: &Gradient, sel: usize) {
+    let stop_id = stop_id(ui.ctx());
     let t = Tokens::get(ui.ctx());
     let w = (ui.available_width() - 56.0).clamp(120.0, 400.0);
     let (r, resp) = ui.allocate_exact_size(vec2(w, 30.0), Sense::click_and_drag());
@@ -357,7 +359,7 @@ fn stops_bar(app: &mut WordApp, ui: &mut Ui, g: &Gradient, sel: usize) {
         } else {
             sel
         };
-        ui.data_mut(|d| d.insert_temp(stop_id(), next));
+        ui.data_mut(|d| d.insert_temp(stop_id, next));
     }
     let near = |p: Pos2| {
         g.stops
@@ -370,19 +372,19 @@ fn stops_bar(app: &mut WordApp, ui: &mut Ui, g: &Gradient, sel: usize) {
     };
     let Some(p) = resp.interact_pointer_pos() else { return };
     // Whether the drag in progress began on a handle: only then does it move a stop.
-    let grab_id = Id::unique("format_shape.grabbed");
+    let grab_id = crate::dialogs::in_this_window(ui.ctx(), "format_shape.grabbed");
     if resp.drag_started() || resp.clicked() {
         resp.request_focus();
         let hit = near(p);
         ui.data_mut(|d| d.insert_temp(grab_id, hit.is_some()));
         match hit {
             Some(i) => {
-                ui.data_mut(|d| d.insert_temp(stop_id(), i));
+                ui.data_mut(|d| d.insert_temp(stop_id, i));
             }
             None if resp.clicked() => {
                 let mut st = g.stops.clone();
                 if let Some(i) = stops::add(&mut st, pos_of(p.x)) {
-                    ui.data_mut(|d| d.insert_temp(stop_id(), i));
+                    ui.data_mut(|d| d.insert_temp(stop_id, i));
                     apply(app, ui, Some(&with(g, |g| g.stops = st)), None);
                 }
             }
@@ -391,7 +393,7 @@ fn stops_bar(app: &mut WordApp, ui: &mut Ui, g: &Gradient, sel: usize) {
     } else if resp.dragged() && resp.drag_delta().x != 0.0 && ui.data(|d| d.get_temp::<bool>(grab_id)).unwrap_or(false) {
         let mut st = g.stops.clone();
         let i = stops::move_to(&mut st, sel, pos_of(p.x));
-        ui.data_mut(|d| d.insert_temp(stop_id(), i));
+        ui.data_mut(|d| d.insert_temp(stop_id, i));
         apply(app, ui, Some(&with(g, |g| g.stops = st)), Some(&resp));
     }
 }
@@ -488,28 +490,32 @@ mod tests {
     use localwriter_doc::para::InlineObject;
     use serde_json::json;
 
-    /// A window with the pane closed forgets its own drag, not the one going on in another.
+    /// A window with the pane closed forgets its own drag, not the one going on in another, which is one step to undo.
     #[test]
     fn a_drag_is_of_its_window() {
         let ctx = egui::Context::default();
-        let other = egui::ViewportId::from_hash_of("other");
-        let pass = |window: egui::ViewportId, run: &dyn Fn(&egui::Context)| {
+        let (dragging, other) = (egui::ViewportId::ROOT, egui::ViewportId::from_hash_of("other"));
+        let pass = |window: egui::ViewportId, run: &mut dyn FnMut(&mut egui::Ui)| {
             let mut raw = egui::RawInput { viewport_id: window, ..Default::default() };
             raw.viewports.entry(window).or_default();
-            ctx.run_ui(raw, |ui| run(ui.ctx())).drop_without_applying_deltas();
+            ctx.run_ui(raw, run).drop_without_applying_deltas();
         };
-        let kept = |ctx: &egui::Context| {
-            let mark = super::mark_id(ctx);
-            ctx.data(|d| d.get_temp::<u64>(mark))
-        };
-        pass(egui::ViewportId::ROOT, &|ctx| {
-            let mark = super::mark_id(ctx);
-            ctx.data_mut(|d| d.insert_temp(mark, 7_u64));
-        });
-        pass(other, &|ctx| super::forget_drag(ctx));
-        pass(egui::ViewportId::ROOT, &|ctx| assert_eq!(kept(ctx), Some(7)));
-        pass(egui::ViewportId::ROOT, &|ctx| super::forget_drag(ctx));
-        pass(egui::ViewportId::ROOT, &|ctx| assert_eq!(kept(ctx), None));
+        let mut a = WordApp::new(localwriter_engine::Session::new(localwriter_doc::Document::new()), Default::default());
+        a.run("insert.shape", json!({"kind": "rectangle"})).unwrap();
+        for (closed, steps) in [(other, 1), (dragging, 3)] {
+            let depth = a.session.undo_depth();
+            // What `apply` does as a drag starts, and then for each change.
+            pass(dragging, &mut |ui| {
+                let (id, mark) = (super::mark_id(ui.ctx()), a.session.undo_mark());
+                ui.data_mut(|d| d.insert_temp(id, mark));
+            });
+            for transparency in [10, 20, 30] {
+                a.run("shape.fill", json!({"color": "156082", "transparency": transparency})).unwrap();
+            }
+            pass(closed, &mut |ui| super::forget_drag(ui.ctx()));
+            pass(dragging, &mut |ui| super::pane(&mut a, ui));
+            assert_eq!(a.session.undo_depth(), depth + steps, "the pane is closed in {closed:?}");
+        }
     }
 
     fn fill(app: &WordApp) -> Option<Fill> {

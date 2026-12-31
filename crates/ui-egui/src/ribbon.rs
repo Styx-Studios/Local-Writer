@@ -2787,12 +2787,12 @@ fn picture_format(app: &mut WordApp, ui: &mut Ui) {
             // An exact value, dragged with a live preview: absolute from the original
             // pixels, one undo step for the whole drag (same pattern as Size › W/H).
             // The current value isn't stored anywhere, so the slider reopens where it
-            // was last left for this picture.
+            // was last left for this picture in this window.
             let (media, off) = match localwriter_engine::cmd::objects::selected(&app.session) {
                 Some((pos, localwriter_doc::para::InlineObject::Image { media, .. })) => (media, pos.off),
                 _ => (String::new(), 0),
             };
-            let key = egui::Id::unique(("picture_transparency", media, off));
+            let key = crate::dialogs::in_this_window(ui.ctx(), ("picture_transparency", media, off));
             let mut v = ui.data(|d| d.get_temp::<f64>(key)).unwrap_or(0.0);
             let r = ui.add(egui::DragValue::new(&mut v).speed(1.0).range(0.0..=100.0).suffix("%"));
             if r.changed() {

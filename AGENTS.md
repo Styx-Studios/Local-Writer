@@ -103,8 +103,10 @@ changing anything:** the rules below are the summary, not the whole.
   change, so showing the field would edit the document. `length_tests.rs` goes through every unit.
   A `Slider` with steps or fixed decimals does the same with the number it rounds: over a value of the document or of the settings it
   takes `.clamping(SliderClamping::Edits)`.
-- **What is being typed or dragged is kept under `dialogs::in_this_window(ctx, …)`**, never a bare `Id::unique`: egui's memory is one for
-  all windows, and another one that shows the same field would erase it or take it.
+- **What is being typed, dragged or picked in a field is kept under `dialogs::in_this_window(ctx, …)`**, not a bare `Id::unique`: egui's
+  memory is one for all windows, and another one that shows the same field would erase it or take it. A bare one is for what the
+  windows share (textures, measured widths, the recent colors) and for an id that names its document (`comment_reply_open`). The
+  drafts of the Options page (`options.rs`) are still under bare ones.
 - **Search (`Alt+Q`)** lists a command's whole name first, then what can run now, then the rest (`commands_for`); accents don't count.
 - **Files with a password opened together are asked about one after the other** (`locked_files`), one at a time in the whole app,
   whichever window asks. A file leaves the queue when it is answered (`password_answered`): "Save changes?", another dialog or the
