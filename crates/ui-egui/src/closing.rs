@@ -392,8 +392,10 @@ impl WordApp {
             log::info!("{}: {e}", shortcut.command);
         }
         let same = self.windows.shown() == shown && self.session.document_id() == document;
-        if same && !self.ui.backstage && self.dialog.is_none() && !self.file_dialog_open() && ctx.memory(|m| m.focused().is_none()) {
+        // Also a box of Find and Replace, and while the system asks where to save. What came up over the document keeps the keyboard.
+        if same && !self.ui.backstage && crate::keys::document_hears(self, ctx) && ctx.memory(|m| m.focused().is_none()) {
             ctx.memory_mut(|m| m.request_focus(shortcut.field));
+            self.canvas.want_focus = false;
             ctx.request_repaint();
         }
     }

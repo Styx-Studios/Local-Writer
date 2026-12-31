@@ -915,6 +915,25 @@ fn ctrl_s_in_a_field_saves_what_is_in_it() {
     assert_eq!(title(&h.state().session).as_deref(), Some("Prices of 2026"));
 }
 
+/// Ctrl+S in the box of Find and Replace saves, and the rest of what is typed goes after the first half, not to the page.
+#[test]
+fn ctrl_s_in_the_box_of_find_leaves_the_keyboard_there() {
+    let folder = Folder::new();
+    let (mut h, path, saved) = changed(&folder);
+    let text = body(&h);
+    run(&mut h, "ui.dialog", json!({"name": "find"}));
+    h.run_steps(4);
+    typed(&mut h, Key::C, "Chap");
+    h.run_steps(2);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::S);
+    h.run_steps(4);
+    assert!(!h.state().session.dirty && std::fs::read(&path).unwrap() != saved, "it did not save");
+    typed(&mut h, Key::T, "ter");
+    h.run_steps(2);
+    assert!(matches!(&h.state().dialog, Some(Dialog::Find { query, .. }) if query == "Chapter"), "{:?}", h.state().dialog);
+    assert_eq!(body(&h), text);
+}
+
 /// Ctrl+W with the keyboard in a field closes, as anywhere else: the question comes, about a document that has the text.
 #[test]
 fn ctrl_w_in_a_field_asks_about_what_is_in_it() {
