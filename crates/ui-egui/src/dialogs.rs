@@ -1651,7 +1651,7 @@ fn give_the_keyboard(app: &mut WordApp, ctx: &egui::Context, id: egui::Id) {
         // A number becomes a text field as it gets the keyboard; a text field is one already.
         if egui::text_edit::TextEditState::load(ctx, first).is_none() {
             let untouched = untouched_key(ctx);
-            ctx.data_mut(|d| d.insert_temp(untouched, first));
+            ctx.data_mut(|d| d.insert_temp(untouched, (first, false)));
         }
     }
     ctx.data_mut(|d| d.insert_temp(key, id));
@@ -1659,33 +1659,46 @@ fn give_the_keyboard(app: &mut WordApp, ctx: &egui::Context, id: egui::Id) {
     app.canvas.focused = false;
 }
 
-/// Holds the number field that got the keyboard because its dialog opened, until the person does something.
+/// Holds the number field that got the keyboard because its dialog opened, until the person does something, and whether its
+/// text is selected yet.
 fn untouched_key(ctx: &egui::Context) -> egui::Id {
     in_this_window(ctx, "dialog_untouched_number")
 }
 
 /// A click on a number selects all of it, to type over. One that has the keyboard since its dialog opened is being edited
-/// already, and egui would put the caret in the middle of it: the first click is as any other's.
+/// already: it opens with all of it selected, and as egui would put the caret in the middle of it, the first click is as any
+/// other's.
 fn select_on_first_click(ctx: &egui::Context) {
     let key = untouched_key(ctx);
-    let Some(field) = ctx.data(|d| d.get_temp::<egui::Id>(key)) else { return };
-    let used =
-        |e: &egui::Event| matches!(e, egui::Event::Text(_) | egui::Event::Paste(_) | egui::Event::Ime(_) | egui::Event::Key { pressed: true, .. });
+    let Some((field, selected)) = ctx.data(|d| d.get_temp::<(egui::Id, bool)>(key)) else { return };
+    // Windows says that nothing is being composed as a field gets the keyboard.
+    let used = |e: &egui::Event| match e {
+        egui::Event::Ime(egui::ImeEvent::Preedit { text, .. }) => !text.is_empty(),
+        egui::Event::Text(_) | egui::Event::Paste(_) | egui::Event::Ime(_) | egui::Event::Key { pressed: true, .. } => true,
+        _ => false,
+    };
     let (typed, released) = ctx.input(|i| (i.events.iter().any(used), i.pointer.any_released()));
     if !typed && !released && ctx.memory(|m| m.has_focus(field)) {
+        if !selected && select_all(ctx, field) {
+            ctx.data_mut(|d| d.insert_temp(key, (field, true)));
+        }
         return;
     }
-    ctx.data_mut(|d| d.remove::<egui::Id>(key));
-    if !typed
-        && ctx.read_response(field).is_some_and(|r| r.clicked())
-        && let Some(mut state) = egui::text_edit::TextEditState::load(ctx, field)
-    {
-        use egui::text::{CCursor, CCursorRange};
-        // Drawn, the range ends where the text does.
-        state.cursor.set_char_range(Some(CCursorRange::two(CCursor::default(), CCursor::new(usize::MAX))));
-        state.store(ctx, field);
-        ctx.request_repaint();
+    ctx.data_mut(|d| d.remove::<(egui::Id, bool)>(key));
+    if !typed && ctx.read_response(field).is_some_and(|r| r.clicked()) {
+        select_all(ctx, field);
     }
+}
+
+/// Selects all of the text of `field`; false when it isn't a text field yet.
+fn select_all(ctx: &egui::Context, field: egui::Id) -> bool {
+    use egui::text::{CCursor, CCursorRange};
+    let Some(mut state) = egui::text_edit::TextEditState::load(ctx, field) else { return false };
+    // Drawn, the range ends where the text does.
+    state.cursor.set_char_range(Some(CCursorRange::two(CCursor::default(), CCursor::new(usize::MAX))));
+    state.store(ctx, field);
+    ctx.request_repaint();
+    true
 }
 
 /// Where Tab (`forward`) or Shift+Tab goes from `focused` when egui's own order would leave the
@@ -3270,12 +3283,13 @@ fn body(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         Dialog::Password { name, params, password, message } => {
             ui.label(crate::i18n::fmt(tl!("{name} is protected with a password."), &[("name", name)]));
             ui.add_space(4.0);
-            ui.horizontal(|ui| {
+            let field = ui.horizontal(|ui| {
                 ui.label(tl!("Password:"));
                 let r = ui.add(egui::TextEdit::singleline(password.as_mut_string()).password(true).desired_width(220.0));
                 if password.is_empty() {
                     focus_on_open(ui, &r);
                 }
+                r
             });
             if !message.is_empty() {
                 ui.label(egui::RichText::new(message.as_str()).small().color(ui.visuals().error_fg_color));
@@ -3298,13 +3312,15 @@ fn body(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
                     }
                     Err(e) => *message = e,
                 }
+                // Enter or the click on OK took the keyboard from it, and it is there to type again.
+                field.inner.request_focus();
             }
             cancel
         }
         Dialog::EncryptPassword { password, confirm, message } => {
             ui.label(tl!("Anyone who opens the document will need this password."));
             ui.add_space(4.0);
-            egui::Grid::new("encrypt_password").num_columns(2).spacing(vec2(10.0, 6.0)).show(ui, |ui| {
+            let again = egui::Grid::new("encrypt_password").num_columns(2).spacing(vec2(10.0, 6.0)).show(ui, |ui| {
                 let password_label = ui.label(tl!("Password:"));
                 let r =
                     ui.add(egui::TextEdit::singleline(password.as_mut_string()).password(true).desired_width(220.0)).labelled_by(password_label.id);
@@ -3313,8 +3329,10 @@ fn body(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
                 }
                 ui.end_row();
                 let confirm_label = ui.label(tl!("Confirm password:"));
-                ui.add(egui::TextEdit::singleline(confirm.as_mut_string()).password(true).desired_width(220.0)).labelled_by(confirm_label.id);
+                let again =
+                    ui.add(egui::TextEdit::singleline(confirm.as_mut_string()).password(true).desired_width(220.0)).labelled_by(confirm_label.id);
                 ui.end_row();
+                again
             });
             ui.label(
                 egui::RichText::new(tl!(
@@ -3331,6 +3349,7 @@ fn body(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
                 if password != confirm {
                     *message = tl!("The passwords don't match.").to_string();
                     confirm.as_mut_string().clear();
+                    again.inner.request_focus();
                     return false;
                 }
                 let pw = if password.is_empty() { Value::Null } else { json!(password.as_str()) };

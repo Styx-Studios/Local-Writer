@@ -721,14 +721,16 @@ fn setup_ui(app: &mut WordApp, ui: &mut Ui, st: &mut RestrictPane) {
 }
 
 /// Each label above its field, so both fit the narrowest pane.
-fn passwords(ui: &mut Ui, st: &mut RestrictPane, confirm: bool) {
+/// The password, and the same again with `confirm`; the first of the fields.
+fn passwords(ui: &mut Ui, st: &mut RestrictPane, confirm: bool) -> egui::Response {
     let width = ui.available_width().min(220.0);
     let label = ui.label(tl!("Password:"));
-    ui.add(egui::TextEdit::singleline(st.password.as_mut_string()).password(true).desired_width(width)).labelled_by(label.id);
+    let first = ui.add(egui::TextEdit::singleline(st.password.as_mut_string()).password(true).desired_width(width)).labelled_by(label.id);
     if confirm {
         let label = ui.label(tl!("Confirm password:"));
         ui.add(egui::TextEdit::singleline(st.confirm.as_mut_string()).password(true).desired_width(width)).labelled_by(label.id);
     }
+    first
 }
 
 fn enforced_ui(app: &mut WordApp, ui: &mut Ui, st: &mut RestrictPane, mode: &str) {
@@ -767,13 +769,17 @@ fn enforced_ui(app: &mut WordApp, ui: &mut Ui, st: &mut RestrictPane, mode: &str
         }
     } else {
         ui.label(egui::RichText::new(tl!("Type the password to stop the protection.")).small());
-        passwords(ui, st, false);
+        let field = passwords(ui, st, false);
         ui.horizontal_wrapped(|ui| {
             // macOS puts Cancel before OK.
             let mac = cfg!(target_os = "macos");
             let cancel_first = mac && ui.button(tl!("Cancel")).clicked();
             if ui.button(tl!("OK")).clicked() {
                 stop(app, st);
+                if st.asking {
+                    // Not that one: the click took the keyboard from the field, and it is there to type again.
+                    field.request_focus();
+                }
             }
             if cancel_first || (!mac && ui.button(tl!("Cancel")).clicked()) {
                 st.asking = false;
@@ -795,6 +801,9 @@ fn stop(app: &mut WordApp, st: &mut RestrictPane) {
         Err(e) if e.contains(localwriter_engine::cmd::protect::UNSUPPORTED_PASSWORD) => {
             st.message = tl!("This password type isn't supported.").to_string();
         }
+        Err(e) if localwriter_engine::io::wrong_password(&e) => {
+            st.message = tl!("That password isn't right. Check it (passwords are case-sensitive) and try again.").to_string();
+        }
         Err(e) => st.message = e,
     }
 }
@@ -809,6 +818,37 @@ mod tests {
 
     fn app(text: &str) -> WordApp {
         WordApp::new(Session::new(localwriter_doc::Document::from_text(text)), Services::default())
+    }
+
+    /// Stop Protection with a password that is not the one: it says so in the person's language, and what is typed next goes
+    /// to the field.
+    #[test]
+    fn a_wrong_password_for_the_protection_is_typed_again_with_no_click() {
+        use egui_kittest::kittest::Queryable as _;
+        let mut a = app("Guarded.");
+        a.run("review.restrict", json!({"mode": "readOnly", "password": "sesame"})).unwrap();
+        a.restrict.open = true;
+        let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1440.0, 900.0)).build_ui_state(
+            |ui, a: &mut WordApp| {
+                let ctx = ui.ctx().clone();
+                a.logic(&ctx);
+                a.ui(ui);
+            },
+            a,
+        );
+        h.run_steps(4);
+        h.get_by_label("Stop Protection").click();
+        h.run_steps(3);
+        h.get_by_label("Password:").focus();
+        h.run_steps(2);
+        for (typed, stops) in [("wrong", false), ("sesame", true)] {
+            h.event(egui::Event::Text(typed.into()));
+            h.run_steps(2);
+            h.get_by_role_and_label(egui::accesskit::Role::Button, "OK").click();
+            h.run_steps(3);
+            assert_eq!(h.state().session.doc.settings.protection.is_none(), stops, "{typed}: {}", h.state().restrict.message);
+            assert_eq!(h.state().restrict.message.starts_with("That password isn't right."), !stops);
+        }
     }
 
     #[test]
