@@ -116,7 +116,9 @@ changing anything:** the rules below are the summary, not the whole.
   in another window. `ask_before_quit` alone skips that.
 - **The shortcuts about files work with the keyboard in a text field** (`keys::field_shortcuts`): the field gives its text first, then
   the command runs and the field has the keyboard back. The rest are the field's, but for the ones egui erases with (`Ctrl+W`, `Ctrl+U`, `Ctrl+H`,
-  `Ctrl+K`), which do that on a Mac alone. Over a dialog `Ctrl+W` says why the document stays.
+  `Ctrl+K`), which do that on a Mac alone. Over a dialog that only shows something (`closing::holds` says which) `Ctrl+W` closes as the
+  window's button does; over the others it says why the document stays. A save by its shortcut does not send the reply being typed
+  (`CommentDrafts::replying`): it stays a draft in its field, in the recovery copy and in what a close asks about.
 - **Search (`Alt+Q`)** lists a command's whole name first, then what can run now, then the rest (`commands_for`); accents don't count.
 - **Files with a password opened together are asked about one after the other** (`locked_files`), one at a time in the whole app,
   whichever window asks. A file leaves the queue when it is answered (`password_answered`): "Save changes?", another dialog or the

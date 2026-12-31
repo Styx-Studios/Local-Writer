@@ -1566,7 +1566,8 @@ pub(crate) fn is_global_shortcut(key: Key, m: Modifiers) -> bool {
 }
 
 /// As a window's pass begins: the shortcuts about files (`Ctrl+S`, `Ctrl+W`, `Ctrl+N`, `Ctrl+P`…) pressed with the keyboard in
-/// a text field, which has the others for itself, and the one that closes, over a dialog: it says why the document stays.
+/// a text field, which has the others for itself, and the one that closes, over a dialog. Over one that only shows something it
+/// closes, as the window's button does; over the others it says why the document stays.
 pub(crate) fn field_shortcuts(app: &mut WordApp, ctx: &egui::Context) {
     if app.ui.keytips != crate::keytips::Phase::Off {
         return;
@@ -1599,24 +1600,42 @@ pub(crate) fn field_shortcuts(app: &mut WordApp, ctx: &egui::Context) {
                 app.after_the_field(ctx, id, field);
                 return;
             }
-        } else if id == "file.close" && something_to_finish(app, ctx) {
-            app.hold_close(tl!("Something is still being edited. Finish or cancel it, then close."));
+        } else if id == "file.close" {
+            match over_the_document(app, ctx) {
+                Over::Answers => {}
+                Over::Work => app.hold_close(tl!("Something is still being edited. Finish or cancel it, then close.")),
+                Over::Shows => {
+                    // With the dialog gone the page hears, and would close once more.
+                    ctx.input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Key { key: k, pressed: true, .. } if *k == key)));
+                    app.close_over_what_shows(ctx);
+                }
+            }
             return;
         }
     }
 }
 
-/// Whether what is over the document is a dialog to finish or cancel, and not a question that has its own answers, or the dialog
-/// that records the keys pressed. Under the update's card, the card comes first.
-fn something_to_finish(app: &WordApp, ctx: &egui::Context) -> bool {
+/// What is over a document that doesn't hear the keyboard, for `Ctrl+W`.
+enum Over {
+    /// A question that has its own answers, the dialog that records the keys pressed, or the update's card, which comes first.
+    Answers,
+    /// Something to finish or cancel.
+    Work,
+    /// A dialog that only shows something, or looks for it.
+    Shows,
+}
+
+fn over_the_document(app: &WordApp, ctx: &egui::Context) -> Over {
     use crate::dialogs::Dialog;
     if ctx.memory(|m| m.top_modal_layer()).is_some() {
-        return false;
+        return Over::Answers;
     }
+    let work = app.colors.is_some() || app.file_browser.open.is_some();
     match &app.dialog {
-        Some(Dialog::SaveChanges { .. } | Dialog::DiscardRecovery { .. } | Dialog::CustomizeKeyboard { .. }) => false,
-        Some(_) => true,
-        None => app.colors.is_some() || app.file_browser.open.is_some(),
+        Some(Dialog::SaveChanges { .. } | Dialog::DiscardRecovery { .. } | Dialog::CustomizeKeyboard { .. }) => Over::Answers,
+        Some(dialog) if !work && !crate::closing::holds(dialog) => Over::Shows,
+        None if !work => Over::Answers,
+        _ => Over::Work,
     }
 }
 

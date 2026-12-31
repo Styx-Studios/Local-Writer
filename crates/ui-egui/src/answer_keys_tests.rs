@@ -1125,6 +1125,29 @@ fn ctrl_w_over_a_dialog_says_why_it_does_not_close() {
     assert_eq!(h.query_all_by_label_contains("Something is still being edited").count(), 0);
 }
 
+/// Ctrl+W over a dialog that only shows something closes the document, one of two, as the window's button does: nothing is
+/// being edited. A changed one is asked about.
+#[test]
+fn ctrl_w_over_what_only_shows_closes_the_document() {
+    for name in ["wordCount", "about", "zoom"] {
+        for changed in [false, true] {
+            let mut h = harness("One.");
+            run(&mut h, "file.new", json!({}));
+            run(&mut h, "text.insert", json!({"text": "Two."}));
+            h.state_mut().session.dirty = changed;
+            run(&mut h, "ui.dialog", json!({"name": name}));
+            h.run_steps(4);
+            assert_eq!((dialog(&h), h.state().session.documents().len()), (Some(name), 2));
+            h.key_press_modifiers(Modifiers::CTRL | Modifiers::COMMAND, Key::W);
+            h.run_steps(4);
+            assert_eq!(h.query_all_by_label_contains("Something is still being edited").count(), 0, "{name}");
+            let expected = if changed { (Some("saveChanges"), 2) } else { (None, 1) };
+            assert_eq!((dialog(&h), h.state().session.documents().len()), expected, "{name}, changed {changed}");
+            assert_eq!(body(&h).trim(), if changed { "Two." } else { "One." }, "{name}, changed {changed}");
+        }
+    }
+}
+
 /// Two files with a password, opened together: each password is typed as its question comes up, with no click.
 #[test]
 fn two_passwords_are_typed_one_after_the_other() {

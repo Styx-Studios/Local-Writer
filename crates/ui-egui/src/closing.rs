@@ -240,7 +240,7 @@ struct Notice {
 
 /// Whether `dialog` holds what the person typed or chose, or a question that waits for them. One that
 /// only shows something, or looks for it, does not.
-fn holds(dialog: &Dialog) -> bool {
+pub(crate) fn holds(dialog: &Dialog) -> bool {
     match dialog {
         Dialog::WordCount { .. }
         | Dialog::Zoom { .. }
@@ -409,6 +409,14 @@ impl WordApp {
     pub(crate) fn lets_go_to_save(&self) -> bool {
         let shown = self.windows.shown();
         self.closing.shortcut.as_ref().is_some_and(|s| s.let_go && s.window == shown && saves(s.command))
+    }
+
+    /// `Ctrl+W` over a dialog that only shows something: the document closes as by its window's button, once the windows have
+    /// drawn, and the dialog goes first, since the window may stay with nothing in it.
+    pub(crate) fn close_over_what_shows(&mut self, ctx: &egui::Context) {
+        self.dialog = None;
+        self.closing.again = Some(Again { what: Close::Document, window: self.windows.shown(), let_go: true });
+        ctx.request_repaint();
     }
 
     /// As the drawn window's pass ends.
