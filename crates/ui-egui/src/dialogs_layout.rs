@@ -215,11 +215,8 @@ fn line_numbers_ui(app: &mut WordApp, ui: &mut Ui, f: &mut LineNumbersForm) -> b
             let distance_label = ui.label(tl!("From text:"));
             ui.horizontal(|ui| {
                 ui.checkbox(&mut f.auto_distance, tl!("Auto"));
-                ui.add_enabled(
-                    !f.auto_distance,
-                    egui::DragValue::new(&mut f.distance).speed(0.01).range(0.0..=22.0 * 72.0 / unit().pt_per_unit()).measure(unit()).max_decimals(2),
-                )
-                .labelled_by(distance_label.id);
+                ui.add_enabled(!f.auto_distance, egui::DragValue::new(&mut f.distance).speed(0.01).length(0.0..=1584.0, unit()))
+                    .labelled_by(distance_label.id);
             });
             ui.end_row();
             let count_label = ui.label(tl!("Count by:"));
@@ -273,8 +270,7 @@ fn hyphenation_ui(app: &mut WordApp, ui: &mut Ui, f: &mut HyphenationForm) -> bo
     ui.checkbox(&mut f.caps, tl!("Hyphenate words in CAPS"));
     egui::Grid::new("hyph").num_columns(2).spacing(vec2(10.0, 6.0)).show(ui, |ui| {
         let zone_label = ui.label(tl!("Hyphenation zone:"));
-        ui.add(egui::DragValue::new(&mut f.zone).speed(0.01).range(0.0..=22.0 * 72.0 / unit().pt_per_unit()).measure(unit()).max_decimals(2))
-            .labelled_by(zone_label.id);
+        ui.add(egui::DragValue::new(&mut f.zone).speed(0.01).length(0.0..=1584.0, unit())).labelled_by(zone_label.id);
         ui.end_row();
         let limit_label = ui.label(tl!("Limit consecutive hyphens to:"));
         let no_limit = tl!("No limit").to_string();
@@ -1458,8 +1454,7 @@ fn size_ui(app: &mut WordApp, ui: &mut Ui, f: &mut SizeForm) -> bool {
         let name = ui.label(tl!(label));
         let was = pt / k;
         let mut v = was;
-        let field =
-            egui::DragValue::new(&mut v).speed(1.0 / k).range(1.0 / k..=4000.0 / k).clamp_existing_to_range(false).measure(unit).max_decimals(2);
+        let field = egui::DragValue::new(&mut v).speed(1.0 / k).length(1.0..=4000.0, unit);
         let changed = ui.add(field.update_while_editing(false)).labelled_by(name.id).changed();
         (changed && v != was).then_some(v * k)
     };

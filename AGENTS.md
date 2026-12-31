@@ -98,6 +98,9 @@ changing anything:** the rules below are the summary, not the whole.
 - **A popup with a field draws once more after the press outside that closes it**, with the keyboard already taken from the field,
   so what was typed goes in, whichever button it was (`widgets.rs`, `collapsed_group`). The groups of the ribbon don't fold or unfold
   while one of their fields has the keyboard, whatever the window's width does (`ribbon_fit::keep`).
+- **A length field is `DragValue::length(points, unit)`** (`options.rs`): its limits are in points, whatever the interface unit is, and hold
+  for what is typed or dragged. A length the document already has outside them stays: egui clamps it by default and calls that a
+  change, so showing the field would edit the document. `length_tests.rs` goes through every unit.
 - **Search (`Alt+Q`)** lists a command's whole name first, then what can run now, then the rest (`commands_for`); accents don't count.
 - **Files with a password opened together are asked about one after the other** (`locked_files`), one at a time in the whole app,
   whichever window asks. A file leaves the queue when it is answered (`password_answered`): "Save changes?", another dialog or the

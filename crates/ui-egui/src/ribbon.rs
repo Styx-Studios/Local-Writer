@@ -1818,9 +1818,14 @@ fn layout(app: &mut WordApp, ui: &mut Ui) {
         let spaced = |ui: &mut Ui, text: egui::RichText| {
             ui.horizontal(|ui| {
                 ui.add_space(8.0);
-                ui.label(text);
-            });
+                ui.label(text).id
+            })
+            .inner
         };
+        // Always in points. As in `length`, a spacing already outside the range is left alone.
+        fn points(v: &mut f32) -> egui::DragValue<'_> {
+            egui::DragValue::new(v).speed(1.0).range(0.0..=1584.0).clamp_existing_to_range(false).suffix(format!(" {}", tl!("pt")))
+        }
         egui::Grid::new("layout_para").spacing(vec2(4.0, 1.5)).min_row_height(FIELD.y).show(ui, |ui| {
             ui.label(egui::RichText::new(tl!("Indent")).small().strong());
             ui.label("");
@@ -1831,23 +1836,25 @@ fn layout(app: &mut WordApp, ui: &mut Ui) {
             let k = u.pt_per_unit();
             let mut l = rp.indent_left / k;
             let mut b = rp.space_before;
-            ui.label(egui::RichText::new(tl!("Left:")).small());
-            if ui.add_sized(FIELD, egui::DragValue::new(&mut l).speed(3.6 / k).range(-792.0 / k..=1584.0 / k).measure(u).max_decimals(2)).changed() {
+            let name = ui.label(egui::RichText::new(tl!("Left:")).small()).id;
+            let field = egui::DragValue::new(&mut l).speed(3.6 / k).length(-792.0..=1584.0, u);
+            if ui.add_sized(FIELD, field).labelled_by(name).changed() {
                 let _ = app.run("para.indents", json!({"left": l * k}));
             }
-            spaced(ui, egui::RichText::new(tl!("Before:")).small());
-            if ui.add_sized(FIELD, egui::DragValue::new(&mut b).speed(1.0).range(0.0..=1584.0).suffix(format!(" {}", tl!("pt")))).changed() {
+            let name = spaced(ui, egui::RichText::new(tl!("Before:")).small());
+            if ui.add_sized(FIELD, points(&mut b)).labelled_by(name).changed() {
                 let _ = app.run("para.spacing", json!({"before": b}));
             }
             ui.end_row();
             let mut r = rp.indent_right / k;
             let mut a = rp.space_after;
-            ui.label(egui::RichText::new(tl!("Right:")).small());
-            if ui.add_sized(FIELD, egui::DragValue::new(&mut r).speed(3.6 / k).range(-792.0 / k..=1584.0 / k).measure(u).max_decimals(2)).changed() {
+            let name = ui.label(egui::RichText::new(tl!("Right:")).small()).id;
+            let field = egui::DragValue::new(&mut r).speed(3.6 / k).length(-792.0..=1584.0, u);
+            if ui.add_sized(FIELD, field).labelled_by(name).changed() {
                 let _ = app.run("para.indents", json!({"right": r * k}));
             }
-            spaced(ui, egui::RichText::new(tl!("After:")).small());
-            if ui.add_sized(FIELD, egui::DragValue::new(&mut a).speed(1.0).range(0.0..=1584.0).suffix(format!(" {}", tl!("pt")))).changed() {
+            let name = spaced(ui, egui::RichText::new(tl!("After:")).small());
+            if ui.add_sized(FIELD, points(&mut a)).labelled_by(name).changed() {
                 let _ = app.run("para.spacing", json!({"after": a}));
             }
             ui.end_row();
@@ -2864,14 +2871,7 @@ fn picture_format(app: &mut WordApp, ui: &mut Ui) {
                     let name = ui.label(egui::RichText::new(tl!(label)).small());
                     let was = pt / k;
                     let mut v = was;
-                    // Not `clamp_existing_to_range`: egui would clamp a size outside the range (a 1 px
-                    // picture is 0.75 pt) and report it as a change, resizing the picture unasked.
-                    let field = egui::DragValue::new(&mut v)
-                        .speed(1.0 / k)
-                        .range(1.0 / k..=4000.0 / k)
-                        .clamp_existing_to_range(false)
-                        .measure(unit)
-                        .max_decimals(2);
+                    let field = egui::DragValue::new(&mut v).speed(1.0 / k).length(1.0..=4000.0, unit);
                     let r = ui.add(field.update_while_editing(false)).labelled_by(name.id).on_hover_text(tl!(
                         "Type a size in any unit, such as 5 cm or 300 px. The other side follows, so the picture keeps its proportions."
                     ));
@@ -3031,10 +3031,12 @@ fn table_design(app: &mut WordApp, ui: &mut Ui) {
     });
 }
 
-/// Table Layout › Cell Size: the caret cell's row height and column width, in inches. They show
+/// Table Layout › Cell Size: the caret cell's row height and column width. They show
 /// the size on the page (a row without a set height shows the height its text gives it) and
 /// editing runs `table.rowHeight` / `table.columnWidth`; dragging one is a single Undo.
 fn cell_size_boxes(ui: &mut Ui, app: &mut WordApp) {
+    /// Story, table, row and cell.
+    type Cell = (localwriter_doc::StoryRef, localwriter_doc::Path, usize, usize);
     let story = app.session.sel.focus.story;
     let Some((tp, r, c)) = app.session.sel.focus.path.cell() else { return };
     let Some(t) = app.session.doc.table(story, &tp) else { return };
@@ -3064,16 +3066,31 @@ fn cell_size_boxes(ui: &mut Ui, app: &mut WordApp) {
     let h0 = row.height.or(row_h).unwrap_or(0.0);
     let w0 = laid.map(|x| x.w).or(stored_w).unwrap_or(0.0);
     let exact = row.height_rule == localwriter_doc::props::HeightRule::Exact;
+    let cell: Cell = (story, tp, r, c);
     // The edited value in points, and whether it continues a drag (joins the previous Undo step).
     let boxed = |ui: &mut Ui, label: &str, pt: f32| -> Option<(f32, bool)> {
         let mut out = None;
+        // What is being typed for this cell. The table takes each keystroke and can hold another size (a column has at
+        // least 6 pt, and the 1 of 160 mm is less): read back, that size would replace the text in the middle of it.
+        let key = egui::Id::unique(("cell_size_field", label));
+        let typed = ui.data(|d| d.get_temp::<(Cell, f32)>(key)).filter(|(of, _)| *of == cell).map(|(_, v)| v);
         crate::widgets::row(ui, |ui| {
-            ui.add_sized(vec2(48.0, 18.0), egui::Label::new(egui::RichText::new(tl!(label)).small()));
-            let mut v = pt / k;
-            let r = ui.add_sized(vec2(72.0, 18.0), egui::DragValue::new(&mut v).speed(0.01).range(0.02..=22.0).measure(unit).max_decimals(2));
+            let name = ui.add_sized(vec2(48.0, 18.0), egui::Label::new(egui::RichText::new(tl!(label)).small()));
+            let mut v = typed.unwrap_or(pt / k);
+            let field = egui::DragValue::new(&mut v).speed(0.01).length(0.02 * 72.0..=1584.0, unit);
+            let r = ui.add_sized(vec2(72.0, 18.0), field).labelled_by(name.id);
             if r.changed() {
                 out = Some((v * k, r.dragged() && !r.drag_started()));
             }
+            // Read outside `data_mut`: both lock the context.
+            let typing = r.has_focus() && (r.changed() || typed.is_some());
+            ui.data_mut(|d| {
+                if typing {
+                    d.insert_temp(key, (cell.clone(), v));
+                } else {
+                    d.remove::<(Cell, f32)>(key);
+                }
+            });
         });
         ui.add_space(2.0);
         out

@@ -166,7 +166,7 @@ impl ListForm {
 pub fn define_list(app: &mut WordApp, ui: &mut Ui, f: &mut ListForm) -> bool {
     let unit = crate::options::unit();
     fn len(v: &mut f32, unit: localwriter_geom::Unit) -> egui::DragValue<'_> {
-        egui::DragValue::new(v).speed(0.01).range(-10.0..=22.0).measure(unit).max_decimals(2)
+        egui::DragValue::new(v).speed(0.01).length(-720.0..=1584.0, unit)
     }
     let heading = |ui: &mut Ui, s: &str| {
         ui.add_space(4.0);

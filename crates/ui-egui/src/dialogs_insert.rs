@@ -175,8 +175,8 @@ fn drop_cap_ui(app: &mut WordApp, ui: &mut Ui, f: &mut DropCapForm) -> bool {
             ui.label(tl!("Lines to drop:"));
             ui.add(egui::DragValue::new(&mut f.lines).range(1..=10));
             ui.end_row();
-            ui.label(tl!("Distance from text:"));
-            ui.add(egui::DragValue::new(&mut f.distance).speed(0.01).range(0.0..=22.0 * 72.0 / unit.pt_per_unit()).measure(unit).max_decimals(2));
+            let name = ui.label(tl!("Distance from text:")).id;
+            ui.add(egui::DragValue::new(&mut f.distance).speed(0.01).length(0.0..=1584.0, unit)).labelled_by(name);
             ui.end_row();
         });
     });
@@ -492,17 +492,17 @@ fn columns_ui(app: &mut WordApp, ui: &mut Ui, f: &mut ColumnsForm) -> bool {
                     ui.label(tl!("Spacing:"));
                     ui.end_row();
                     let n = f.cols.len();
-                    let max = f.text_width.max(0.1);
+                    let max = (f.text_width * unit.pt_per_unit()).max(MIN_COL_PT);
                     for i in 0..n {
                         let editable = i == 0 || !f.equal;
                         ui.label(format!("{}:", i + 1));
                         if let Some(c) = f.cols.get_mut(i) {
-                            let w = egui::DragValue::new(&mut c.0).speed(0.01).range(ColumnsForm::min_w()..=max).measure(unit).max_decimals(2);
+                            let w = egui::DragValue::new(&mut c.0).speed(0.01).length(MIN_COL_PT..=max, unit);
                             if ui.add_enabled(editable, w).changed() {
                                 changed = Some(i);
                             }
                             if i + 1 < n {
-                                let s = egui::DragValue::new(&mut c.1).speed(0.01).range(0.0..=max).measure(unit).max_decimals(2);
+                                let s = egui::DragValue::new(&mut c.1).speed(0.01).length(0.0..=max, unit);
                                 if ui.add_enabled(editable, s).changed() {
                                     changed = Some(i);
                                 }

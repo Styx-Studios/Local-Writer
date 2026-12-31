@@ -2009,13 +2009,10 @@ fn page_paper_group(ui: &mut Ui, paper: &mut (f32, f32), landscape: &mut bool, c
     });
     egui::Grid::new("ps_paper").num_columns(4).show(ui, |ui| {
         use localwriter_engine::cmd::page::{MAX_PAGE_SIDE, MIN_PAGE_SIDE};
-        let range = MIN_PAGE_SIDE / ppu..=MAX_PAGE_SIDE / ppu;
         let width_label = ui.label(tl!(l.width));
-        let w = ui
-            .add(egui::DragValue::new(&mut paper.0).speed(3.6 / ppu).range(range.clone()).measure(unit).max_decimals(2))
-            .labelled_by(width_label.id);
+        let w = ui.add(egui::DragValue::new(&mut paper.0).speed(3.6 / ppu).length(MIN_PAGE_SIDE..=MAX_PAGE_SIDE, unit)).labelled_by(width_label.id);
         let height_label = ui.label(tl!(l.height));
-        let h = ui.add(egui::DragValue::new(&mut paper.1).speed(3.6 / ppu).range(range).measure(unit).max_decimals(2)).labelled_by(height_label.id);
+        let h = ui.add(egui::DragValue::new(&mut paper.1).speed(3.6 / ppu).length(MIN_PAGE_SIDE..=MAX_PAGE_SIDE, unit)).labelled_by(height_label.id);
         if (w.changed() || h.changed()) && paper.0 != paper.1 {
             *landscape = paper.0 > paper.1;
         }
@@ -3024,8 +3021,8 @@ fn body(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
                 ui.end_row();
                 ui.label(tl!("Space before/after:"));
                 ui.horizontal(|ui| {
-                    ui.add(egui::DragValue::new(before).range(0.0..=1584.0)).accessible_name(tl!("Space before"));
-                    ui.add(egui::DragValue::new(after).range(0.0..=1584.0)).accessible_name(tl!("Space after"));
+                    ui.add(egui::DragValue::new(before).range(0.0..=1584.0).clamp_existing_to_range(false)).accessible_name(tl!("Space before"));
+                    ui.add(egui::DragValue::new(after).range(0.0..=1584.0).clamp_existing_to_range(false)).accessible_name(tl!("Space after"));
                 });
                 ui.end_row();
             });
@@ -3833,8 +3830,9 @@ fn recipient_filter(ui: &mut Ui, fields: &[String], filter: &mut RecipientFilter
 /// The Table Properties dialog's fields: Table, Row, Column and Cell sections.
 fn table_properties(ui: &mut Ui, f: &mut TableForm) {
     let unit = crate::options::unit();
-    fn len(v: &mut f32, lo: f32, unit: localwriter_geom::Unit) -> egui::DragValue<'_> {
-        egui::DragValue::new(v).speed(0.01).range(lo..=22.0).measure(unit).max_decimals(2)
+    // From `least` inches to 22.
+    fn len(v: &mut f32, least: f32, unit: localwriter_geom::Unit) -> egui::DragValue<'_> {
+        egui::DragValue::new(v).speed(0.01).length(least * 72.0..=1584.0, unit)
     }
     let heading = |ui: &mut Ui, s: &str| {
         ui.add_space(4.0);
@@ -3842,8 +3840,8 @@ fn table_properties(ui: &mut Ui, f: &mut TableForm) {
     };
     heading(ui, "Table");
     egui::Grid::new("tp_table").num_columns(2).spacing(vec2(10.0, 6.0)).show(ui, |ui| {
-        ui.checkbox(&mut f.width_on, tl!("Preferred width:"));
-        ui.add_enabled(f.width_on, len(&mut f.width, 0.1, unit));
+        let name = ui.checkbox(&mut f.width_on, tl!("Preferred width:")).id;
+        ui.add_enabled(f.width_on, len(&mut f.width, 0.1, unit)).labelled_by(name);
         ui.end_row();
         ui.label(tl!("Alignment:"));
         ui.horizontal(|ui| {
@@ -3852,8 +3850,8 @@ fn table_properties(ui: &mut Ui, f: &mut TableForm) {
             }
         });
         ui.end_row();
-        ui.label(tl!("Indent from left:"));
-        ui.add_enabled(f.align == "left", egui::DragValue::new(&mut f.indent).speed(0.01).range(-11.0..=22.0).measure(unit).max_decimals(2));
+        let name = ui.label(tl!("Indent from left:")).id;
+        ui.add_enabled(f.align == "left", len(&mut f.indent, -11.0, unit)).labelled_by(name);
         ui.end_row();
         ui.label(tl!("Table direction:"));
         ui.horizontal(|ui| {
@@ -3864,9 +3862,9 @@ fn table_properties(ui: &mut Ui, f: &mut TableForm) {
     });
     heading(ui, "Row");
     egui::Grid::new("tp_row").num_columns(2).spacing(vec2(10.0, 6.0)).show(ui, |ui| {
-        ui.checkbox(&mut f.row_height_on, tl!("Specify height:"));
+        let name = ui.checkbox(&mut f.row_height_on, tl!("Specify height:")).id;
         ui.horizontal(|ui| {
-            ui.add_enabled(f.row_height_on, len(&mut f.row_height, 0.02, unit));
+            ui.add_enabled(f.row_height_on, len(&mut f.row_height, 0.02, unit)).labelled_by(name);
             ui.add_enabled_ui(f.row_height_on, |ui| {
                 egui::ComboBox::from_id_salt("tp_rule")
                     .selected_text(tl!(if f.row_exact { "Exactly" } else { "At least" }))
@@ -3884,14 +3882,14 @@ fn table_properties(ui: &mut Ui, f: &mut TableForm) {
     ui.checkbox(&mut f.header_row, tl!("Repeat as header row on each page"));
     heading(ui, "Column");
     egui::Grid::new("tp_col").num_columns(2).spacing(vec2(10.0, 6.0)).show(ui, |ui| {
-        ui.label(tl!("Preferred width:"));
-        ui.add(len(&mut f.column_width, 0.1, unit));
+        let name = ui.label(tl!("Preferred width:")).id;
+        ui.add(len(&mut f.column_width, 0.1, unit)).labelled_by(name);
         ui.end_row();
     });
     heading(ui, "Cell");
     egui::Grid::new("tp_cell").num_columns(2).spacing(vec2(10.0, 6.0)).show(ui, |ui| {
-        ui.checkbox(&mut f.cell_width_on, tl!("Preferred width:"));
-        ui.add_enabled(f.cell_width_on, len(&mut f.cell_width, 0.1, unit));
+        let name = ui.checkbox(&mut f.cell_width_on, tl!("Preferred width:")).id;
+        ui.add_enabled(f.cell_width_on, len(&mut f.cell_width, 0.1, unit)).labelled_by(name);
         ui.end_row();
         ui.label(tl!("Vertical alignment:"));
         ui.horizontal(|ui| {
@@ -3905,11 +3903,10 @@ fn table_properties(ui: &mut Ui, f: &mut TableForm) {
 
 fn cell_margins_dialog(ui: &mut Ui, f: &mut CellMarginsForm) {
     let unit = crate::options::unit();
-    let max = 144.0 / unit.pt_per_unit();
     egui::Grid::new("cell_margins").num_columns(2).spacing(vec2(10.0, 6.0)).show(ui, |ui| {
         for (label, value) in [("Top:", &mut f.top), ("Left:", &mut f.left), ("Bottom:", &mut f.bottom), ("Right:", &mut f.right)] {
-            ui.label(tl!(label));
-            ui.add(egui::DragValue::new(value).speed(0.01).range(0.0..=max).measure(unit).max_decimals(2));
+            let name = ui.label(tl!(label)).id;
+            ui.add(egui::DragValue::new(value).speed(0.01).length(0.0..=144.0, unit)).labelled_by(name);
             ui.end_row();
         }
     });

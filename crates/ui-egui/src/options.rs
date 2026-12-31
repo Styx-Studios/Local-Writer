@@ -89,6 +89,10 @@ pub trait MeasureExt {
     /// The same field showing nothing, not even the unit, until a length is typed in: a value
     /// the selected paragraphs differ in.
     fn measure_blank(self, unit: Unit) -> Self;
+    /// The same field, two decimals, taking lengths of `points` whatever the unit is. That holds for what is typed or
+    /// dragged. A length the document already has outside it (a wide column from Word) is shown as it is: egui would clamp
+    /// it and report a change, and so edit the document by showing the field.
+    fn length(self, points: std::ops::RangeInclusive<f32>, unit: Unit) -> Self;
 }
 
 impl MeasureExt for egui::DragValue<'_> {
@@ -103,6 +107,10 @@ impl MeasureExt for egui::DragValue<'_> {
     }
     fn measure_blank(self, unit: Unit) -> Self {
         self.custom_formatter(|_, _| String::new()).custom_parser(move |text| parse_length(text, unit))
+    }
+    fn length(self, points: std::ops::RangeInclusive<f32>, unit: Unit) -> Self {
+        let k = unit.pt_per_unit();
+        self.range(*points.start() / k..=*points.end() / k).clamp_existing_to_range(false).measure(unit).max_decimals(2)
     }
 }
 

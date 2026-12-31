@@ -3501,6 +3501,9 @@ fn control_click_as_secondary(events: &mut [egui::Event], held: &mut bool) {
 mod gpu_lock;
 
 #[cfg(test)]
+mod length_tests;
+
+#[cfg(test)]
 mod proof_language_tests;
 #[cfg(test)]
 mod system_tests;
