@@ -161,7 +161,7 @@ pub(crate) fn menu_keeps_keys(app: &mut WordApp, ctx: &egui::Context) -> bool {
         let typed = i.events.iter().any(|e| matches!(e, egui::Event::Text(_) | egui::Event::Ime(_)));
         !typed
             && i.events.iter().any(|e| match e {
-                egui::Event::Copy | egui::Event::Cut | egui::Event::Paste(_) => true,
+                egui::Event::Copy | egui::Event::Cut | egui::Event::Paste(_) | egui::Event::PasteImage(_) => true,
                 egui::Event::Key { key, pressed: true, modifiers, .. } => key_name(*key).is_some() && is_global_shortcut(*key, *modifiers),
                 _ => false,
             })
@@ -302,30 +302,17 @@ fn equation_key(app: &mut WordApp, key: Key, m: Modifiers) -> bool {
     true
 }
 
-/// Whether releasing `key` with `modifiers` is the plain Paste shortcut (Mod+V or the Paste
-/// key) — not Mod+Shift+V (Paste Formatting) or Mod+Alt+V (Paste Special) — so a clipboard
-/// picture may be pasted on it (#45).
-fn is_paste_release(key: Key, modifiers: egui::Modifiers) -> bool {
-    (modifiers.command || key == Key::Paste) && !modifiers.alt && !modifiers.shift
-}
-
-/// The modifiers a V release stands for: its own, or, when Mod went up before V and no V press
-/// came (egui-winit keeps Mod+V presses), those held with Mod.
-fn paste_release_modifiers(released: Modifiers, press_seen: bool, held: Option<Modifiers>) -> Modifiers {
-    if released.command || press_seen { released } else { held.unwrap_or(released) }
-}
-
-/// Whether `key` is a Shift, Ctrl, Alt or Super key, whose own presses don't end a Mod+V.
-fn is_modifier_key(key: Key) -> bool {
-    matches!(
-        key,
-        Key::ShiftLeft | Key::ShiftRight | Key::ControlLeft | Key::ControlRight | Key::AltLeft | Key::AltRight | Key::SuperLeft | Key::SuperRight
-    )
-}
-
-/// Whether releasing `key` with `modifiers` is Mod+Alt+V (Paste Special).
-fn is_paste_special_release(key: Key, modifiers: egui::Modifiers) -> bool {
-    key == Key::V && modifiers.command && modifiers.alt && !modifiers.shift
+/// Whether `key` with `modifiers` is the plain Paste shortcut (Mod+V, Shift+Insert or the Paste key) — not Mod+Shift+V
+/// (Paste Formatting) or Mod+Alt+V (Paste Special). Its press comes only when nothing on the clipboard came as an event: the
+/// clipboard then holds copied files, a copy of our own, or nothing.
+fn is_paste_key(key: Key, m: Modifiers) -> bool {
+    !m.alt
+        && match key {
+            Key::V => m.command && !m.shift,
+            Key::Insert => m.shift && !m.command,
+            Key::Paste => !m.shift,
+            _ => false,
+        }
 }
 
 /// The adjacent replacement a refused byte-counted equation deletion must discard.
@@ -402,11 +389,6 @@ pub fn canvas_events(app: &mut WordApp, ctx: &egui::Context) {
     // Keep the quarantine local to this batch: a later untagged commit can be fresh input.
     let mut interrupted_preedit = std::mem::take(&mut app.canvas.ime_interrupted_preedit);
     let mut interrupted_replacement = EquationReplacementDrop::None;
-    // Mod held since an earlier frame (its ModifiersChanged went by then).
-    let held = ctx.input(|i| i.modifiers);
-    if held.command {
-        app.canvas.paste_mods = Some(held);
-    }
     for e in events {
         // A key closed the window (Mod+W) or brought another forward: the frame's other keys
         // were typed in this one and are dropped. So are those after one that began a comment: they are not for the text.
@@ -435,6 +417,7 @@ pub fn canvas_events(app: &mut WordApp, ctx: &egui::Context) {
                 egui::Event::Ime(egui::ImeEvent::Preedit { .. })
                 | egui::Event::Text(_)
                 | egui::Event::Paste(_)
+                | egui::Event::PasteImage(_)
                 | egui::Event::Key { pressed: true, .. } => {
                     interrupted_preedit = false;
                     interrupted_replacement = EquationReplacementDrop::None;
@@ -449,20 +432,6 @@ pub fn canvas_events(app: &mut WordApp, ctx: &egui::Context) {
             app.session.clear_ime_joins();
             app.canvas.ime_join_text = None;
             continue;
-        }
-        // Which presses reached the canvas, and the modifiers held with Mod, in event order: Mod
-        // can go down and up within one frame, leaving the frame's modifiers without it.
-        match &e {
-            egui::Event::ModifiersChanged(m) if m.command => app.canvas.paste_mods = Some(*m),
-            egui::Event::Key { key: Key::V | Key::Paste, pressed: true, .. } => app.canvas.v_pressed = true,
-            egui::Event::Key { key, pressed: true, modifiers, .. } if !is_modifier_key(*key) => {
-                app.canvas.paste_mods = modifiers.command.then_some(*modifiers);
-            }
-            egui::Event::WindowFocused(_) => {
-                app.canvas.v_pressed = false;
-                app.canvas.paste_mods = None;
-            }
-            _ => {}
         }
         // The replacement is the event immediately after the refused deletion: one `Commit`,
         // or the adjacent `Text` + `Commit` pair some platforms use. Any intervening event is
@@ -521,30 +490,12 @@ pub fn canvas_events(app: &mut WordApp, ctx: &egui::Context) {
         if alt_codes && app.session.math.is_none() && alt_code_event(app, &e) {
             continue;
         }
-        if let egui::Event::Paste(t) = &e {
-            app.canvas.pasted = true;
-            // Copied picture files arrive as their paths: insert the pictures (#45).
-            if app.session.math.is_none() && !ctx.input(|i| i.modifiers.alt) && crate::paste_picture::paste_named_files(app, t) {
-                continue;
-            }
-        }
-        // Desktop: Mod+V with no text on the clipboard sends no paste event, only the key's
-        // release; paste the clipboard's picture then (#45). A paste event before the release
-        // means it was text. (The web reads pasted pictures itself.) Mod released before V still
-        // pastes: a release with no V press seen was Mod+V.
-        if let egui::Event::Key { key: key @ (Key::V | Key::Paste), pressed: false, modifiers, .. } = &e {
-            let press_seen = std::mem::take(&mut app.canvas.v_pressed);
-            let modifiers = &paste_release_modifiers(*modifiers, press_seen, app.canvas.paste_mods.take());
-            let paste_keys = is_paste_release(*key, *modifiers);
-            let pasted = std::mem::take(&mut app.canvas.pasted);
-            if !pasted && paste_keys && app.session.math.is_none() && app.services.clipboard_picture.is_some() {
-                let _ = app.run("edit.paste", json!({}));
-            }
-            // Mod+Alt+V with no text on the clipboard: Paste Special still opens, listing what
-            // is there (a picture) or saying what it holds (#687, #833).
-            if !pasted && is_paste_special_release(*key, *modifiers) && app.session.math.is_none() && app.services.clipboard_picture.is_some() {
-                let _ = app.run("edit.pasteSpecial", json!({}));
-            }
+        // Copied picture files arrive as their paths: insert the pictures (#45).
+        if let egui::Event::Paste(t) = &e
+            && app.session.math.is_none()
+            && !ctx.input(|i| i.modifiers.alt)
+            && crate::paste_picture::paste_named_files(app, t)
+        {
             continue;
         }
         // Editing an equation: text and editing keys go into it.
@@ -626,6 +577,15 @@ pub fn canvas_events(app: &mut WordApp, ctx: &egui::Context) {
                     continue;
                 }
                 egui::Event::Key { key, pressed: true, modifiers, .. } if equation_key(app, *key, *modifiers) => continue,
+                // Only text goes into an equation.
+                egui::Event::PasteImage(_) => {
+                    app.session.clear_ime_joins();
+                    continue;
+                }
+                egui::Event::Key { key, pressed: true, modifiers, .. } if is_paste_key(*key, *modifiers) => {
+                    app.session.clear_ime_joins();
+                    continue;
+                }
                 // Anything else between the deletion and its replacement (a pre-edit, a key
                 // release, focus, a pointer event) means the next equation typing command is a
                 // new edit, not the immediate replacement. Drop the promise; a command consumes
@@ -708,6 +668,13 @@ pub fn canvas_events(app: &mut WordApp, ctx: &egui::Context) {
                     _ => "edit.paste",
                 };
                 let _ = app.run(id, json!({"text": t}));
+            }
+            egui::Event::PasteImage(image) => crate::paste_picture::paste_image(app, &image),
+            // The Paste key is no shortcut a person can give to a command: it is in no keymap.
+            egui::Event::Key { key: key @ Key::Paste, pressed: true, modifiers, repeat, .. } => {
+                if !repeat && is_paste_key(key, modifiers) {
+                    let _ = app.run("edit.paste", json!({}));
+                }
             }
             egui::Event::Copy | egui::Event::Cut => {
                 let id = if matches!(e, egui::Event::Cut) { "edit.cut" } else { "edit.copy" };
@@ -1805,15 +1772,15 @@ mod tests {
     }
 
     #[test]
-    fn only_plain_paste_releases_paste_a_clipboard_picture() {
+    fn the_plain_paste_keys() {
         let m = |command, shift, alt| egui::Modifiers { command, shift, alt, ..Default::default() };
-        assert!(is_paste_release(Key::V, m(true, false, false)), "Mod+V");
-        assert!(is_paste_release(Key::Paste, m(false, false, false)), "the Paste key");
-        assert!(!is_paste_release(Key::V, m(true, true, false)), "Mod+Shift+V is Paste Formatting");
-        assert!(!is_paste_release(Key::V, m(true, false, true)), "Mod+Alt+V is Paste Special");
-        assert!(!is_paste_release(Key::V, m(false, false, false)), "a plain V");
-        assert!(is_paste_special_release(Key::V, m(true, false, true)), "Mod+Alt+V opens Paste Special");
-        assert!(!is_paste_special_release(Key::V, m(true, true, true)) && !is_paste_special_release(Key::V, m(true, false, false)));
+        assert!(is_paste_key(Key::V, m(true, false, false)), "Mod+V");
+        assert!(is_paste_key(Key::Insert, m(false, true, false)), "Shift+Insert");
+        assert!(is_paste_key(Key::Paste, m(false, false, false)), "the Paste key");
+        assert!(!is_paste_key(Key::V, m(true, true, false)), "Mod+Shift+V is Paste Formatting");
+        assert!(!is_paste_key(Key::V, m(true, false, true)), "Mod+Alt+V is Paste Special");
+        assert!(!is_paste_key(Key::V, m(false, false, false)), "a plain V");
+        assert!(!is_paste_key(Key::Insert, m(false, false, false)), "Insert alone");
     }
 
     /// An empty document whose clipboard holds a 4 × 4 picture.
@@ -1842,71 +1809,124 @@ mod tests {
         egui::Event::Key { key, physical_key: Some(key), pressed, repeat: false, modifiers }
     }
 
-    /// Left Ctrl+V with one hand often lets Ctrl up a moment before V. egui-winit keeps the
-    /// Mod+V press, so the canvas sees only Ctrl's release, then V's without Mod: still a paste.
+    const CTRL: Modifiers = Modifiers { ctrl: true, command: true, ..Modifiers::NONE };
+
+    /// Nothing on the clipboard came as an event, so Ctrl+V comes as the key: Paste runs on the press, once however long it is
+    /// held and whichever of the two keys goes up first.
     #[test]
-    fn mod_v_released_mod_first_pastes_the_clipboard_picture() {
-        let ctx = egui::Context::default();
-        let mut a = picture_app();
-        let ctrl = Modifiers { ctrl: true, command: true, ..Default::default() };
-        mods_frame(&ctx, &mut a, ctrl, vec![key_event(Key::ControlLeft, true, ctrl)]);
-        // The Mod+V press: egui-winit sends no event for it.
-        mods_frame(&ctx, &mut a, ctrl, vec![]);
-        mods_frame(&ctx, &mut a, Modifiers::NONE, vec![key_event(Key::ControlLeft, false, Modifiers::NONE)]);
-        mods_frame(&ctx, &mut a, Modifiers::NONE, vec![key_event(Key::V, false, Modifiers::NONE)]);
-        assert_eq!(pictures(&mut a), 1);
+    fn mod_v_that_comes_as_a_key_pastes_once() {
+        for ctrl_first in [false, true] {
+            let ctx = egui::Context::default();
+            let mut a = picture_app();
+            mods_frame(&ctx, &mut a, CTRL, vec![key_event(Key::ControlLeft, true, CTRL)]);
+            mods_frame(&ctx, &mut a, CTRL, vec![key_event(Key::V, true, CTRL)]);
+            assert_eq!(pictures(&mut a), 1, "on the press");
+            let held = egui::Event::Key { key: Key::V, physical_key: Some(Key::V), pressed: true, repeat: true, modifiers: CTRL };
+            mods_frame(&ctx, &mut a, CTRL, vec![held.clone(), held]);
+            if ctrl_first {
+                mods_frame(&ctx, &mut a, Modifiers::NONE, vec![key_event(Key::ControlLeft, false, Modifiers::NONE)]);
+                mods_frame(&ctx, &mut a, Modifiers::NONE, vec![key_event(Key::V, false, Modifiers::NONE)]);
+            } else {
+                mods_frame(&ctx, &mut a, CTRL, vec![key_event(Key::V, false, CTRL)]);
+            }
+            assert_eq!((pictures(&mut a), a.session.undo_depth()), (1, 1), "Ctrl up first: {ctrl_first}");
+        }
 
-        // A plain V afterwards (its press arrives) isn't a paste.
-        mods_frame(&ctx, &mut a, Modifiers::NONE, vec![key_event(Key::V, true, Modifiers::NONE)]);
-        mods_frame(&ctx, &mut a, Modifiers::NONE, vec![key_event(Key::V, false, Modifiers::NONE)]);
-        assert_eq!(pictures(&mut a), 1);
-
-        // Nor is Ctrl+B, Ctrl up, then a V release whose press never came (focus moved in).
-        mods_frame(&ctx, &mut a, ctrl, vec![key_event(Key::B, true, ctrl)]);
-        mods_frame(&ctx, &mut a, Modifiers::NONE, vec![key_event(Key::ControlLeft, false, Modifiers::NONE), egui::Event::WindowFocused(true)]);
-        mods_frame(&ctx, &mut a, Modifiers::NONE, vec![key_event(Key::V, false, Modifiers::NONE)]);
-        assert_eq!(pictures(&mut a), 1);
-
-        // Mod+Shift+V released Mod first stays Paste Formatting, not a picture paste.
-        let ctrl_shift = Modifiers { shift: true, ..ctrl };
-        mods_frame(&ctx, &mut a, ctrl_shift, vec![]);
-        mods_frame(&ctx, &mut a, Modifiers::SHIFT, vec![key_event(Key::ControlLeft, false, Modifiers::SHIFT)]);
-        mods_frame(&ctx, &mut a, Modifiers::SHIFT, vec![key_event(Key::V, false, Modifiers::SHIFT)]);
-        assert_eq!(pictures(&mut a), 1);
-
-        // Released V first, as before, still pastes.
-        let mut a = picture_app();
-        mods_frame(&ctx, &mut a, ctrl, vec![]);
-        mods_frame(&ctx, &mut a, ctrl, vec![key_event(Key::V, false, ctrl)]);
-        assert_eq!(pictures(&mut a), 1);
+        // The Paste key and Shift+Insert do the same; a plain V and Paste Formatting paste no picture, nor does a release alone.
+        for (key, modifiers, pasted) in [
+            (Key::Paste, Modifiers::NONE, 1),
+            (Key::Insert, Modifiers::SHIFT, 1),
+            (Key::V, Modifiers::NONE, 0),
+            (Key::V, Modifiers { shift: true, ..CTRL }, 0),
+        ] {
+            let ctx = egui::Context::default();
+            let mut a = picture_app();
+            mods_frame(&ctx, &mut a, modifiers, vec![key_event(key, false, modifiers)]);
+            assert_eq!(pictures(&mut a), 0, "{key:?} {modifiers:?}: the release alone");
+            mods_frame(&ctx, &mut a, modifiers, vec![key_event(key, true, modifiers), key_event(key, false, modifiers)]);
+            assert_eq!(pictures(&mut a), pasted, "{key:?} {modifiers:?}");
+        }
     }
 
-    /// Ctrl down, the kept Mod+V press, Ctrl up and V up can all arrive in one frame: the frame's
-    /// modifiers no longer have Mod, but the ModifiersChanged events in between did.
+    /// A screenshot comes with Ctrl+V itself: it is pasted as it came, with the clipboard not read again, selected, in one step
+    /// to undo. The text around it stays.
     #[test]
-    fn mod_v_within_one_frame_pastes_the_clipboard_picture() {
+    fn a_picture_that_comes_with_mod_v_is_pasted() {
         let ctx = egui::Context::default();
-        let mut a = picture_app();
-        let ctrl = Modifiers { ctrl: true, command: true, ..Default::default() };
-        let events = vec![
-            egui::Event::ModifiersChanged(ctrl),
-            key_event(Key::ControlLeft, true, ctrl),
-            egui::Event::ModifiersChanged(Modifiers::NONE),
-            key_event(Key::ControlLeft, false, Modifiers::NONE),
-            key_event(Key::V, false, Modifiers::NONE),
-        ];
-        ctx.run_ui(egui::RawInput { events, ..Default::default() }, |ui| canvas_events(&mut a, ui.ctx())).drop_without_applying_deltas();
-        assert_eq!(pictures(&mut a), 1);
+        let services = crate::Services { clipboard_picture: Some(Box::new(|| panic!("the clipboard is read again"))), ..Default::default() };
+        let mut a = WordApp::new(localwriter_engine::Session::new(localwriter_doc::Document::new()), services);
+        a.run("text.insert", json!({"text": "Before after"})).unwrap();
+        a.run("select.range", json!({"anchor": {"block": 0, "off": 7}, "focus": {"block": 0, "off": 7}})).unwrap();
+        let undo = a.session.undo_depth();
+        let half = egui::Color32::from_rgba_unmultiplied(255, 0, 0, 128);
+        let image = egui::ColorImage::new([2, 1], vec![half, egui::Color32::BLUE]);
+        mods_frame(&ctx, &mut a, CTRL, vec![egui::Event::PasteImage(std::sync::Arc::new(image))]);
+        mods_frame(&ctx, &mut a, CTRL, vec![key_event(Key::V, false, CTRL)]);
+        assert_eq!((pictures(&mut a), a.session.undo_depth()), (1, undo + 1));
+        let (at, _) = crate::objects::selected(&a).expect("it is selected");
+        assert_eq!(at.off, 7, "in the place of the caret");
+        let media = a.session.doc.media.values().next().unwrap();
+        let png = image::load_from_memory(media).unwrap().into_rgba8();
+        assert_eq!((png.dimensions(), png.into_raw()), ((2, 1), vec![255, 0, 0, 128, 0, 0, 255, 255]));
+        a.run("edit.undo", json!({})).unwrap();
+        assert_eq!((pictures(&mut a), a.session.doc.plain_text(localwriter_doc::StoryRef::Body).trim()), (0, "Before after"));
     }
 
-    /// A V release keeps its own modifiers unless Mod went up first and no V press arrived.
+    /// A picture and a shape copied or cut here leave the clipboard with nothing that comes with Ctrl+V: the copy goes in with
+    /// its size and its alternative text.
     #[test]
-    fn paste_release_modifiers_fall_back_to_those_held_with_mod() {
-        let ctrl = Modifiers { ctrl: true, command: true, ..Default::default() };
-        assert_eq!(paste_release_modifiers(ctrl, false, None), ctrl, "Mod still down");
-        assert_eq!(paste_release_modifiers(Modifiers::NONE, false, Some(ctrl)), ctrl, "Mod up first, press kept by egui-winit");
-        assert_eq!(paste_release_modifiers(Modifiers::NONE, true, Some(ctrl)), Modifiers::NONE, "a plain V's press arrived");
-        assert_eq!(paste_release_modifiers(Modifiers::NONE, false, None), Modifiers::NONE);
+    fn mod_v_pastes_a_picture_or_a_shape_copied_here() {
+        let png = crate::paste_picture::png_from_rgba(4, 4, vec![200; 4 * 4 * 4]).unwrap();
+        let picture = json!({"data": localwriter_engine::cmd::insert::base64_encode(&png)});
+        for (insert, params) in [("insert.picture", picture), ("insert.shape", json!({"kind": "rectangle"}))] {
+            for (command, left) in [("edit.copy", 2), ("edit.cut", 1)] {
+                let ctx = egui::Context::default();
+                let mut a = WordApp::new(localwriter_engine::Session::new(localwriter_doc::Document::new()), crate::Services::default());
+                a.run("text.insert", json!({"text": "Text"})).unwrap();
+                a.run(insert, params.clone()).unwrap();
+                let (at, _) = localwriter_engine::cmd::objects::selected(&a.session).expect("it is there");
+                let end = localwriter_doc::Pos { off: at.off + localwriter_doc::para::OBJ.len_utf8(), ..at.clone() };
+                a.session.sel = localwriter_engine::Selection { anchor: at, focus: end };
+                a.run("object.altText", json!({"text": "A box"})).unwrap();
+                let was = crate::objects::selected(&a).map(|(_, o)| o.clone()).expect("it is selected");
+                a.run(command, json!({})).unwrap();
+                a.run("caret.docEnd", json!({})).unwrap();
+                let undo = a.session.undo_depth();
+                mods_frame(&ctx, &mut a, CTRL, vec![key_event(Key::V, true, CTRL)]);
+                mods_frame(&ctx, &mut a, CTRL, vec![key_event(Key::V, false, CTRL)]);
+                assert_eq!((pictures(&mut a), a.session.undo_depth()), (left, undo + 1), "{insert}, {command}");
+                a.run("select.all", json!({})).unwrap();
+                let all = localwriter_engine::cmd::objects::selected_all(&a.session, 9);
+                let (_, pasted) = all.last().unwrap();
+                let size = |o: &localwriter_doc::para::InlineObject| o.frame().map(|(w, h, _)| (w, h));
+                assert_eq!((pasted.alt_text(), size(pasted)), ("A box", size(&was)), "{insert}, {command}");
+            }
+        }
+    }
+
+    /// Ctrl+Alt+V opens Paste Special on the press, and its release does not open it again.
+    #[test]
+    fn paste_special_opens_once() {
+        let ctx = egui::Context::default();
+        let mut a = picture_app();
+        let keys = Modifiers { alt: true, ..CTRL };
+        mods_frame(&ctx, &mut a, keys, vec![key_event(Key::V, true, keys)]);
+        assert!(matches!(a.dialog.take(), Some(crate::dialogs::Dialog::PasteSpecial { .. })));
+        mods_frame(&ctx, &mut a, keys, vec![key_event(Key::V, false, keys)]);
+        assert!(a.dialog.is_none(), "the release opened it again");
+    }
+
+    /// Only text goes into an equation: a picture stays on the clipboard, and does not take the equation's place.
+    #[test]
+    fn a_picture_is_not_pasted_into_an_equation() {
+        let ctx = egui::Context::default();
+        let mut a = picture_app();
+        a.run("insert.equation", json!({"linear": "x"})).unwrap();
+        assert!(a.session.math.is_some());
+        let image = std::sync::Arc::new(egui::ColorImage::filled([2, 2], egui::Color32::RED));
+        mods_frame(&ctx, &mut a, CTRL, vec![egui::Event::PasteImage(image), key_event(Key::V, true, CTRL), key_event(Key::V, false, CTRL)]);
+        assert_eq!(pictures(&mut a), 0);
+        assert!(a.session.math.is_some(), "it is still being edited");
     }
 
     #[test]

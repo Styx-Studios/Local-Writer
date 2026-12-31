@@ -8,7 +8,7 @@ use localwriter_engine::{Selection, Session};
 use serde_json::json;
 
 use super::tests::{
-    CTRL, WIDTH, app, backend, button, click, docx_on_disk, field, focus, frame, frames, middle, press, prompt, strike, text, type_in,
+    CTRL, EVENTS, WIDTH, app, backend, button, click, docx_on_disk, field, focus, frame, frames, middle, press, prompt, strike, text, type_in,
 };
 use crate::field_drafts::Place;
 use crate::{Services, WordApp};
@@ -128,6 +128,23 @@ fn a_description_goes_to_its_picture_wherever_the_click_lands() {
             a.run("edit.undo", json!({})).unwrap();
             assert_eq!(alt(&a, &pictures[0]), "", "{what}");
         }
+    }
+}
+
+/// Ctrl+V in a field of a pane is the field's, whatever the clipboard has and however it comes: the document stays as it is.
+#[test]
+fn a_paste_in_a_field_does_not_change_the_document() {
+    for pane in [false, true] {
+        let ctx = backend();
+        let picture = || Some(crate::paste_picture::ClipboardPicture::Pixels { width: 2, height: 2, rgba: vec![200; 16] });
+        let (mut a, _) = two_pictures(&ctx, Services { clipboard_picture: Some(Box::new(picture)), ..Default::default() });
+        let was = serde_json::to_string(&a.session.doc).unwrap();
+        click(&ctx, &mut a, WINDOW, alt_field(pane));
+        strike(&ctx, &mut a, WINDOW, CTRL, Key::V);
+        let image = std::sync::Arc::new(egui::ColorImage::filled([2, 2], egui::Color32::RED));
+        EVENTS.with(|e| e.borrow_mut().entry(WINDOW).or_default().push(egui::Event::PasteImage(image)));
+        frames(&ctx, &mut a, 3);
+        assert_eq!(serde_json::to_string(&a.session.doc).unwrap(), was, "pane {pane}");
     }
 }
 

@@ -119,7 +119,7 @@ fn pressed_key(ui: &Ui) -> Option<String> {
             // The shell turns these into clipboard events rather than keys.
             egui::Event::Copy => Some(crate::keys::combo(mods, "C", true)),
             egui::Event::Cut => Some(crate::keys::combo(mods, "X", true)),
-            egui::Event::Paste(_) => Some(crate::keys::combo(mods, "V", true)),
+            egui::Event::Paste(_) | egui::Event::PasteImage(_) => Some(crate::keys::combo(mods, "V", true)),
             _ => None,
         };
         if let Some(k) = key.as_deref().and_then(normalize).filter(|k| assignable(k)) {

@@ -1,8 +1,9 @@
 //! Pasting a picture from the system clipboard (#45).
 //!
-//! egui's paste event only carries text, so a clipboard holding just a picture (a screenshot, a
-//! browser's Copy Image) or a copied picture file used to paste nothing. The host reads the
-//! clipboard through [`crate::Services::clipboard_picture`]; this module checks what it got — the
+//! Mod+V with a picture on the clipboard (a screenshot, a browser's Copy Image) comes with its pixels
+//! ([`egui::Event::PasteImage`]). With neither text nor a picture there (copied picture files, a copy
+//! of our own) it comes as the key, and runs Paste as the ribbon does: the host then reads the
+//! clipboard through [`crate::Services::clipboard_picture`]. This module checks what it got — the
 //! clipboard comes from other programs, so sizes are hostile — and inserts it with
 //! `insert.picture`, one undoable step like any inserted picture.
 
@@ -119,6 +120,19 @@ pub fn names_picture_files(text: &str) -> bool {
 /// service): the caller pastes as usual.
 pub(crate) fn paste(app: &mut WordApp) -> Option<Result<Value, String>> {
     let picture = app.services.clipboard_picture.as_ref()?()?;
+    insert(app, picture)
+}
+
+/// Paste the picture that came with Mod+V itself: the clipboard is not read again.
+pub(crate) fn paste_image(app: &mut WordApp, image: &egui::ColorImage) {
+    let [width, height] = image.size;
+    let rgba = image.pixels.iter().flat_map(egui::Color32::to_srgba_unmultiplied).collect();
+    // An error is on the status bar already.
+    let _ = insert(app, ClipboardPicture::Pixels { width, height, rgba });
+}
+
+/// Insert `picture` in the place of the selection, and select it. `None` when it holds none to insert.
+fn insert(app: &mut WordApp, picture: ClipboardPicture) -> Option<Result<Value, String>> {
     let r = match picture {
         ClipboardPicture::Pixels { width, height, rgba } => match png_from_rgba(width, height, rgba) {
             Ok(png) => app.execute("insert.picture", json!({"data": localwriter_engine::cmd::insert::base64_encode(&png)})),
