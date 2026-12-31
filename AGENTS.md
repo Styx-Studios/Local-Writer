@@ -93,7 +93,12 @@ changing anything:** the rules below are the summary, not the whole.
   dialog, a question or the update card. An open menu keeps what is typed, Delete and the arrows from the page, and a
   shortcut puts it away and runs (`menu_keeps_keys`). `file.*` and what needs no document also run from the File page.
 - **A dialog takes the keyboard as it opens** (its first control), but for Find and Replace, which shares it with the page:
-  the shortcuts work beside it unless one of its controls has the keyboard.
+  the shortcuts work beside it unless one of its controls has the keyboard. `give_the_keyboard` does it and takes it from the page
+  in the same pass, so a key typed right then is the dialog's. The first click on a number selects it all.
+- **A popup with a field draws once more after the press outside that closes it**, with the keyboard already taken from the field,
+  so what was typed goes in, whichever button it was (`widgets.rs`, `collapsed_group`).
+- **Search (`Alt+Q`)** lists a command's whole name first, then what can run now, then the rest (`commands_for`); accents don't count.
+- **Files with a password opened together are asked about one after the other** (`locked_files`): a dialog that closes brings the next.
 - **A held shortcut runs once**, but for what `keys::repeats` lists: moving, erasing, undo and redo, size and zoom.
 
 ## Saving as Markdown (`crates/engine/src/io/pictures.rs`)
