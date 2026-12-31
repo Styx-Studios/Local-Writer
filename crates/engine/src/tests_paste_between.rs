@@ -641,6 +641,14 @@ fn a_list_linked_to_styles_leaves_the_styles_here_alone() {
 
 // ---- notes, comments, revisions ----
 
+fn note_doc(kind: NoteKind, text: &str) -> Document {
+    let mut d = Document::new();
+    let part = if kind == NoteKind::Footnote { PartKind::Footnote } else { PartKind::Endnote };
+    let id = d.add_part(part, vec![para_block(plain(text))]);
+    d.body = vec![para_block(with_object("x", InlineObject::NoteRef { kind, id, custom: String::new() }, "y"))];
+    d
+}
+
 fn notes(doc: &Document) -> Vec<(Option<PartKind>, String)> {
     paras(doc)
         .iter()
@@ -650,4 +658,38 @@ fn notes(doc: &Document) -> Vec<(Option<PartKind>, String)> {
             _ => None,
         })
         .collect()
+}
+
+#[test]
+fn a_note_brings_its_text() {
+    for (kind, part) in [(NoteKind::Footnote, PartKind::Footnote), (NoteKind::Endnote, PartKind::Endnote)] {
+        let s = paste_into(note_doc(kind, "from A"), doc_of(vec![Block::Para(plain("B"))]));
+        assert_eq!(notes(&s.doc), vec![(Some(part), "from A".to_string())]);
+        let s = paste_into(note_doc(kind, "from A"), note_doc(NoteKind::Footnote, "from B"));
+        let want = vec![(Some(PartKind::Footnote), "from B".to_string()), (Some(part), "from A".to_string())];
+        assert_eq!(notes(&s.doc), want);
+        assert_eq!(notes(&reopened(&s.doc)).into_iter().map(|n| n.1.trim().to_string()).collect::<Vec<_>>(), vec!["from B", "from A"]);
+    }
+    let s = paste_into(picture_doc("note", 10), picture_doc("note", 200));
+    assert_eq!(shown(&s.doc), vec![Some(200), Some(10)], "a picture in a note");
+}
+
+/// A chart in a note is settled after the text, and its parts are in the file saved all the same.
+#[test]
+fn a_chart_in_a_note_brings_its_parts() {
+    let in_note = |tag: &str| {
+        let mut d = embedded_doc(false, tag);
+        let note = std::mem::take(&mut d.body);
+        let id = d.add_part(PartKind::Footnote, note);
+        d.body = vec![para_block(with_object("x", InlineObject::NoteRef { kind: NoteKind::Footnote, id, custom: String::new() }, "y"))];
+        d
+    };
+    let s = paste_into(in_note("aa"), in_note("bbbb"));
+    let got: Vec<_> = embedded(&reopened(&s.doc)).into_iter().flatten().collect();
+    assert_eq!(got.len(), 2);
+    assert!(got[0].contains("bbbb") && got[1].contains("aa"), "{got:?}");
+    let files = unzip(&crate::io::save_bytes("x.docx", &s.doc).unwrap());
+    let mut books: Vec<_> = files.values().map(|b| String::from_utf8_lossy(b)).filter(|t| t.starts_with("book ")).collect();
+    books.sort();
+    assert_eq!(books, ["book aa", "book bbbb"]);
 }

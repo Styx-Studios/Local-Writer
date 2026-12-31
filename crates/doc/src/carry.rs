@@ -21,7 +21,7 @@ use crate::graphic::Embedded;
 use crate::numbering::{AbstractNum, Num, Numbering};
 use crate::refs::{Refs, walk};
 use crate::styles::Style;
-use crate::{Block, Document, free_id};
+use crate::{Block, Document, Part, PartKind, free_id};
 
 /// Which document this is, for as long as the program runs. Clones keep it: an undo step and a
 /// saved version are the same document at another time. It is not part of the content: never
@@ -55,6 +55,10 @@ pub struct Carried {
     numbering: Numbering,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     styles: BTreeMap<String, Style>,
+    /// The stories of notes and comments, and of the text boxes in them. The text boxes of the
+    /// blocks themselves are in [`Fragment::parts`]: each paste gives those new stories.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    parts: BTreeMap<u32, Part>,
 }
 
 impl Carried {
@@ -74,7 +78,7 @@ impl Carried {
             b.iter().all(|(k, v)| a.get(k).is_none_or(|x| x == v))
         }
         // Every field is listed, so a new one does not build until it is joined here too.
-        let Carried { media, passthrough, numbering, styles } = other;
+        let Carried { media, passthrough, numbering, styles, parts } = other;
         let manifest = |c: &Carried| c.passthrough.get(EMBEDDED_PARTS).map(|m| EmbeddedManifest::parse(m)).unwrap_or_default().parts;
         let (mut ours, theirs) = (manifest(self), manifest(other));
         let mut kept = passthrough.clone();
@@ -86,7 +90,8 @@ impl Carried {
             && agree(&ours, &theirs)
             && agree(&abstracts(&self.numbering), &abstracts(numbering))
             && agree(&nums(&self.numbering), &nums(numbering))
-            && agree(&self.styles, styles);
+            && agree(&self.styles, styles)
+            && agree(&self.parts, parts);
         if !fits {
             return false;
         }
@@ -100,6 +105,7 @@ impl Carried {
             abstracts(&self.numbering).into_iter().chain(abstracts(numbering)).collect::<BTreeMap<_, _>>().into_values().collect();
         self.numbering.nums = nums(&self.numbering).into_iter().chain(nums(numbering)).collect::<BTreeMap<_, _>>().into_values().collect();
         self.styles.extend(styles.clone());
+        self.parts.extend(parts.clone());
         true
     }
 }
@@ -114,6 +120,10 @@ struct Take<'a> {
     abstracts: BTreeSet<u32>,
     styles: Vec<String>,
     seen_styles: BTreeSet<String>,
+    /// Stories taken whose blocks are still to be read.
+    stories: Vec<u32>,
+    /// Reading a story of [`Carried::parts`], whose text boxes are taken there too.
+    in_story: bool,
 }
 
 impl Take<'_> {
@@ -121,6 +131,15 @@ impl Take<'_> {
         for b in blocks {
             // The walk changes what it visits; this one only reads, from a copy.
             walk(&mut b.clone(), self);
+        }
+    }
+
+    fn story(&mut self, id: u32, kinds: &[PartKind]) {
+        if let Some(p) = self.doc.parts.get(&id).filter(|p| kinds.contains(&p.kind))
+            && !self.got.parts.contains_key(&id)
+        {
+            self.got.parts.insert(id, p.clone());
+            self.stories.push(id);
         }
     }
 
@@ -134,6 +153,11 @@ impl Take<'_> {
                     self.style(id);
                 }
                 crate::refs::para_props(&mut st.para, &mut self);
+                continue;
+            }
+            if let Some(p) = self.stories.pop().and_then(|id| self.doc.parts.get(&id)) {
+                self.in_story = true;
+                self.blocks(p.blocks.iter().map(|b| &**b));
                 continue;
             }
             break;
@@ -185,6 +209,15 @@ impl Refs for Take<'_> {
             self.styles.push(id.clone());
         }
     }
+    fn note(&mut self, id: &mut u32) -> bool {
+        self.story(*id, &[PartKind::Footnote, PartKind::Endnote]);
+        true
+    }
+    fn text_box(&mut self, id: &mut Option<u32>) {
+        if let (Some(id), true) = (id, self.in_story) {
+            self.story(*id, &[PartKind::TextBox]);
+        }
+    }
 }
 
 /// The ids of the lists and of the definitions they show.
@@ -205,6 +238,8 @@ fn manifest_of(doc: &Document) -> EmbeddedManifest {
 struct Settle<'a> {
     doc: &'a mut Document,
     from: &'a Carried,
+    /// The text boxes that came with the blocks ([`Fragment::parts`]).
+    boxes: BTreeSet<u32>,
     /// The fragment was copied in this very document.
     here: bool,
     /// Pictures left out, their bytes nowhere.
@@ -228,9 +263,32 @@ struct Settle<'a> {
     added_styles: BTreeSet<String>,
     /// Styles added, whose own names are still to be settled.
     new_styles: Vec<String>,
+    stories: BTreeMap<u32, u32>,
+    /// Stories added, whose blocks are still to be settled.
+    new_stories: Vec<u32>,
+    in_story: bool,
 }
 
 impl Settle<'_> {
+    /// The story here for story `id` of the source.
+    fn story(&mut self, id: u32, kinds: &[PartKind]) -> Option<u32> {
+        if let Some(new) = self.stories.get(&id) {
+            return Some(*new);
+        }
+        if self.here && self.doc.parts.get(&id).is_some_and(|p| kinds.contains(&p.kind)) {
+            return Some(id);
+        }
+        let part = self.from.parts.get(&id).filter(|p| kinds.contains(&p.kind))?;
+        let new = self.doc.try_add_part(part.kind, part.blocks.clone()).ok()?;
+        if let Some(p) = self.doc.parts.get_mut(&new) {
+            // As a pasted text box: its direction and alignment, not the box it runs on in.
+            p.body = crate::TextBody { next: None, ..part.body };
+        }
+        self.stories.insert(id, new);
+        self.new_stories.push(new);
+        Some(new)
+    }
+
     /// The style here for style `id` of the source: the one of that id, else the one of that
     /// name (a localized file's `berschrift1` is `heading 1` too), else the source's, added.
     fn style_for(&mut self, id: &str) -> Option<String> {
@@ -341,9 +399,18 @@ impl Settle<'_> {
 
     /// What was added names things too: go on until nothing is left to settle.
     fn finish(&mut self) {
+        self.in_story = true;
         loop {
             if let Some(id) = self.new_styles.pop() {
                 self.settle_style(&id);
+                continue;
+            }
+            if let Some(id) = self.new_stories.pop() {
+                let mut blocks = self.doc.parts.get_mut(&id).map(|p| std::mem::take(&mut p.blocks)).unwrap_or_default();
+                self.blocks(blocks.iter_mut().map(Arc::make_mut));
+                if let Some(p) = self.doc.parts.get_mut(&id) {
+                    p.blocks = blocks;
+                }
                 continue;
             }
             break;
@@ -432,6 +499,22 @@ impl Refs for Settle<'_> {
             *id = Some(new);
         }
     }
+    fn note(&mut self, id: &mut u32) -> bool {
+        match self.story(*id, &[PartKind::Footnote, PartKind::Endnote]) {
+            Some(new) => *id = new,
+            // A mark whose note was nowhere: here it stays as it was.
+            None => return self.here,
+        }
+        true
+    }
+    fn text_box(&mut self, id: &mut Option<u32>) {
+        if self.in_story {
+            *id = id.and_then(|i| self.story(i, &[PartKind::TextBox]));
+        } else if !self.here {
+            // The paste gives the box a new story from the fragment's: never one of this document.
+            *id = id.filter(|i| self.boxes.contains(i));
+        }
+    }
 }
 
 impl Document {
@@ -463,6 +546,8 @@ impl Document {
             abstracts: BTreeSet::new(),
             styles: Vec::new(),
             seen_styles: BTreeSet::new(),
+            stories: Vec::new(),
+            in_story: false,
         };
         take.blocks(blocks.iter());
         take.blocks(boxes.values().flat_map(|p| &p.blocks).map(|b| &**b));
@@ -491,6 +576,7 @@ impl Document {
         let mut settle = Settle {
             doc: self,
             from: &from,
+            boxes: frag.parts.keys().copied().collect(),
             here,
             lost: 0,
             media: BTreeMap::new(),
@@ -507,6 +593,9 @@ impl Document {
             styles: BTreeMap::new(),
             added_styles: BTreeSet::new(),
             new_styles: Vec::new(),
+            stories: BTreeMap::new(),
+            new_stories: Vec::new(),
+            in_story: false,
         };
         settle.blocks(frag.blocks.iter_mut());
         settle.blocks(frag.parts.values_mut().flat_map(|p| &mut p.blocks).map(Arc::make_mut));
@@ -522,6 +611,7 @@ impl Document {
             && c.passthrough.iter().all(|(k, b)| k == EMBEDDED_PARTS || self.passthrough.get(k) == Some(b))
             && c.numbering.nums.iter().all(|n| lists.contains(&n.id))
             && c.styles.keys().all(|id| self.styles.get(id).is_some())
+            && c.parts.iter().all(|(id, p)| self.parts.get(id).is_some_and(|x| x.kind == p.kind))
     }
 
     /// Take the pictures without bytes out of a fragment that carries nothing; how many.
@@ -550,7 +640,7 @@ impl Document {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::para::{GroupChild, InlineObject};
+    use crate::para::{GroupChild, InlineObject, ShapeKind};
     use crate::props::CharProps;
     use crate::{Paragraph, Pos, para_block};
 
@@ -564,6 +654,22 @@ mod tests {
 
     fn picture(key: &str) -> InlineObject {
         InlineObject::Image { media: key.into(), w: 9.0, h: 9.0, alt: String::new(), float: Default::default(), crop: [0.0; 4], ole: None }
+    }
+
+    fn text_box(story: u32) -> InlineObject {
+        InlineObject::Shape {
+            kind: ShapeKind::Rectangle,
+            w: 9.0,
+            h: 9.0,
+            fill: None,
+            stroke: None,
+            stroke_width: 1.0,
+            float: Default::default(),
+            story: Some(story),
+            freeform: None,
+            effects: Default::default(),
+            extra: Default::default(),
+        }
     }
 
     fn with_picture(bytes: &[u8]) -> Document {
@@ -612,6 +718,14 @@ mod tests {
         assert_eq!(b.localize(bare.clone()).1, 1);
         b.insert_fragment(&Pos::body(0, 0), &bare).unwrap();
         assert_eq!((picture_bytes(&b).len(), b.plain_text(crate::StoryRef::Body).trim()), (0, "x"));
+
+        let mut a = with_picture(b"from a");
+        let story = a.add_part(PartKind::TextBox, vec![para_block(Paragraph::new())]);
+        a.body.push(para_block(holding(vec![text_box(story)])));
+        let mut b = Document::new();
+        assert_eq!(b.add_part(PartKind::TextBox, vec![para_block(holding(Vec::new()))]), story);
+        b.insert_fragment(&Pos::body(0, 0), &Fragment { parts: BTreeMap::new(), ..a.body_fragment() }).unwrap();
+        assert_eq!(b.parts.len(), 1, "no copy of this document's own text box");
     }
 
     /// Groups in groups end where the other walks over them do.
@@ -681,5 +795,31 @@ mod tests {
         assert!(b.is_from_here(&f));
         b.renew_identity();
         assert!(!b.is_from_here(&f) && a == b);
+    }
+
+    /// The story of a note is this document's own from then on: layout keeps lines by the
+    /// revision of a paragraph, and a text box in it runs on in no box of this document.
+    #[test]
+    fn the_stories_brought_are_new() {
+        let mut a = with_picture(b"from a");
+        let boxed = a.add_part(PartKind::TextBox, vec![para_block(Paragraph::new())]);
+        a.parts.get_mut(&boxed).unwrap().body.next = Some(1);
+        let note = a.add_part(PartKind::Footnote, vec![para_block(holding(vec![picture("a.png"), text_box(boxed)]))]);
+        let mark = InlineObject::NoteRef { kind: crate::para::NoteKind::Footnote, id: note, custom: String::new() };
+        a.body = vec![para_block(holding(vec![mark]))];
+        let mut b = with_picture(b"from b");
+        b.insert_fragment(&Pos::body(0, 0), &a.body_fragment()).unwrap();
+        let revs = |d: &Document| {
+            let mut out = BTreeSet::new();
+            for b in d.body.iter().chain(d.parts.values().flat_map(|p| &p.blocks)) {
+                crate::edit::each_para(b, 0, &mut |p| {
+                    out.insert(p.rev);
+                });
+            }
+            out
+        };
+        assert!(revs(&a).is_disjoint(&revs(&b)));
+        let next: Vec<_> = b.parts.values().filter(|p| p.kind == PartKind::TextBox).map(|p| p.body.next).collect();
+        assert_eq!(next, [None]);
     }
 }
