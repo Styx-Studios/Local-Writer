@@ -96,9 +96,12 @@ changing anything:** the rules below are the summary, not the whole.
   the shortcuts work beside it unless one of its controls has the keyboard. `give_the_keyboard` does it and takes it from the page
   in the same pass, so a key typed right then is the dialog's. The first click on a number selects it all.
 - **A popup with a field draws once more after the press outside that closes it**, with the keyboard already taken from the field,
-  so what was typed goes in, whichever button it was (`widgets.rs`, `collapsed_group`).
+  so what was typed goes in, whichever button it was (`widgets.rs`, `collapsed_group`). The groups of the ribbon don't fold or unfold
+  while one of their fields has the keyboard, whatever the window's width does (`ribbon_fit::keep`).
 - **Search (`Alt+Q`)** lists a command's whole name first, then what can run now, then the rest (`commands_for`); accents don't count.
-- **Files with a password opened together are asked about one after the other** (`locked_files`): a dialog that closes brings the next.
+- **Files with a password opened together are asked about one after the other** (`locked_files`), one at a time in the whole app,
+  whichever window asks. A file leaves the queue when it is answered (`password_answered`): "Save changes?", another dialog or the
+  end of the window that asked only delay its question.
 - **A held shortcut runs once**, but for what `keys::repeats` lists: moving, erasing, undo and redo, size and zoom.
 
 ## Saving as Markdown (`crates/engine/src/io/pictures.rs`)
@@ -114,7 +117,8 @@ changing anything:** the rules below are the summary, not the whole.
 - **A person's close** (the window's button, `Ctrl+W`, Quit) puts menus and lists away. A text field in use gives its text to the
   document first (`waits_for_a_field`: the close is asked again after a pass without the keyboard there). A dialog changed since
   it came up holds the close, whichever way it was asked: `run()` asks `held_by_a_dialog` for every close of a document. What counts
-  is what was typed or chosen (`content`), not the tab shown nor what is on the clipboard. `hold_close` says why over the page, not on
+  is what was typed or chosen (`content`), not the tab shown nor what is on the clipboard, nor a number that only had the keyboard: a
+  `DragValue` left with the text it came up with keeps its value, not the two decimals it shows. `hold_close` says why over the page, not on
   the status bar alone. With every window
   minimized no UI runs: `close_while_hidden` answers from the logic and brings back the window that asks.
 - **An update** closes through the normal path, whose question covers documents alone, so it waits while
