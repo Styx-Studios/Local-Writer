@@ -2876,7 +2876,8 @@ fn picture_format(app: &mut WordApp, ui: &mut Ui) {
                 for (i, side) in ["L", "T", "R", "B"].iter().enumerate() {
                     ui.label(egui::RichText::new(tl!(side)).small());
                     let mut v = crop0[i] * 100.0;
-                    let r = ui.add(egui::DragValue::new(&mut v).speed(0.5).range(0.0..=95.0).suffix("%"));
+                    // A file can crop more than can be typed: clamped, showing the field would edit the picture.
+                    let r = ui.add(egui::DragValue::new(&mut v).speed(0.5).range(0.0..=95.0).clamp_existing_to_range(false).suffix("%"));
                     if r.changed() {
                         if r.dragged() && !r.drag_started() {
                             app.session.join_next_undo();
@@ -3775,6 +3776,37 @@ mod tests {
         h.key_press(egui::Key::Escape);
         h.run_steps(2);
         assert_eq!(size(h.state()), Some((15.0, 7.5)), "Esc cancels the typing");
+    }
+
+    /// A crop of more than 95%, as a file can bring it, stays as it is while Picture Format shows it.
+    #[test]
+    fn showing_a_deep_crop_does_not_change_it() {
+        let mut s = Session::new(localwriter_doc::Document::new());
+        s.run("insert.picture", &json!({"data": png_data()})).unwrap();
+        let (at, _) = localwriter_engine::cmd::objects::selected(&s).unwrap();
+        let mut doc = s.doc.clone();
+        let object = doc.para_mut(at.story, &at.path).unwrap().object_at_mut(at.off).unwrap();
+        let localwriter_doc::para::InlineObject::Image { crop, .. } = object else { panic!("a picture") };
+        *crop = [0.0, 0.0, 0.98, 0.0];
+        let sel = s.sel.clone();
+        let mut s = Session::new(doc);
+        s.sel = sel;
+        let before = s.doc.clone();
+        let mut a = crate::WordApp::new(s, crate::Services::default());
+        a.run("ui.tab", json!({"tab": "Picture Format"})).unwrap();
+        let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(2200.0, 700.0)).build_ui_state(
+            |ui, app: &mut crate::WordApp| {
+                let ctx = ui.ctx().clone();
+                app.logic(&ctx);
+                app.ui(ui);
+            },
+            a,
+        );
+        h.run_steps(6);
+        use egui_kittest::kittest::Queryable;
+        let shown = h.query_all_by_role(egui::accesskit::Role::SpinButton).any(|n| n.value().is_some_and(|v| v.starts_with("98")));
+        assert!(h.state().session.doc == before, "the document is another");
+        assert!(shown, "the crop is not on the ribbon");
     }
 
     /// The window gets wider or narrower while a size is typed: the group folds or unfolds after the field has given what was
