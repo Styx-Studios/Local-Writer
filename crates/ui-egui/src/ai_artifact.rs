@@ -538,6 +538,29 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// The rewrite that is taken back leaves what was typed in a field where it was given.
+    #[test]
+    fn what_is_typed_is_given_before_a_rewrite() {
+        let mut s = session();
+        s.path = Some(std::env::temp_dir().join(format!("localwriter-ai-no-such-{}", std::process::id())).join("Ata.docx"));
+        let (stream, _deltas, done) = Stream::by_hand();
+        let mut artifact = Artifact {
+            stream: Some(stream),
+            request: Some(actions::Request::EditDoc { instruction: "Shorter".into(), document: String::new() }),
+            ..Default::default()
+        };
+        let mut given = 0;
+        assert!(artifact.poll(&mut s, &mut |_| given += 1).is_none());
+        assert_eq!(given, 0, "nothing arrived");
+        done.send(Ok(r#"{"title": "Ata", "blocks": [{"kind": "paragraph", "text": "Short."}]}"#.into())).unwrap();
+        artifact.poll(&mut s, &mut |s| {
+            s.run("caret.docStart", &json!({})).unwrap();
+            s.run("text.insert", &json!({"text": "Given. "})).unwrap();
+        });
+        assert!(artifact.reason.is_some(), "there is no such folder");
+        assert!(s.doc.plain_text(localwriter_doc::StoryRef::Body).starts_with("Given. "));
+    }
+
     /// A second rewrite of the same document takes the next name instead of overwriting the first.
     #[test]
     fn a_taken_copy_name_is_numbered() {

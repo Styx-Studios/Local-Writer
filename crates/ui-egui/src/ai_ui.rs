@@ -1124,6 +1124,36 @@ new item two",
         assert_eq!(session.undo_depth(), before + 1, "one undo step");
     }
 
+    /// The answer put in with a description still in its field: the picture has it, though the answer moves the picture.
+    #[test]
+    fn an_answer_put_in_waits_for_what_is_typed() {
+        let mut a = writer("Hello");
+        let at = localwriter_doc::Pos::body(0, 5);
+        let shape = localwriter_doc::para::InlineObject::Image {
+            media: String::new(),
+            w: 80.0,
+            h: 40.0,
+            alt: String::new(),
+            float: Default::default(),
+            crop: [0.0; 4],
+            ole: None,
+        };
+        a.session.doc.insert_object(&at, shape, &Default::default()).unwrap();
+        a.session.touch();
+        a.ai.panel.push_answer("One more\n\n");
+        a.run("caret.docStart", json!({})).unwrap();
+        let mut h = egui_kittest::Harness::builder()
+            .with_size(egui::vec2(1100.0, 760.0))
+            .build_ui_state(|ui, app: &mut WordApp| crate::ai_ui::panel(app, ui), a);
+        h.run_steps(2);
+        h.state_mut().type_for_test(crate::field_drafts::Place::Object(at), "A box");
+        h.get_by_label("Insert at cursor").click();
+        h.run_steps(2);
+        let app = h.state();
+        assert!(body(app).contains("One more"), "{}", body(app));
+        assert!(serde_json::to_string(&app.session.doc).unwrap().contains("A box"), "{:?}", app.status_msg);
+    }
+
     fn writer(text: &str) -> WordApp {
         let mut a = WordApp::new(localwriter_engine::Session::new(localwriter_doc::Document::from_text(text)), crate::Services::default());
         a.ai.open = true;

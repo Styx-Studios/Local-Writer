@@ -2443,6 +2443,26 @@ mod tests {
         assert_eq!(a.session.goal_x, Some(123.0), "the Up/Down goal column is restored");
     }
 
+    /// Taking the request back leaves what was typed in a field, which its document got before it.
+    #[test]
+    fn a_request_rolled_back_keeps_what_is_typed_in_a_field() {
+        let (ctx, mut a) = alt_frame_app();
+        a.run("document.setText", json!({"text": "ab"})).unwrap();
+        a.session.sel = localwriter_engine::Selection { anchor: localwriter_doc::Pos::body(0, 1), focus: localwriter_doc::Pos::body(0, 2) };
+        a.run("developer.richText", json!({"tag": "locked"})).unwrap();
+        a.run("caret.docEnd", json!({})).unwrap();
+        a.run("caret.right", json!({})).unwrap();
+        a.run("text.newParagraph", json!({})).unwrap();
+        a.run("insert.shape", json!({"kind": "rectangle"})).unwrap();
+        let (at, _) = localwriter_engine::cmd::objects::selected(&a.session).unwrap();
+        a.run("developer.properties", json!({"control": "locked", "lockEdit": true})).unwrap();
+        a.session.sel = localwriter_engine::Selection::caret(localwriter_doc::Pos::body(0, 1));
+        a.type_for_test(crate::field_drafts::Place::Object(at.clone()), "A box");
+        alt_frame(&ctx, &mut a, vec![surround(1, 1)]);
+        assert!(body(&a).starts_with("ab"), "{}", body(&a));
+        assert_eq!(a.session.doc.para_at(&at).unwrap().object_at(at.off).unwrap().alt_text(), "A box");
+    }
+
     /// A successful body `DeleteSurrounding` followed in the same raw batch by a commit refused
     /// by the locked content at the caret must leave no trace but the deletion: the replacement's
     /// pending formatting is rolled back, the composition is interrupted, no undo step or
