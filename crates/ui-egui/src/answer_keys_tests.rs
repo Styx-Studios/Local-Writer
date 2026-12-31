@@ -768,7 +768,8 @@ fn a_picture_nobody_resized_keeps_its_size() {
     }
 }
 
-/// Cell Margins: OK with nothing touched changes nothing, and Tab past the first leaves it as it was.
+/// Cell Margins: Tab past the first number leaves it as it was. OK without Tab closes the dialog before that number is
+/// written: that case passes with the rounding too, and only guards against a dialog that writes it as it closes.
 #[test]
 fn the_margins_of_a_cell_are_not_rounded() {
     let wanted = [5.4_f32, 5.4, 5.4, 5.4];

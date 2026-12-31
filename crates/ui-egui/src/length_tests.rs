@@ -1,7 +1,7 @@
 //! The length fields in every unit: the limits are lengths, not numbers, and showing a field changes nothing.
 
 use egui::accesskit::Role;
-use egui::Event;
+use egui::{Event, Key};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
 use localwriter_doc::props::{HeightRule, TabStop};
@@ -189,7 +189,8 @@ fn ok_with_nothing_touched_changes_no_length() {
     }
 }
 
-/// A table with every length over 22 inches: OK leaves them so, also the one that had the keyboard.
+/// A table with every length over 22 inches: Tab goes past one of them, and OK leaves them all so. It needs the `DragValue`
+/// that doesn't write back a number nobody typed in.
 #[test]
 fn ok_with_nothing_touched_keeps_a_table_too_wide() {
     for (unit, _) in UNITS {
@@ -197,6 +198,12 @@ fn ok_with_nothing_touched_keeps_a_table_too_wide() {
         let before = h.state().session.doc.clone();
         run(&mut h, "ui.dialog", json!({"name": "tableProperties"}));
         h.run_steps(4);
+        // From the check box to its number, and out of it: that is when a number is written.
+        h.key_press(Key::Tab);
+        h.run_steps(3);
+        assert!(h.ctx.text_edit_focused(), "{unit:?}: the width of the table has the keyboard");
+        h.key_press(Key::Tab);
+        h.run_steps(3);
         ok(&mut h);
         unchanged(&h, &before, &format!("{unit:?}"));
     }
