@@ -892,12 +892,14 @@ mod tests {
         static IME: RefCell<HashMap<ViewportId, Option<egui::output::IMEOutput>>> = RefCell::new(HashMap::new());
         /// What has the keyboard in each viewport after its last pass.
         static FOCUSED: RefCell<HashMap<ViewportId, Option<egui::Id>>> = RefCell::new(HashMap::new());
+        /// How wide every window is.
+        static WIDTH: std::cell::Cell<f32> = const { std::cell::Cell::new(1440.0) };
     }
 
     fn input(id: ViewportId) -> RawInput {
         let mut raw = RawInput {
             viewport_id: id,
-            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1440.0, 900.0))),
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(WIDTH.get(), 900.0))),
             ..Default::default()
         };
         raw.viewports = INFOS.with(|i| i.borrow().clone());
@@ -926,6 +928,7 @@ mod tests {
         EVENTS.with(|e| e.borrow_mut().clear());
         COMMANDS.with(|c| c.borrow_mut().clear());
         UPLOADS.with(|u| *u.borrow_mut() = 0);
+        WIDTH.set(1440.0);
         let ctx = egui::Context::default();
         ctx.set_embed_viewports(false);
         egui::Context::set_immediate_viewport_renderer(|ctx, viewport| {
@@ -986,6 +989,24 @@ mod tests {
 
     fn text(a: &WordApp) -> String {
         a.session.doc.plain_text(StoryRef::Body).trim().to_string()
+    }
+
+    /// The middle of the field that `window` told screen readers is called `label`.
+    fn field(window: ViewportId, role: egui::accesskit::Role, label: &str) -> egui::Pos2 {
+        let nodes = NODES.with(|n| n.borrow().get(&window).cloned()).expect("the window says what it has");
+        let says = |id: &egui::accesskit::NodeId| nodes.iter().any(|(n, node)| n == id && [node.label(), node.value()].contains(&Some(label)));
+        let found = nodes.iter().find(|(_, node)| node.role() == role && node.labelled_by().iter().any(says));
+        let bounds = found.and_then(|(_, node)| node.bounds()).unwrap_or_else(|| panic!("no field {label}"));
+        egui::pos2(((bounds.x0 + bounds.x1) / 2.0) as f32, ((bounds.y0 + bounds.y1) / 2.0) as f32)
+    }
+
+    /// A click at `pos` of `window`, a frame for each event.
+    fn click(ctx: &egui::Context, a: &mut WordApp, window: ViewportId, pos: egui::Pos2) {
+        let press = |pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+        for event in [egui::Event::PointerMoved(pos), press(true), press(false)] {
+            EVENTS.with(|e| e.borrow_mut().entry(window).or_default().push(event));
+            frame(ctx, a);
+        }
     }
 
     fn prompt(a: &WordApp) -> Option<&'static str> {
@@ -1335,7 +1356,6 @@ mod tests {
     /// which is asked about, as `Ctrl+W` does.
     #[test]
     fn the_close_of_one_window_takes_the_text_of_its_field() {
-        use egui::accesskit::{NodeId, Role};
         let ctx = backend();
         ctx.enable_accesskit();
         let mut a = app("First");
@@ -1346,18 +1366,11 @@ mod tests {
         frames(&ctx, &mut a, 3);
         let child = a.active_viewport();
         assert_ne!(child, ViewportId::ROOT);
-        let nodes = NODES.with(|n| n.borrow().get(&child).cloned()).expect("the window says what it has");
-        let says = |id: &NodeId| nodes.iter().any(|(n, node)| n == id && [node.label(), node.value()].contains(&Some("Title:")));
-        let field = nodes.iter().find(|(_, node)| node.role() == Role::TextInput && node.labelled_by().iter().any(says));
-        let bounds = field.and_then(|(_, node)| node.bounds()).expect("the field of the title");
-        let pos = egui::pos2(((bounds.x0 + bounds.x1) / 2.0) as f32, ((bounds.y0 + bounds.y1) / 2.0) as f32);
+        let title = field(child, egui::accesskit::Role::TextInput, "Title:");
         focus(child);
-        let modifiers = egui::Modifiers::NONE;
-        let press = |pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers };
-        for event in [egui::Event::PointerMoved(pos), press(true), press(false), egui::Event::Text("Prices".into())] {
-            EVENTS.with(|e| e.borrow_mut().entry(child).or_default().push(event));
-            frame(&ctx, &mut a);
-        }
+        click(&ctx, &mut a, child, title);
+        EVENTS.with(|e| e.borrow_mut().entry(child).or_default().push(egui::Event::Text("Prices".into())));
+        frame(&ctx, &mut a);
         assert_eq!(a.active_viewport(), child);
         assert!(a.begun.field, "the field has the keyboard");
         a.session.dirty = false;
@@ -1366,6 +1379,47 @@ mod tests {
         assert_eq!(prompt(&a), Some("saveChanges"));
         assert!(serde_json::to_string(&a.session.doc).unwrap().contains("Prices"), "the text is in the document");
         assert_eq!(a.window_count(), 2, "nothing closed yet");
+    }
+
+    /// Two windows on Table Layout: 160 mm typed one key at a time in either is what its column gets, and the other's stays.
+    #[test]
+    fn a_width_typed_in_one_window_is_its_own() {
+        let ctx = backend();
+        // Wide enough for the ribbon to show the field.
+        WIDTH.set(2560.0);
+        ctx.enable_accesskit();
+        let mut a = app("First");
+        for second in [false, true] {
+            if second {
+                a.run("file.new", json!({})).unwrap();
+            }
+            a.run("file.options", json!({"units": "millimeters"})).unwrap();
+            a.run("insert.table", json!({"rows": 2, "cols": 2})).unwrap();
+            a.run("ui.tab", json!({"tab": "Table Layout"})).unwrap();
+            frames(&ctx, &mut a, 4);
+        }
+        let child = a.active_viewport();
+        assert_ne!(child, ViewportId::ROOT);
+        let width = |a: &WordApp| {
+            let (table, _, _) = a.session.sel.focus.path.cell().unwrap();
+            a.session.doc.table(StoryRef::Body, &table).unwrap().grid[0]
+        };
+        let was = width(&a);
+        let typed = 160.0 * 72.0 / 25.4;
+        for (window, other, others) in [(child, ViewportId::ROOT, was), (ViewportId::ROOT, child, typed)] {
+            focus(window);
+            frames(&ctx, &mut a, 2);
+            click(&ctx, &mut a, window, field(window, egui::accesskit::Role::SpinButton, "Width:"));
+            for key in ["1", "6", "0"] {
+                EVENTS.with(|e| e.borrow_mut().entry(window).or_default().push(egui::Event::Text(key.into())));
+                frames(&ctx, &mut a, 3);
+            }
+            assert_eq!(a.active_viewport(), window);
+            assert!((width(&a) - typed).abs() < 0.01, "{window:?}: {}", width(&a));
+            focus(other);
+            frames(&ctx, &mut a, 2);
+            assert!((width(&a) - others).abs() < 0.01, "{other:?}: {}", width(&a));
+        }
     }
 
     /// Nothing to ask: the window goes, and none comes out of the taskbar.

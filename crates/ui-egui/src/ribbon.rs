@@ -3035,8 +3035,8 @@ fn table_design(app: &mut WordApp, ui: &mut Ui) {
 /// the size on the page (a row without a set height shows the height its text gives it) and
 /// editing runs `table.rowHeight` / `table.columnWidth`; dragging one is a single Undo.
 fn cell_size_boxes(ui: &mut Ui, app: &mut WordApp) {
-    /// Story, table, row and cell.
-    type Cell = (localwriter_doc::StoryRef, localwriter_doc::Path, usize, usize);
+    /// Document, story, table, row and cell.
+    type Cell = (u64, localwriter_doc::StoryRef, localwriter_doc::Path, usize, usize);
     let story = app.session.sel.focus.story;
     let Some((tp, r, c)) = app.session.sel.focus.path.cell() else { return };
     let Some(t) = app.session.doc.table(story, &tp) else { return };
@@ -3066,13 +3066,14 @@ fn cell_size_boxes(ui: &mut Ui, app: &mut WordApp) {
     let h0 = row.height.or(row_h).unwrap_or(0.0);
     let w0 = laid.map(|x| x.w).or(stored_w).unwrap_or(0.0);
     let exact = row.height_rule == localwriter_doc::props::HeightRule::Exact;
-    let cell: Cell = (story, tp, r, c);
+    let cell: Cell = (app.session.document_id(), story, tp, r, c);
     // The edited value in points, and whether it continues a drag (joins the previous Undo step).
     let boxed = |ui: &mut Ui, label: &str, pt: f32| -> Option<(f32, bool)> {
         let mut out = None;
         // What is being typed for this cell. The table takes each keystroke and can hold another size (a column has at
         // least 6 pt, and the 1 of 160 mm is less): read back, that size would replace the text in the middle of it.
-        let key = egui::Id::unique(("cell_size_field", label));
+        // All windows share this memory, and each has a field of its own.
+        let key = egui::Id::unique(("cell_size_field", label)).with(ui.ctx().viewport_id().0);
         let typed = ui.data(|d| d.get_temp::<(Cell, f32)>(key)).filter(|(of, _)| *of == cell).map(|(_, v)| v);
         crate::widgets::row(ui, |ui| {
             let name = ui.add_sized(vec2(48.0, 18.0), egui::Label::new(egui::RichText::new(tl!(label)).small()));
