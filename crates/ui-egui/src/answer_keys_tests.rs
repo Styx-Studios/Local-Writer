@@ -915,6 +915,41 @@ fn ctrl_s_in_a_field_saves_what_is_in_it() {
     assert_eq!(title(&h.state().session).as_deref(), Some("Prices of 2026"));
 }
 
+/// Ctrl+S held down saves once: a repeat of the key is not another save, with what was typed since.
+#[test]
+fn ctrl_s_held_in_a_field_saves_once() {
+    let folder = Folder::new();
+    let (mut h, _) = a_title_half_typed(&folder);
+    let down = Event::Key { key: Key::S, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::COMMAND };
+    h.event(down.clone());
+    h.run_steps(4);
+    assert_eq!(title(&h.state().session).as_deref(), Some("Prices"));
+    h.event(Event::Text(" of 2026".into()));
+    h.run_steps(2);
+    // egui says that it repeats: the key has not gone up.
+    h.event(down);
+    h.run_steps(4);
+    assert_eq!(title(&h.state().session).as_deref(), Some("Prices"), "it saved again");
+    press(&mut h, Key::Tab);
+    assert_eq!(title(&h.state().session).as_deref(), Some("Prices of 2026"));
+}
+
+/// AltGr is Ctrl+Alt on Windows: what it types in a field is text, though Ctrl+Alt+I prints.
+#[test]
+fn altgr_in_a_field_types_and_runs_nothing() {
+    let folder = Folder::new();
+    let (mut h, _) = a_title_half_typed(&folder);
+    let altgr = Modifiers::CTRL | Modifiers::COMMAND | Modifiers::ALT;
+    h.event(Event::Key { key: Key::I, physical_key: None, pressed: true, repeat: false, modifiers: altgr });
+    h.event(Event::Text("í".into()));
+    h.event(Event::Key { key: Key::I, physical_key: None, pressed: false, repeat: false, modifiers: altgr });
+    h.run_steps(4);
+    assert!(!h.state().ui.backstage && dialog(&h).is_none(), "it went to print");
+    assert_eq!(title(&h.state().session), None, "the field let go of the keyboard");
+    press(&mut h, Key::Tab);
+    assert_eq!(title(&h.state().session).as_deref(), Some("Pricesí"));
+}
+
 /// Ctrl+S in the box of Find and Replace saves, and the rest of what is typed goes after the first half, not to the page.
 #[test]
 fn ctrl_s_in_the_box_of_find_leaves_the_keyboard_there() {

@@ -1739,6 +1739,43 @@ mod tests {
         assert_eq!(at, [2.0, 12.0]);
     }
 
+    /// "Not sent" is for a text nobody is typing: not for a comment, nor a reply, whose window is behind another for a while.
+    #[test]
+    fn a_comment_being_typed_is_not_said_to_be_unsent_while_the_window_is_behind() {
+        let says = |text: &str| {
+            let nodes = NODES.with(|n| n.borrow().get(&ViewportId::ROOT).cloned()).expect("the window says what it has");
+            nodes.iter().any(|(_, n)| [n.label(), n.value()].contains(&Some(text)))
+        };
+        let root = ViewportId::ROOT;
+        for reply in [false, true] {
+            let ctx = backend();
+            ctx.enable_accesskit();
+            let mut a = app("Some text here");
+            a.run("select.all", json!({})).unwrap();
+            let id = a.run("review.newComment", json!({"text": "First"})).unwrap()["id"].as_u64().unwrap() as u32;
+            a.session.view.comments_pane = true;
+            focus(root);
+            if !reply {
+                // Nobody is in the field: it is said.
+                crate::panes::draft_for_test(&mut a, id, "Typed");
+            }
+            frames(&ctx, &mut a, 4);
+            assert_eq!(says("Not sent"), !reply);
+            if reply {
+                click(&ctx, &mut a, root, button(root, "Reply"));
+            } else {
+                click(&ctx, &mut a, root, middle(root, "comment", |n| n.role() == egui::accesskit::Role::MultilineTextInput));
+            }
+            type_in(&ctx, &mut a, root, "Half");
+            let draft = |a: &WordApp| if reply { crate::panes::reply_draft(a, id) } else { crate::panes::comment_draft(a, id) };
+            assert!(draft(&a).is_some_and(|d| d.contains("Half")) && !says("Not sent"), "reply {reply}");
+            focus(ViewportId::from_hash_of("another program"));
+            frames(&ctx, &mut a, 3);
+            assert!(draft(&a).is_some_and(|d| d.contains("Half")), "reply {reply}: it was sent");
+            assert!(!says("Not sent"), "reply {reply}: it is still being typed");
+        }
+    }
+
     /// New Comment, by its shortcut, by the button of the pane and by the ribbon's: what is typed next is the comment.
     #[test]
     fn what_is_typed_after_new_comment_is_the_comment() {

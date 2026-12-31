@@ -518,6 +518,36 @@ mod tests {
         }
     }
 
+    /// The gradient stop picked in one window is not the one that the pane of another is about.
+    #[test]
+    fn a_picked_stop_is_of_its_window() {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let (picking, other) = (egui::ViewportId::ROOT, egui::ViewportId::from_hash_of("other"));
+        let mut a = WordApp::new(localwriter_engine::Session::new(localwriter_doc::Document::new()), Default::default());
+        a.run("insert.shape", json!({"kind": "rectangle"})).unwrap();
+        let stops = json!([{"pos": 13, "color": "FF0000"}, {"pos": 87, "color": "0000FF"}]);
+        a.run("shape.fill", json!({"gradient": {"stops": stops, "angle": 45}})).unwrap();
+        // The position that the pane of `window` shows, after `pick` is picked there.
+        let mut position = |window: egui::ViewportId, pick: Option<usize>| {
+            let mut raw = egui::RawInput { viewport_id: window, ..Default::default() };
+            raw.viewports.entry(window).or_default();
+            let mut out = ctx.run_ui(raw, |ui| {
+                if let Some(stop) = pick {
+                    let id = super::stop_id(ui.ctx());
+                    ui.data_mut(|d| d.insert_temp(id, stop));
+                }
+                super::pane(&mut a, ui);
+            });
+            let nodes = out.platform_output.accesskit_update.take().expect("the window says what it has").nodes;
+            out.drop_without_applying_deltas();
+            nodes.iter().filter_map(|(_, n)| n.numeric_value()).filter(|v| [13.0, 87.0].contains(v)).collect::<Vec<_>>()
+        };
+        assert_eq!(position(picking, Some(1)), [87.0]);
+        assert_eq!(position(other, None), [13.0]);
+        assert_eq!(position(picking, None), [87.0]);
+    }
+
     fn fill(app: &WordApp) -> Option<Fill> {
         match localwriter_engine::cmd::objects::selected(&app.session) {
             Some((_, InlineObject::Shape { fill, .. })) => fill,

@@ -1795,6 +1795,39 @@ mod tests {
         assert_eq!(type_into(true, &fonts, &[], "x", &[Backspace, Enter]).as_deref(), Some(""));
     }
 
+    /// A draft whose field did not see the keyboard go is for the value it began from. When the document has another there (a
+    /// picture that took the place of the first), nobody typed it for that one.
+    #[test]
+    fn a_draft_found_later_is_only_for_the_value_it_began_from() {
+        for (now, ended) in [("A box", Some("A box!")), ("A cat", None)] {
+            let ctx = egui::Context::default();
+            let (key, field) = (egui::Id::unique("draft"), egui::Id::unique("field"));
+            let pass = |current: Option<&str>, events: Vec<egui::Event>| {
+                let mut out = None;
+                ctx.run_ui(egui::RawInput { events, ..Default::default() }, |ui| {
+                    let Some(current) = current else { return };
+                    let mut text = draft(ui, key, current);
+                    let r = ui.add(egui::TextEdit::singleline(&mut text).id(field));
+                    let v = draft_ended(ui, key, &r, &text, current);
+                    out = out.take().or(v);
+                })
+                .drop_without_applying_deltas();
+                out
+            };
+            pass(Some("A box"), vec![]);
+            ctx.memory_mut(|m| m.request_focus(field));
+            pass(Some("A box"), vec![]);
+            assert_eq!(pass(Some("A box"), vec![egui::Event::Text("!".into())]), None);
+            // The field is not drawn for a while, and the keyboard goes meanwhile.
+            for _ in 0..3 {
+                pass(None, vec![]);
+            }
+            assert!(!ctx.memory(|m| m.has_focus(field)));
+            assert_eq!(pass(Some(now), vec![]).as_deref(), ended, "{now}");
+            assert_eq!(pass(Some(now), vec![]), None, "{now}: it is over");
+        }
+    }
+
     /// The same box in another window, which nobody types in, doesn't close the list of this one: Enter takes what it found.
     #[test]
     fn a_typed_list_is_of_its_window() {
