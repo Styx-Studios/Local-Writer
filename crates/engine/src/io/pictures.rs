@@ -271,6 +271,11 @@ mod tests {
         crate::io::save_path(&path, &document(&[2, 1])).unwrap();
         assert_eq!(linked(&path), [picture(2), picture(1)]);
         assert_eq!(t.files().len(), 4);
+        // The text is gone, and its pictures are not: they are used again.
+        fs::remove_file(&path).unwrap();
+        crate::io::save_path(&path, &document(&[1, 2])).unwrap();
+        assert_eq!(linked(&path), [picture(1), picture(2)]);
+        assert_eq!(t.files().len(), 4);
 
         // A file has the folder's name.
         let path = t.0.join("list.markdown");

@@ -676,6 +676,94 @@ fn pass(ctx: &Context, time: f64, events: Vec<Event>, dialog: bool) -> usize {
 const AWAY: Event = Event::WindowFocused(false);
 const BACK: Event = Event::WindowFocused(true);
 
+/// What a pass with a button on the page, and a question over it if it `asks`, did with `events`: whether the button was
+/// clicked, the presses of Enter left for what is drawn next, the turn of the question and whether Enter answered it.
+fn button_and_question(ctx: &Context, events: Vec<Event>, asks: Option<bool>) -> (bool, usize, Option<Turn>, bool) {
+    let question = Id::unique("a question");
+    let mut did = (false, 0, None, false);
+    ctx.run_ui(egui::RawInput { events, ..Default::default() }, |ui| {
+        begin_pass(ui.ctx(), false);
+        let button = ui.button("Opens it");
+        if ui.ctx().cumulative_pass_nr() == 0 {
+            button.request_focus();
+        }
+        did.0 |= button.clicked();
+        if let Some(covered) = asks {
+            did.2 = Some(asking(ui.ctx(), LayerId::new(egui::Order::Middle, question), question, question, covered));
+            did.3 = super::enter(ui.ctx(), question);
+        }
+        did.1 = ui.input(|i| i.num_presses(Key::Enter));
+    })
+    .drop_without_applying_deltas();
+    did
+}
+
+/// The Enter that opened a question is nobody's after that, and the button it was on has not the keyboard any more: the
+/// next one is the question's.
+#[test]
+fn the_enter_on_the_button_that_asks_ends_there() {
+    let ctx = Context::default();
+    button_and_question(&ctx, vec![], None);
+    assert_eq!(button_and_question(&ctx, vec![enter(true)], Some(false)), (true, 0, Some(Turn::New), false));
+    assert_eq!(ctx.memory(|m| m.focused()), None, "the button still has the keyboard");
+    button_and_question(&ctx, vec![enter(false)], Some(false));
+    assert_eq!(button_and_question(&ctx, vec![enter(true)], Some(false)), (false, 1, Some(Turn::Ours), true));
+}
+
+/// Enter held on a button clicks it once.
+#[test]
+fn a_held_enter_clicks_a_button_once() {
+    let ctx = Context::default();
+    button_and_question(&ctx, vec![], None);
+    let clicks: Vec<bool> = (0..4).map(|_| button_and_question(&ctx, vec![enter(true)], None).0).collect();
+    assert_eq!(clicks, [true, false, false, false]);
+}
+
+/// A question with something over it answers nothing.
+#[test]
+fn a_covered_question_hears_nothing() {
+    let ctx = Context::default();
+    for _ in 0..2 {
+        button_and_question(&ctx, vec![], Some(false));
+    }
+    ctx.memory_mut(|m| m.stop_text_input());
+    let (_, _, turn, answered) = button_and_question(&ctx, vec![enter(true)], Some(true));
+    assert_eq!((turn, answered), (Some(Turn::Covered), false));
+    button_and_question(&ctx, vec![enter(false)], Some(false));
+    assert!(button_and_question(&ctx, vec![enter(true)], Some(false)).3, "with nothing over it, it does");
+}
+
+/// Escape with Find beside the page closes Find, and the page keeps what is selected on it.
+#[test]
+fn escape_beside_find_leaves_the_page_alone() {
+    let mut h = harness("One two three.");
+    run(&mut h, "edit.advancedFind", json!({}));
+    h.run_steps(4);
+    run(&mut h, "select.all", json!({}));
+    h.state_mut().canvas.want_focus = true;
+    h.run_steps(3);
+    assert!(h.state().canvas.focused && dialog(&h).is_some());
+    press(&mut h, Key::Escape);
+    assert_eq!(dialog(&h), None);
+    assert!(!h.state().session.sel.is_collapsed(), "the same Escape took the selection away");
+}
+
+/// With the app's own file list up and nothing in it with the keyboard, a shortcut does nothing to the document behind.
+#[test]
+fn a_shortcut_beside_the_file_list_does_not_reach_the_document() {
+    let folder = Folder::new();
+    let (mut h, _path, _saved) = changed(&folder);
+    h.state_mut().file_browser.last_dir = Some(folder.0.clone());
+    h.state_mut().browse_builtin("save");
+    h.run_steps(4);
+    h.ctx.memory_mut(|m| m.focused().inspect(|id| m.surrender_focus(*id)));
+    h.run_steps(2);
+    assert!(h.state().file_browser.open.is_some() && h.ctx.memory(|m| m.focused()).is_none());
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    h.run_steps(3);
+    assert!(body(&h).starts_with("Not to be kept."), "Ctrl+Z undid behind the list");
+}
+
 /// The key went up before the window had the keyboard back, so nothing says it did.
 #[test]
 fn enter_answers_again_some_time_after_a_system_dialog() {

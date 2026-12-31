@@ -739,6 +739,19 @@ fn a_close_puts_the_open_menu_away() {
     h.run_steps(2);
     assert!(!h.state().canvas.context_menu_open && !egui::Popup::is_any_open(&h.ctx));
     assert!(matches!(h.state().dialog, Some(Dialog::SaveChanges { .. })));
+
+    // A menu of the ribbon.
+    let mut h = harness(app());
+    h.state_mut().ui.tab = "Insert".into();
+    h.run_steps(3);
+    h.get_by_label("Add a Table").click();
+    h.run_steps(3);
+    assert!(egui::Popup::is_any_open(&h.ctx));
+    change(h.state_mut());
+    assert!(!h.state_mut().close_requested());
+    h.run_steps(2);
+    assert!(!egui::Popup::is_any_open(&h.ctx), "it covers the question");
+    assert!(matches!(h.state().dialog, Some(Dialog::SaveChanges { .. })));
 }
 
 // ── The end of the session of the system ────────────────────────────────────────────────────────────────

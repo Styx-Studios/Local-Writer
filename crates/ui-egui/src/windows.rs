@@ -1075,6 +1075,39 @@ mod tests {
         assert_eq!(text(&a), "First!", "the page left behind lost the keyboard");
     }
 
+    /// The main window closes and the other takes its place on the desktop: its page still has the keyboard.
+    #[test]
+    fn a_window_that_takes_the_place_of_another_keeps_the_keyboard() {
+        let ctx = backend();
+        let mut a = app("First");
+        a.session.dirty = false;
+        focus(ViewportId::ROOT);
+        frames(&ctx, &mut a, 4);
+        a.run("file.new", json!({})).unwrap();
+        frames(&ctx, &mut a, 2);
+        let child = a.active_viewport();
+        focus(child);
+        frames(&ctx, &mut a, 3);
+        // The main window is on the File page: no page there leaves the keyboard to this one.
+        focus(ViewportId::ROOT);
+        frames(&ctx, &mut a, 3);
+        assert_eq!(text(&a), "First");
+        a.run("ui.backstage", json!({"value": true})).unwrap();
+        frames(&ctx, &mut a, 2);
+        focus(child);
+        frames(&ctx, &mut a, 3);
+        typed(child, "Second");
+        frames(&ctx, &mut a, 2);
+        INFOS.with(|i| i.borrow_mut().entry(ViewportId::ROOT).or_default().events.push(ViewportEvent::Close));
+        frames(&ctx, &mut a, 3);
+        assert_eq!((a.window_count(), a.active_viewport()), (1, ViewportId::ROOT));
+        focus(ViewportId::ROOT);
+        frames(&ctx, &mut a, 2);
+        typed(ViewportId::ROOT, "!");
+        frames(&ctx, &mut a, 2);
+        assert_eq!(text(&a), "Second!", "what was typed was lost");
+    }
+
     /// A dialog of one window keeps Tab and the keyboard while the other windows, with none, draw too.
     #[test]
     fn a_dialog_keeps_the_keyboard_with_another_window_open() {
