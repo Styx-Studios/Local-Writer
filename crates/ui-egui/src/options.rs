@@ -521,8 +521,9 @@ fn accessibility(app: &mut WordApp, ui: &mut Ui) {
     let mut rate = app.session.read_aloud.rate();
     ui.horizontal(|ui| {
         let label = ui.label(tl!("Speed"));
-        let r =
-            ui.add(egui::Slider::new(&mut rate, MIN_RATE..=MAX_RATE).step_by(0.05).custom_formatter(|v, _| format!("{v:.2}×"))).labelled_by(label.id);
+        // Only an edit goes to the 0.05 grid: a speed set by a command stays as it is while this shows it.
+        let slider = egui::Slider::new(&mut rate, MIN_RATE..=MAX_RATE).step_by(0.05).clamping(egui::SliderClamping::Edits);
+        let r = ui.add(slider.custom_formatter(|v, _| format!("{v:.2}×"))).labelled_by(label.id);
         if r.changed() {
             let _ = app.run("readAloud.speed", json!({"value": rate}));
         }
@@ -917,6 +918,33 @@ mod tests {
         );
         h.run_steps(4);
         h
+    }
+
+    /// A reading speed set by a command, off the sliders' 0.05 grid, is not rounded by the page or the player that shows it.
+    #[test]
+    fn showing_the_reading_speed_does_not_round_it() {
+        let mut h = nav_harness("en", 100);
+        h.state_mut().run("readAloud.speed", json!({"value": 1.33})).unwrap();
+        h.state_mut().run("file.options", json!({"pane": "accessibility"})).unwrap();
+        h.run_steps(4);
+        h.get_by_role_and_label(egui::accesskit::Role::Slider, "Speed");
+        assert_eq!(h.state().session.read_aloud.rate(), 1.33, "Options");
+        h.get_by_role_and_label(egui::accesskit::Role::Slider, "Speed").focus();
+        h.run_steps(2);
+        assert_eq!(h.state().session.read_aloud.rate(), 1.33, "the keyboard on the slider");
+        h.key_press(egui::Key::ArrowRight);
+        h.run_steps(2);
+        let rate = h.state().session.read_aloud.rate();
+        assert!(rate > 1.33 && (rate / 0.05 - (rate / 0.05).round()).abs() < 0.001, "one step to the right: {rate}");
+
+        let mut h = nav_harness("en", 100);
+        h.state_mut().ui.backstage = false;
+        h.state_mut().run("readAloud.speed", json!({"value": 1.33})).unwrap();
+        // The player alone: nothing is read.
+        h.state_mut().session.read_aloud.open = true;
+        h.run_steps(4);
+        h.get_by_role_and_label(egui::accesskit::Role::Slider, "Speed");
+        assert_eq!(h.state().session.read_aloud.rate(), 1.33, "the player");
     }
 
     /// File › Options must not offer a way around the protected document's author check.

@@ -116,6 +116,7 @@ pub fn show(app: &mut WordApp, ctx: &egui::Context) {
             let r = ui.add(
                 egui::Slider::new(&mut rate, MIN_RATE..=MAX_RATE)
                     .step_by(0.05)
+                    .clamping(egui::SliderClamping::Edits)
                     .trailing_fill(true)
                     .custom_formatter(|v, _| format!("{v:.2}×"))
                     .custom_parser(|s| s.trim().trim_end_matches(['×', 'x']).trim().parse().ok()),

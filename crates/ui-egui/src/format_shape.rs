@@ -145,7 +145,10 @@ fn solid(app: &mut WordApp, ui: &mut Ui, theme: &[Rgb], color: Rgb, transparency
 fn percent(ui: &mut Ui, label: &str, v: &mut f32) -> Option<Response> {
     ui.horizontal(|ui| {
         let label = ui.label(label);
-        let s = ui.add(egui::Slider::new(v, 0.0..=100.0).suffix("%").fixed_decimals(0)).labelled_by(label.id);
+        // Only an edit is rounded: with the default clamping, drawing the slider writes the shown number back, and a file's
+        // 33.4% became 33% when the pane opened.
+        let slider = egui::Slider::new(v, 0.0..=100.0).suffix("%").fixed_decimals(0).clamping(egui::SliderClamping::Edits);
+        let s = ui.add(slider).labelled_by(label.id);
         (s.changed()).then_some(s)
     })
     .inner
@@ -262,7 +265,7 @@ fn gradient(app: &mut WordApp, ui: &mut Ui, theme: &[Rgb], g: &Gradient) {
         if let GradientKind::Linear { angle, scaled } = g.kind {
             ui.label(tl!("Angle"));
             let mut a = angle;
-            let r = ui.add(egui::DragValue::new(&mut a).range(0.0..=359.9).suffix("°").speed(1.0));
+            let r = ui.add(egui::DragValue::new(&mut a).range(0.0..=359.9).clamp_existing_to_range(false).suffix("°").speed(1.0));
             if r.changed() {
                 apply(app, ui, Some(&with(g, |g| g.kind = GradientKind::Linear { angle: a, scaled })), Some(&r));
             }
@@ -562,8 +565,50 @@ mod tests {
 mod drift_tests {
     use crate::WordApp;
     use egui_kittest::kittest::Queryable;
-    use localwriter_doc::fill::Fill;
+    use localwriter_doc::fill::{Fill, GradientKind};
     use serde_json::json;
+
+    /// What a file brings between two whole percents stays so while the pane shows it; one press of an arrow key is an edit.
+    #[test]
+    fn showing_the_fill_does_not_round_it() {
+        let stops = json!([{"pos": 0, "color": "FF0000", "transparency": 33.4}, {"pos": 100, "color": "0000FF"}]);
+        for set in [json!({"color": "156082", "transparency": 33.4}), json!({"gradient": {"stops": stops, "angle": 359.95}})] {
+            let mut a = WordApp::new(localwriter_engine::Session::new(localwriter_doc::Document::new()), Default::default());
+            a.run("insert.shape", json!({"kind": "rectangle"})).unwrap();
+            a.run("shape.fill", set).unwrap();
+            let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1440.0, 900.0)).build_ui_state(
+                |ui, app: &mut WordApp| {
+                    let ctx = ui.ctx().clone();
+                    app.logic(&ctx);
+                    app.ui(ui);
+                },
+                a,
+            );
+            h.run_steps(3);
+            let transparency = |h: &egui_kittest::Harness<WordApp>| match super::current(h.state()).flatten() {
+                Some(Fill::Solid { transparency, .. }) => transparency,
+                Some(Fill::Gradient(g)) => g.stops[0].transparency,
+                None => panic!("no fill"),
+            };
+            assert_eq!(transparency(&h), 33.4);
+            let depth = h.state().session.undo_depth();
+            h.state_mut().run("view.formatShapePane", json!({"value": true})).unwrap();
+            h.run_steps(5);
+            assert_eq!(transparency(&h), 33.4, "opening the pane");
+            if let Some(Fill::Gradient(g)) = super::current(h.state()).flatten() {
+                assert!(matches!(g.kind, GradientKind::Linear { angle, .. } if angle == 359.95), "{:?}", g.kind);
+            }
+            assert_eq!(h.state().session.undo_depth(), depth, "opening the pane is nothing to undo");
+
+            h.get_by_role_and_label(egui::accesskit::Role::Slider, "Transparency").focus();
+            h.run_steps(2);
+            assert_eq!(transparency(&h), 33.4, "the keyboard on the slider");
+            h.key_press(egui::Key::ArrowRight);
+            h.run_steps(3);
+            let now = transparency(&h);
+            assert!(now > 33.4 && now.fract() == 0.0, "one step to the right: {now}");
+        }
+    }
 
     /// Picking variations in turn builds each from the shape's colour, not from the last
     /// variation's, and No Gradient brings that colour back.
