@@ -29,7 +29,7 @@
 
 use std::collections::HashMap;
 
-use craft_window::{Document, Frame, Viewports, WindowEvent, WindowId, WindowList, WindowMenu};
+use craft_window::{Document, Frame, Viewports, WindowEvent, WindowId, WindowList, WindowMenu, child_viewport_id};
 use egui::{ViewportCommand, ViewportId};
 use localwriter_engine::WindowView;
 use serde_json::{Value, json};
@@ -93,6 +93,8 @@ pub struct Windows {
     showing: bool,
     /// Window keys, most recently focused first, as the drawing started.
     recent: Vec<u64>,
+    /// The window in the root viewport, as the drawing started: `viewports` is lent out too.
+    root: Option<WindowId>,
     /// A window to bring to the front when the drawing ends.
     focus: Option<u64>,
     /// View › Window › Switch Windows and the window titles, as the frame's drawing started.
@@ -127,6 +129,7 @@ impl Windows {
             next_key: 2,
             showing: false,
             recent: vec![1],
+            root: Some(id),
             focus: None,
             menu: WindowMenu::default(),
             builder: egui::ViewportBuilder::default().with_inner_size([1440.0, 920.0]).with_min_inner_size([760.0, 480.0]),
@@ -212,10 +215,11 @@ impl Windows {
         self.recent_keys().into_iter().find(|&k| k != key).and_then(|k| self.get(k)).map(|w| w.doc)
     }
 
-    /// The window's viewport.
+    /// The window's viewport, while the windows draw too: a command given in one of them is about its own window.
     fn viewport(&self, key: u64) -> ViewportId {
         match (self.get(key).and_then(|w| w.id), &self.viewports) {
             (Some(id), Some(v)) => v.viewport_id(id),
+            (Some(id), None) if self.showing && self.root != Some(id) => child_viewport_id(id),
             _ => ViewportId::ROOT,
         }
     }
@@ -634,6 +638,7 @@ impl WordApp {
         self.windows.recent = list.recent().filter_map(|id| list.get(id).copied()).collect();
         let titles: HashMap<u64, String> = self.windows.open.iter().map(|w| (w.key, w.title.clone())).collect();
         let base = self.windows.builder.clone();
+        self.windows.root = viewports.root();
         self.windows.showing = true;
         let events =
             viewports.show(ui, &mut list, |_, key| base.clone().with_title(viewport_title(&titles, *key)), |ui, _, key| self.draw_window(ui, *key));
@@ -740,6 +745,10 @@ impl WordApp {
     /// The drawn window is asking something: out of the taskbar, where it can be answered.
     pub(crate) fn bring_back(&self) {
         let Some(ctx) = &self.ctx else { return };
+        // One opened in this very frame has no place in the taskbar yet, and is not another window's to bring back.
+        if self.windows.driven && self.windows.get(self.windows.shown).is_some_and(|w| w.id.is_none()) {
+            return;
+        }
         let viewport = if self.windows.driven { self.windows.viewport(self.windows.shown) } else { ViewportId::ROOT };
         if ctx.input(|i| i.raw.viewports.get(&viewport).and_then(|v| v.minimized)) == Some(true) {
             ctx.send_viewport_cmd_to(viewport, ViewportCommand::Minimized(false));
@@ -2008,6 +2017,57 @@ mod tests {
         assert_eq!((a.window_count(), a.active_viewport(), text(&a).as_str()), (1, ViewportId::ROOT, "Second"));
         type_in(&ctx, &mut a, ViewportId::ROOT, "!");
         assert_eq!(text(&a), "Second!", "nothing is typed until a click on the page");
+    }
+
+    /// Exit on the File page of one window, as the windows draw, with the other in the taskbar: the window that asks is the one
+    /// that comes forward, and never the other over it.
+    #[test]
+    fn exit_brings_forward_the_window_that_asks() {
+        // Two windows on one document: the second asks, and the first stays in the taskbar.
+        let ctx = backend();
+        ctx.enable_accesskit();
+        let mut a = app("First");
+        frames(&ctx, &mut a, 2);
+        a.run("view.newWindow", json!({})).unwrap();
+        frames(&ctx, &mut a, 2);
+        let child = a.active_viewport();
+        assert_ne!(child, ViewportId::ROOT);
+        focus(child);
+        a.ui.backstage = true;
+        frames(&ctx, &mut a, 3);
+        minimize(&[ViewportId::ROOT], true);
+        let exit = button(child, "Exit");
+        COMMANDS.with(|c| c.borrow_mut().clear());
+        click(&ctx, &mut a, child, exit);
+        frames(&ctx, &mut a, 3);
+        assert_eq!((prompt(&a), a.active_viewport()), (Some("saveChanges"), child));
+        for command in [ViewportCommand::Minimized(false), ViewportCommand::Focus] {
+            assert!(!sent(ViewportId::ROOT, &command), "{command:?}: the first window covers the question");
+        }
+
+        // The document to ask about is in the window that is in the taskbar.
+        let ctx = backend();
+        ctx.enable_accesskit();
+        let mut a = app("First");
+        frames(&ctx, &mut a, 2);
+        a.run("file.new", json!({})).unwrap();
+        a.run("text.insert", json!({"text": "Second"})).unwrap();
+        frames(&ctx, &mut a, 2);
+        let child = a.active_viewport();
+        assert_ne!(child, ViewportId::ROOT);
+        focus(ViewportId::ROOT);
+        frames(&ctx, &mut a, 2);
+        a.session.dirty = false;
+        a.ui.backstage = true;
+        frames(&ctx, &mut a, 3);
+        minimize(&[child], true);
+        let exit = button(ViewportId::ROOT, "Exit");
+        COMMANDS.with(|c| c.borrow_mut().clear());
+        click(&ctx, &mut a, ViewportId::ROOT, exit);
+        frames(&ctx, &mut a, 3);
+        assert_eq!((prompt(&a), text(&a).as_str()), (Some("saveChanges"), "Second"));
+        assert!(sent(child, &ViewportCommand::Minimized(false)), "the question stays in the taskbar");
+        assert!(!sent(ViewportId::ROOT, &ViewportCommand::Minimized(false)));
     }
 
     /// Nothing to ask: the window goes, and none comes out of the taskbar.
