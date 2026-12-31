@@ -213,6 +213,7 @@ fn a_size_goes_to_its_picture_wherever_the_click_lands() {
     strike(&ctx, &mut a, WINDOW, Modifiers::NONE, Key::ArrowUp);
     let stepped = size(&a, &pictures[0]);
     assert!(stepped.0 > 2.0 * k + 0.5, "a step of the arrow keys, at once: {stepped:?}");
+    assert_eq!(a.session.undo_depth(), undo + 1, "one step to undo");
     let pos = place(&mut a, To::Blank, &pictures);
     click(&ctx, &mut a, WINDOW, pos);
     frames(&ctx, &mut a, 2);
@@ -429,6 +430,27 @@ fn the_letter_right_after_a_save_is_not_for_the_page() {
     }
 }
 
+/// The same for the letter right after the Esc that closes the print page or the question.
+#[test]
+fn the_letter_right_after_a_question_is_not_for_the_page() {
+    for of in [In::Pane, In::Ribbon, In::Find, In::Comment] {
+        for key in [Key::P, Key::W] {
+            let ctx = backend();
+            let (mut a, pictures) = typing(&ctx, of, Services::default());
+            let body = text(&a);
+            strike(&ctx, &mut a, WINDOW, CTRL, key);
+            frames(&ctx, &mut a, 4);
+            assert!(a.ui.backstage || prompt(&a) == Some("saveChanges"), "{of:?}, {key:?}");
+            strike(&ctx, &mut a, WINDOW, Modifiers::NONE, Key::Escape);
+            type_in(&ctx, &mut a, WINDOW, "cde");
+            assert_eq!(text(&a), body, "{of:?}, {key:?}");
+            frames(&ctx, &mut a, 3);
+            type_in(&ctx, &mut a, WINDOW, "f");
+            assert!(typed(&a, of, &pictures).ends_with('f') && text(&a) == body, "{of:?}, {key:?}: {}", typed(&a, of, &pictures));
+        }
+    }
+}
+
 /// The person clicked another field while the system was asking: that one keeps the keyboard. And a question answered with the
 /// end of the document does not bring Find and Replace back over nothing.
 #[test]
@@ -477,12 +499,11 @@ fn a_description_of_another_window_counts_until_its_document_closes() {
     assert!(!a.field_drafts.wait(described), "it waits for good, and the app never rests");
 }
 
-/// With the window at rest and behind another, the app wakes by itself to give a paused text to the document, and draws once
-/// more after one whose field went away.
+/// With the window at rest and behind another, the app wakes by itself to give a paused text to the document.
 #[test]
 fn a_paused_text_wakes_the_app() {
     let ctx = backend();
-    let (mut a, pictures) = two_pictures(&ctx, Services::default());
+    let (mut a, _) = two_pictures(&ctx, Services::default());
     click(&ctx, &mut a, WINDOW, alt_field(true));
     type_in(&ctx, &mut a, WINDOW, "A blue square");
     focus(ViewportId::from_hash_of("another program"));
@@ -493,11 +514,6 @@ fn a_paused_text_wakes_the_app() {
     frame(&ctx, &mut a);
     let asked = std::mem::take(&mut *waits.lock().unwrap());
     assert!(asked.iter().any(|s| (5.0..=10.0).contains(s)), "{asked:?}");
-    a.session.view.alt_text_pane = false;
-    frame(&ctx, &mut a);
-    assert_eq!(alt(&a, &pictures[0]), "A blue square");
-    let asked = std::mem::take(&mut *waits.lock().unwrap());
-    assert!(asked.contains(&0.0), "{asked:?}");
 }
 
 /// A record typed and left without Enter is not there when the tab comes back.

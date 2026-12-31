@@ -474,7 +474,6 @@ impl WordApp {
         } else if from.passes < RETURNS {
             // What was over the window was drawn in its place: the field is there in the next pass.
             from.passes += 1;
-            self.canvas.want_focus = false;
             ctx.request_repaint();
         } else {
             self.begun.from = None;

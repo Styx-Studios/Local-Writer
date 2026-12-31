@@ -315,8 +315,7 @@ impl WordApp {
                 let saved = matches!(&result, Some(Ok(v)) if v.get("saved").and_then(Value::as_bool) == Some(true) || v.get("downloaded").is_some());
                 if saved {
                     self.ui.backstage = false;
-                    // Not when the save was asked from a field, which has it again.
-                    self.canvas.want_focus = self.begun.from.is_none();
+                    self.canvas.want_focus = true;
                     self.clear_save_as_error();
                 }
                 match after {
