@@ -1957,9 +1957,10 @@ fn quick_parts(s: &mut Session, v: &Value, gallery: &str) -> CmdResult {
             None => {
                 let e = document_entry(&s.doc, name, gallery).and_then(|i| s.doc.glossary.get(i));
                 let e = e.ok_or_else(|| CmdError::Params(format!("no Quick Part `{name}`")))?;
-                localwriter_doc::edit::Fragment { blocks: e.blocks.iter().map(|b| (**b).clone()).collect(), parts: Default::default() }
+                localwriter_doc::edit::Fragment { blocks: e.blocks.iter().map(|b| (**b).clone()).collect(), ..Default::default() }
             }
         };
+        let frag = super::paste::settle(s, frag);
         let at = delete_selection(s)?;
         let end = s.doc.insert_fragment(&at, &frag)?;
         s.sel = Selection::caret(end);

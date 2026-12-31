@@ -1246,7 +1246,7 @@ pub fn bookmark_text(doc: &localwriter_doc::Document, name: &str) -> Option<Stri
         .into_iter()
         .find(|o| *o > start.off && matches!(para.object_at(*o), Some(InlineObject::BookmarkEnd { name: n }) if n == name))
         .unwrap_or(para.len());
-    Some(doc.copy_range(&start, &Pos { off: end, ..start.clone() }).plain_text().trim().to_string())
+    Some(doc.text_in(&start, &Pos { off: end, ..start.clone() }).trim().to_string())
 }
 
 #[cfg(test)]

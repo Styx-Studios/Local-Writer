@@ -344,6 +344,18 @@ pub fn merge_formatting(s: &Session, frag: &mut Fragment) {
     }
 }
 
+/// Take the styles and lists off a fragment about to go through [`merge_formatting`], which
+/// replaces them all.
+pub fn drop_look(frag: &mut Fragment) {
+    for b in &mut frag.blocks {
+        each_para(b, 0, &mut |p| {
+            p.props = Default::default();
+            p.mark.style = None;
+            p.runs.iter_mut().for_each(|r| r.props.style = None);
+        });
+    }
+}
+
 /// The look of the text a paste replaces, for text that brings only emphasis (Markdown): the
 /// font, size and color the selected text shows most, by characters, from its direct formatting.
 /// Links, symbols and text deleted under Track Changes do not count (a link's blue, a Wingdings
@@ -408,8 +420,23 @@ pub fn take_look(frag: &mut Fragment, look: &CharProps) {
     }
 }
 
+/// What the status line says when a picture is left out of a paste.
+pub(crate) const PICTURE_LEFT_OUT: &str = "A picture was not pasted: the copy does not have its image.";
+
+/// Settle `frag` in the session's document, bringing what it uses from the one it was copied in
+/// (`Document::localize`). Before this document's own formatting is put on it: from here on its
+/// list numbers, style ids and revisions are this document's.
+pub(crate) fn settle(s: &mut Session, frag: Fragment) -> Fragment {
+    let (frag, lost) = s.doc.localize(frag);
+    if lost > 0 {
+        s.status = PICTURE_LEFT_OUT.into();
+    }
+    frag
+}
+
 /// Replace the selection with `frag`, marking it as an insertion under Track Changes.
-pub fn insert(s: &mut Session, mut frag: Fragment) -> Result<(), CmdError> {
+pub fn insert(s: &mut Session, frag: Fragment) -> Result<(), CmdError> {
+    let mut frag = settle(s, frag);
     super::controls::prepare_edit(s)?;
     let at = delete_selection(s)?;
     let track = s.doc.settings.track_changes;
@@ -600,5 +627,5 @@ fn adopt(s: &mut Session, src: Document) -> Fragment {
     unlink_sections(&mut blocks);
     // Text box stories the imported shapes show; pasting gives each a new story of its own.
     let parts = src.parts.into_iter().filter(|(_, p)| p.kind == localwriter_doc::PartKind::TextBox).collect();
-    Fragment { blocks, parts }
+    Fragment { blocks, parts, ..Default::default() }
 }

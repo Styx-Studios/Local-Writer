@@ -2465,6 +2465,7 @@ preview	Title	Esempio
 	The document did not accept this text, and it will not be saved:	Il documento non ha accettato questo testo, che non verrà salvato:
 	Not kept: “{text}” ({field}).	Non conservato: “{text}” ({field}).
 	The document is protected: only its editable regions can change.	Il documento è protetto: si possono modificare solo le aree modificabili.
+	A picture was not pasted: the copy does not have its image.	Un’immagine non è stata incollata: la copia non ne ha il contenuto.
 	The document is protected and cannot be changed.	Il documento è protetto e non può essere modificato.
 	The document is protected: only comments can be added.	Il documento è protetto: si possono aggiungere solo commenti.
 	{field}: “{text}”. {why}	{field}: “{text}”. {why}

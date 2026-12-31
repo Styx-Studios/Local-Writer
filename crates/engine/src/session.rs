@@ -1649,6 +1649,7 @@ impl Session {
         self.note_body_replaced();
         self.bib_style = doc_bib_style(&doc);
         self.doc = doc;
+        self.doc.renew_identity();
         self.doc.ensure_nonempty();
         self.password = None;
         self.file_name = None;
@@ -2455,10 +2456,10 @@ impl Session {
         // A column block or whole cells that aren't one run of the text: each piece's own text,
         // a line each, so the status bar and Word Count count those cells only.
         if let Some(segs) = self.column_segments() {
-            return segs.iter().map(|(a, b)| self.doc.copy_range(a.min(b), a.max(b)).plain_text()).collect::<Vec<_>>().join("\n");
+            return segs.iter().map(|(a, b)| self.doc.text_in(a.min(b), a.max(b))).collect::<Vec<_>>().join("\n");
         }
         let (a, b) = self.sel.ordered();
-        self.doc.copy_range(&a, &b).plain_text()
+        self.doc.text_in(&a, &b)
     }
 }
 

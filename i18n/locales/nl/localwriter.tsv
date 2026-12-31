@@ -2510,6 +2510,7 @@ preview	Title	Titel
 	The document did not accept this text, and it will not be saved:	Het document heeft deze tekst niet geaccepteerd en de tekst wordt niet opgeslagen:
 	Not kept: “{text}” ({field}).	Niet bewaard: ‘{text}’ ({field}).
 	The document is protected: only its editable regions can change.	Het document is beveiligd: alleen de bewerkbare gedeelten kunnen worden gewijzigd.
+	A picture was not pasted: the copy does not have its image.	Een afbeelding is niet geplakt: de kopie heeft de inhoud ervan niet.
 	The document is protected and cannot be changed.	Het document is beveiligd en kan niet worden gewijzigd.
 	The document is protected: only comments can be added.	Het document is beveiligd: er kunnen alleen opmerkingen worden toegevoegd.
 	{field}: “{text}”. {why}	{field}: ‘{text}’. {why}

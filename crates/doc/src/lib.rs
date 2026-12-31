@@ -12,6 +12,7 @@
 
 pub mod bidi;
 mod byte_store;
+pub mod carry;
 pub mod cfb_guard;
 pub mod chart;
 mod cjk_numbers;
@@ -40,6 +41,7 @@ pub mod math_symbols;
 pub mod numbering;
 pub mod para;
 pub mod props;
+mod refs;
 pub mod resolve;
 pub mod section;
 pub mod smart_art;
@@ -863,6 +865,9 @@ pub struct Document {
     /// by `==`).
     #[serde(skip)]
     media_index: MediaIndex,
+    /// Which document this is ([`carry::Identity`]); not part of its content.
+    #[serde(skip)]
+    identity: carry::Identity,
 }
 
 /// [`Document::media`] by content, so adding media is linear in the bytes added rather than a
@@ -932,6 +937,7 @@ impl Document {
             passthrough: BTreeMap::new(),
             glossary: Vec::new(),
             media_index: MediaIndex::default(),
+            identity: carry::Identity::default(),
         }
     }
 
@@ -1008,6 +1014,7 @@ impl Document {
             passthrough,
             glossary,
             media_index: _,
+            identity: _,
         } = self;
         let Document {
             body: other_body,
@@ -1027,6 +1034,7 @@ impl Document {
             passthrough: other_passthrough,
             glossary: other_glossary,
             media_index: _,
+            identity: _,
         } = other;
         same_blocks(body, other_body)
             && same_parts(parts, other_parts)
@@ -1643,6 +1651,12 @@ impl Document {
 
     /// Add a media item; returns its key (deduplicated by content).
     pub fn add_media(&mut self, bytes: Vec<u8>, ext: &str) -> String {
+        self.add_shared_media(Arc::new(bytes), ext)
+    }
+
+    /// [`Document::add_media`] for bytes another document or the clipboard has too: they are
+    /// shared, not copied.
+    pub fn add_shared_media(&mut self, bytes: Arc<Vec<u8>>, ext: &str) -> String {
         let ix = &mut self.media_index;
         if ix.len != self.media.len() {
             ix.rebuild(&self.media);
@@ -1664,7 +1678,6 @@ impl Document {
             i = i.saturating_add(1);
             key = format!("image{i}.{ext}");
         }
-        let bytes = Arc::new(bytes);
         self.media.insert(key.clone(), bytes.clone());
         ix.by_bytes.entry(bytes).or_insert_with(|| key.clone());
         ix.len = self.media.len();

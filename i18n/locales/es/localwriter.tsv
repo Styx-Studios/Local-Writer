@@ -2426,6 +2426,7 @@ preview	Title	Título
 	The document did not accept this text, and it will not be saved:	El documento no aceptó este texto, y no se guardará:
 	Not kept: “{text}” ({field}).	No se conservó: «{text}» ({field}).
 	The document is protected: only its editable regions can change.	El documento está protegido: solo pueden cambiar las regiones editables.
+	A picture was not pasted: the copy does not have its image.	No se pegó una imagen: la copia no tiene su contenido.
 	The document is protected and cannot be changed.	El documento está protegido y no se puede modificar.
 	The document is protected: only comments can be added.	El documento está protegido: solo se pueden agregar comentarios.
 	{field}: “{text}”. {why}	{field}: «{text}». {why}

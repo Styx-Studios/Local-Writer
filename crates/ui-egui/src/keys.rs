@@ -1942,6 +1942,67 @@ mod tests {
         }
     }
 
+    /// A picture copied or cut in one document and pasted with Ctrl+V in another, both opened from files, where the other has
+    /// no picture or has one under the same name: the pasted one is the one copied, on the page and in the `.docx` saved.
+    #[test]
+    fn mod_v_in_another_document_pastes_the_picture_that_was_copied() {
+        use localwriter_engine::io::{open_bytes, save_bytes};
+        let png = |shade: u8| crate::paste_picture::png_from_rgba(2, 2, [shade, 0, 0, 255].repeat(4)).unwrap();
+        let dir = std::env::temp_dir().join(format!("localwriter-paste-between-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // The name each picture has in its file is the first free one, so two files' pictures have the same.
+        let file = |name: &str, shade: Option<u8>| {
+            let mut s = localwriter_engine::Session::new(localwriter_doc::Document::new());
+            s.run("text.insert", &json!({"text": name})).unwrap();
+            if let Some(shade) = shade {
+                s.run("insert.picture", &json!({"data": localwriter_engine::cmd::insert::base64_encode(&png(shade))})).unwrap();
+            }
+            let path = dir.join(format!("{name}.docx"));
+            std::fs::write(&path, save_bytes("x.docx", &s.doc).unwrap()).unwrap();
+            path.to_string_lossy().to_string()
+        };
+        let source = file("a", Some(10));
+        let others = [(file("none", None), None), (file("other", Some(200)), Some(200))];
+        // The bytes of the pictures the text shows, in order.
+        let shown = |d: &localwriter_doc::Document| -> Vec<Vec<u8>> {
+            let paths = d.para_paths(localwriter_doc::StoryRef::Body);
+            let paras = paths.iter().filter_map(|p| d.para(localwriter_doc::StoryRef::Body, p));
+            let keys = paras.flat_map(|p| &p.objects).filter_map(|o| match o {
+                localwriter_doc::InlineObject::Image { media, .. } => Some(media),
+                _ => None,
+            });
+            keys.map(|k| d.media.get(k).map(|b| b.to_vec()).unwrap_or_default()).collect()
+        };
+        for command in ["edit.copy", "edit.cut"] {
+            for (other, has) in &others {
+                for closed in [false, true] {
+                    let ctx = egui::Context::default();
+                    let mut a = WordApp::new(localwriter_engine::Session::new(localwriter_doc::Document::new()), crate::Services::default());
+                    a.run("file.open", json!({"path": source})).unwrap();
+                    let from = a.session.document_id();
+                    a.run("select.all", json!({})).unwrap();
+                    a.run(command, json!({})).unwrap();
+                    a.run("file.open", json!({"path": other})).unwrap();
+                    if closed {
+                        a.session.close_document(from).unwrap();
+                    }
+                    let before = a.session.doc.clone();
+                    a.run("caret.docEnd", json!({})).unwrap();
+                    mods_frame(&ctx, &mut a, CTRL, vec![key_event(Key::V, true, CTRL)]);
+                    mods_frame(&ctx, &mut a, CTRL, vec![key_event(Key::V, false, CTRL)]);
+                    let want: Vec<Vec<u8>> = has.iter().chain(&Some(10)).map(|shade| png(*shade)).collect();
+                    let what = format!("{command}, {has:?} there, closed: {closed}");
+                    assert_eq!(shown(&a.session.doc), want, "{what}");
+                    let saved = open_bytes("x.docx", &save_bytes("x.docx", &a.session.doc).unwrap()).unwrap();
+                    assert_eq!(shown(&saved), want, "{what}, saved");
+                    a.run("edit.undo", json!({})).unwrap();
+                    assert!(a.session.doc == before, "{what}: one Undo takes the picture's bytes out too");
+                }
+            }
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     /// What was put on the clipboard after a picture copied here is what Ctrl+V pastes: a screenshot, a picture file, a text,
     /// and one that cannot be read, or a file that is no picture, is said, with the old copy left alone. The ribbon's Paste too.
     #[test]

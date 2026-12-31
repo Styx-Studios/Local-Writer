@@ -2116,6 +2116,7 @@
 	The document did not accept this text, and it will not be saved:	Das Dokument hat diesen Text nicht angenommen, er wird nicht gespeichert:
 	Not kept: “{text}” ({field}).	Nicht übernommen: „{text}“ ({field}).
 	The document is protected: only its editable regions can change.	Das Dokument ist geschützt: Nur die bearbeitbaren Bereiche können geändert werden.
+	A picture was not pasted: the copy does not have its image.	Ein Bild wurde nicht eingefügt: Die Kopie enthält seinen Inhalt nicht.
 	The document is protected and cannot be changed.	Das Dokument ist geschützt und kann nicht geändert werden.
 	The document is protected: only comments can be added.	Das Dokument ist geschützt: Es können nur Kommentare hinzugefügt werden.
 	{field}: “{text}”. {why}	{field}: „{text}“. {why}

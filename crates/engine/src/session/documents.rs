@@ -88,7 +88,8 @@ pub struct DocState {
 
 impl DocState {
     /// A fresh document state: caret at the start, no history, not dirty, a new id.
-    pub(super) fn new(doc: Document, untitled: u32, view: ViewState) -> Self {
+    pub(super) fn new(mut doc: Document, untitled: u32, view: ViewState) -> Self {
+        doc.renew_identity();
         let start = doc.start_of(StoryRef::Body);
         let bib_style = doc_bib_style(&doc);
         DocState {

@@ -918,7 +918,7 @@ fn list_changes(s: &mut Session, _: &Value) -> CmdResult {
                 let rev = c.rev.and_then(|r| s.doc.revisions.get(r as usize));
                 let mut v = json!({
                     "kind": c.kind, "start": pos_json(&c.a), "end": pos_json(&c.b),
-                    "text": s.doc.copy_range(&c.a, &c.b).plain_text(),
+                    "text": s.doc.text_in(&c.a, &c.b),
                     "author": rev.map(|r| r.author.clone()), "date": rev.map(|r| r.date.clone()),
                 });
                 if c.kind == "format" {

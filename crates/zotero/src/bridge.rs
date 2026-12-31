@@ -329,7 +329,7 @@ impl Bridge {
             }
             "Field_getText" => {
                 let (_, f) = self.field(s, arg_id(c, 1)?)?;
-                Ok(json!(s.doc.copy_range(&f.content_start(), &f.end).plain_text()))
+                Ok(json!(s.doc.text_in(&f.content_start(), &f.end)))
             }
             "Field_setText" => {
                 let id = arg_id(c, 1)?;

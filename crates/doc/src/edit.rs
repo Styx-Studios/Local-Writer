@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
+use crate::carry::Carried;
 use crate::para::{InlineObject, Run};
 use crate::props::{CharProps, ParaProps};
 use crate::{Block, Blocks, DocError, Document, Paragraph, Part, PartKind, Path, Pos, Result, para_block};
@@ -20,6 +21,17 @@ pub struct Fragment {
     /// gives each box a new story made from these.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub parts: BTreeMap<u32, Part>,
+    /// The document the blocks were copied in, while the program runs (`None`: a command made
+    /// them, or they were read from a file). See [`Document::is_from_here`].
+    #[serde(skip)]
+    pub origin: Option<u64>,
+    /// What the blocks use of that document, so another one can show them the same.
+    #[serde(default, skip_serializing_if = "carries_nothing")]
+    pub carried: Arc<Carried>,
+}
+
+fn carries_nothing(c: &Arc<Carried>) -> bool {
+    c.is_empty()
 }
 
 impl Fragment {
@@ -69,9 +81,30 @@ impl Fragment {
     /// Add `piece` at the end, followed by a paragraph mark unless it already ends with one: how
     /// Word's Spike collects what it cuts. The piece's text box stories get ids after this
     /// fragment's, so pieces copied from different documents (or after an id was freed and reused)
-    /// never share one.
-    pub fn append_piece(&mut self, mut piece: Fragment) {
-        let Some(last) = piece.blocks.last() else { return };
+    /// never share one. So does everything else the pieces name, unless they come from one document
+    /// and agree about it. Returns how many pictures were left out, their bytes nowhere.
+    pub fn append_piece(&mut self, mut piece: Fragment) -> usize {
+        if piece.blocks.is_empty() {
+            return 0;
+        }
+        let mut lost = 0;
+        // Pieces of different documents are settled in one of their own, which is thrown away:
+        // its names are theirs from then on.
+        let mut common = None;
+        if self.blocks.is_empty() {
+            self.origin = piece.origin;
+            self.carried = std::mem::take(&mut piece.carried);
+        } else if self.origin != piece.origin || !Arc::make_mut(&mut self.carried).join(&piece.carried) {
+            let mut both = Document::new();
+            both.styles = crate::styles::StyleSheet::empty();
+            for f in [&mut *self, &mut piece] {
+                let (settled, blank) = both.localize(std::mem::take(f));
+                *f = settled;
+                lost += blank;
+            }
+            common = Some(both);
+        }
+        let Some(last) = piece.blocks.last() else { return lost };
         let ends_with_mark = piece.blocks.len() >= 2 && matches!(last, Block::Para(p) if p.is_empty());
         if !ends_with_mark {
             let mut mark = Paragraph::new();
@@ -110,6 +143,10 @@ impl Fragment {
             self.blocks.pop();
         }
         self.blocks.append(&mut piece.blocks);
+        if let Some(both) = common {
+            self.carried = Arc::new(both.used_by(&self.blocks, &self.parts));
+        }
+        lost
     }
     pub fn from_text(s: &str) -> Fragment {
         let lines: Vec<&str> = s.split('\n').collect();
@@ -783,24 +820,29 @@ impl Document {
         Ok(())
     }
 
-    /// Copy `a..b` into a fragment (with copies of the text boxes in it).
+    /// Copy `a..b` into a fragment, with copies of the text boxes in it and what it uses.
     pub fn copy_range(&self, a: &Pos, b: &Pos) -> Fragment {
         let mut blocks = self.copy_blocks(a, b);
         // Half a content control (one marker without the other) isn't copied.
         crate::control::balance_blocks(&mut blocks);
-        let parts = self.text_box_parts(&blocks);
-        Fragment { blocks, parts }
+        self.fragment_of(blocks)
     }
 
-    /// The whole body as a fragment (with its text boxes), to insert into another document.
+    /// The text of `a..b` alone, as [`Document::copy_range`] then [`Fragment::plain_text`] give
+    /// it. The status bar asks on every frame: what the text uses isn't looked for.
+    pub fn text_in(&self, a: &Pos, b: &Pos) -> String {
+        let mut blocks = self.copy_blocks(a, b);
+        crate::control::balance_blocks(&mut blocks);
+        Fragment { blocks, ..Default::default() }.plain_text()
+    }
+
+    /// The whole body as a fragment, to insert into another document.
     pub fn body_fragment(&self) -> Fragment {
-        let blocks: Vec<Block> = self.body.iter().map(|b| (**b).clone()).collect();
-        let parts = self.text_box_parts(&blocks);
-        Fragment { blocks, parts }
+        self.fragment_of(self.body.iter().map(|b| (**b).clone()).collect())
     }
 
     /// Copies of the text box stories shapes in `blocks` show, nested boxes included.
-    fn text_box_parts(&self, blocks: &[Block]) -> BTreeMap<u32, Part> {
+    pub(crate) fn text_box_parts(&self, blocks: &[Block]) -> BTreeMap<u32, Part> {
         let mut out = BTreeMap::new();
         let mut todo = Vec::new();
         for b in blocks {
@@ -942,19 +984,27 @@ impl Document {
         Some(id)
     }
 
-    /// Insert a fragment at `pos`; returns the position after the pasted content.
+    /// Insert a fragment at `pos`; returns the position after the pasted content. One copied in
+    /// another document is settled in this one first ([`Document::localize`]).
     pub fn insert_fragment(&mut self, pos: &Pos, frag: &Fragment) -> Result<Pos> {
-        // Tables that would nest deeper than the limit here become their paragraphs (#1596).
-        let room = MAX_TABLE_DEPTH.saturating_sub(pos.path.depth());
-        let mut blocks = Vec::with_capacity(frag.blocks.len());
-        for b in frag.blocks.iter().cloned() {
-            fit_tables(b, room, &mut blocks);
-        }
-        if blocks.is_empty() {
+        if frag.blocks.is_empty() {
             return Ok(pos.clone());
         }
         if self.para_at(pos).is_none() {
             return Err(DocError::BadPath(pos.path.to_string()));
+        }
+        let (frag, lost) = self.localize(frag.clone());
+        if lost > 0 {
+            log::warn!("paste: {lost} pictures are left out; the copy does not have their images");
+        }
+        // Tables that would nest deeper than the limit here become their paragraphs (#1596).
+        let room = MAX_TABLE_DEPTH.saturating_sub(pos.path.depth());
+        let mut blocks = Vec::with_capacity(frag.blocks.len());
+        for b in frag.blocks {
+            fit_tables(b, room, &mut blocks);
+        }
+        if blocks.is_empty() {
+            return Ok(pos.clone());
         }
         // Pasted text boxes get stories of their own (never shared with the copy's source).
         let mut budget = BoxBudget::new();
@@ -1369,7 +1419,7 @@ mod tests {
         }
         let mut parts = BTreeMap::new();
         parts.insert(1, crate::Part { kind: PartKind::TextBox, blocks: story, body: Default::default() });
-        Fragment { blocks: vec![Block::Para(p)], parts }
+        Fragment { blocks: vec![Block::Para(p)], parts, ..Default::default() }
     }
 
     #[test]

@@ -228,7 +228,10 @@ fn spike(s: &mut Session, _: &Value) -> CmdResult {
     }
     delete_selection(s)?;
     super::controls::restore_placeholder(s)?;
-    s.building_blocks.entry(SPIKE.to_string()).or_default().append_piece(piece);
+    let lost = s.building_blocks.entry(SPIKE.to_string()).or_default().append_piece(piece);
+    if lost > 0 {
+        s.status = super::paste::PICTURE_LEFT_OUT.into();
+    }
     sel_result(s)
 }
 
@@ -254,6 +257,11 @@ fn paste(s: &mut Session, v: &Value) -> CmdResult {
 /// Merge Formatting: the pasted text takes the destination's formatting, keeping its emphasis.
 fn paste_merge(s: &mut Session, v: &Value) -> CmdResult {
     let mut frag = super::paste::paste_fragment(s, v)?;
+    // Its own look goes anyway: styles and lists nothing will use don't come along.
+    if !s.doc.is_from_here(&frag) {
+        super::paste::drop_look(&mut frag);
+    }
+    let mut frag = super::paste::settle(s, frag);
     super::paste::merge_formatting(s, &mut frag);
     super::paste::insert(s, frag)?;
     sel_result(s)
@@ -265,6 +273,8 @@ pub const CLIP_MAX_ITEMS: usize = 24;
 const CLIP_ITEM_BYTES: usize = 4 << 20;
 /// All collected items together stay under this; the oldest go first.
 const CLIP_TOTAL_BYTES: usize = 24 << 20;
+/// So do the pictures and embedded objects the items carry, each item's counted in full.
+const CLIP_CARRIED_BYTES: usize = 256 << 20;
 /// Characters of preview per item.
 const CLIP_PREVIEW_CHARS: usize = 120;
 
@@ -321,7 +331,8 @@ impl ClipHistory {
     }
 
     fn push(&mut self, f: &Fragment, text: &str) {
-        // Text plus per-paragraph overhead; pictures are references into the document.
+        // Text plus per-paragraph overhead; pictures are shared with the document, and count apart
+        // (they stay in memory when it closes).
         let paras = text.matches('\n').count().saturating_add(f.blocks.len()).saturating_add(f.parts.len()).saturating_add(1);
         let bytes = text.len().saturating_mul(2).saturating_add(paras.saturating_mul(256));
         if bytes > CLIP_ITEM_BYTES || f.blocks.is_empty() {
@@ -333,7 +344,11 @@ impl ClipHistory {
         }
         self.items.insert(0, ClipItem { fragment: f.clone(), text: text.to_string(), bytes });
         self.items.truncate(CLIP_MAX_ITEMS);
-        while self.items.len() > 1 && self.items.iter().map(|i| i.bytes).sum::<usize>() > CLIP_TOTAL_BYTES {
+        let over = |items: &[ClipItem]| {
+            items.iter().map(|i| i.bytes).sum::<usize>() > CLIP_TOTAL_BYTES
+                || items.iter().fold(0usize, |n, i| n.saturating_add(i.fragment.carried.bytes())) > CLIP_CARRIED_BYTES
+        };
+        while self.items.len() > 1 && over(&self.items) {
             self.items.pop();
         }
     }

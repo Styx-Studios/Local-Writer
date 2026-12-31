@@ -1,0 +1,337 @@
+//! Copy in one document, paste in another: what is copied keeps meaning what it meant in the
+//! document it came from, whatever the other document has under the same key, number or name.
+//! Every case is tried in a document without that key and in one that uses it for something else.
+
+use std::sync::Arc;
+
+use localwriter_doc::connector::ShapeExtra;
+use localwriter_doc::graphic::{Graphic, GraphicItem};
+use localwriter_doc::para::{GroupChild, NoteKind, ShapeKind};
+use localwriter_doc::props::CharProps;
+use localwriter_doc::{Block, Document, InlineObject, Paragraph, PartKind, StoryRef, Table, para_block};
+use serde_json::{Value, json};
+
+use crate::{Selection, Session};
+
+fn run(s: &mut Session, id: &str, v: Value) -> Value {
+    s.run(id, &v).unwrap_or_else(|e| panic!("{id}: {e}"))
+}
+
+fn doc_of(blocks: Vec<Block>) -> Document {
+    let mut d = Document::new();
+    d.body = blocks.into_iter().map(Arc::new).collect();
+    d
+}
+
+fn plain(text: &str) -> Paragraph {
+    Paragraph::with_text(text, CharProps::default())
+}
+
+/// A paragraph `before`, the object, `after`.
+fn with_object(before: &str, obj: InlineObject, after: &str) -> Paragraph {
+    let mut p = plain(before);
+    p.insert_object(p.len(), obj, &CharProps::default()).unwrap();
+    let end = p.len();
+    p.insert_text(end, after, &CharProps::default()).unwrap();
+    p
+}
+
+fn png(shade: u8) -> Vec<u8> {
+    let mut out = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(2, 2, image::Rgb([shade, 0, 0]))).write_to(&mut out, image::ImageFormat::Png).unwrap();
+    out.into_inner()
+}
+
+const KEY: &str = "media/a.png";
+
+fn picture(key: &str) -> InlineObject {
+    InlineObject::Image { media: key.into(), w: 20.0, h: 20.0, alt: String::new(), float: Default::default(), crop: [0.0; 4], ole: None }
+}
+
+fn shape(story: Option<u32>, extra: ShapeExtra) -> InlineObject {
+    InlineObject::Shape {
+        kind: if extra.start.is_some() { ShapeKind::StraightConnector } else { ShapeKind::Rectangle },
+        w: 40.0,
+        h: 40.0,
+        fill: None,
+        stroke: None,
+        stroke_width: 1.0,
+        float: Default::default(),
+        story,
+        freeform: None,
+        effects: Default::default(),
+        extra,
+    }
+}
+
+fn group(obj: InlineObject) -> InlineObject {
+    InlineObject::Group {
+        w: 40.0,
+        h: 40.0,
+        float: Default::default(),
+        ch_w: 40.0,
+        ch_h: 40.0,
+        children: vec![GroupChild { x: 0.0, y: 0.0, obj }],
+        canvas: None,
+    }
+}
+
+fn select_all(s: &mut Session) {
+    let start = s.doc.start_of(StoryRef::Body);
+    let end = s.doc.end_of(StoryRef::Body);
+    s.sel = Selection { anchor: start, focus: end };
+}
+
+fn caret_to_end(s: &mut Session) {
+    s.sel = Selection::caret(s.doc.end_of(StoryRef::Body));
+}
+
+/// Copy all of `a`, close it, open `b` and paste at its end.
+fn paste_into(a: Document, b: Document) -> Session {
+    let mut s = Session::new(a);
+    select_all(&mut s);
+    run(&mut s, "edit.copy", json!({}));
+    s.set_document(b);
+    caret_to_end(&mut s);
+    run(&mut s, "edit.paste", json!({}));
+    s
+}
+
+/// The paragraphs of the body, tables' cells included.
+fn paras(doc: &Document) -> Vec<Paragraph> {
+    doc.para_paths(StoryRef::Body).iter().filter_map(|p| doc.para(StoryRef::Body, p).cloned()).collect()
+}
+
+/// Every object shown from `story`: group members, and what text boxes and notes hold (each
+/// story once: a note's text starts with the note's own mark).
+fn objects(doc: &Document, story: StoryRef) -> Vec<InlineObject> {
+    fn add(doc: &Document, o: &InlineObject, seen: &mut Vec<StoryRef>, out: &mut Vec<InlineObject>) {
+        out.push(o.clone());
+        match o {
+            InlineObject::Group { children, .. } => children.iter().for_each(|c| add(doc, &c.obj, seen, out)),
+            InlineObject::Shape { story: Some(id), .. } | InlineObject::NoteRef { id, .. } => read(doc, StoryRef::Part(*id), seen, out),
+            _ => {}
+        }
+    }
+    fn read(doc: &Document, story: StoryRef, seen: &mut Vec<StoryRef>, out: &mut Vec<InlineObject>) {
+        if seen.contains(&story) {
+            return;
+        }
+        seen.push(story);
+        for path in doc.para_paths(story) {
+            for o in doc.para(story, &path).into_iter().flat_map(|p| &p.objects) {
+                add(doc, o, seen, out);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    read(doc, story, &mut Vec::new(), &mut out);
+    out
+}
+
+/// The shade ([`png`]) of every picture shown, in order (`None`: the picture has no bytes).
+fn shown(doc: &Document) -> Vec<Option<u8>> {
+    let mut keys = Vec::new();
+    for o in objects(doc, StoryRef::Body) {
+        match o {
+            InlineObject::Image { media, .. } => keys.push(media),
+            InlineObject::Graphic { graphic, .. } => keys.extend(graphic.items.iter().filter_map(|i| match i {
+                GraphicItem::Image { media, .. } => Some(media.clone()),
+                _ => None,
+            })),
+            _ => {}
+        }
+    }
+    let shade = |b: &Arc<Vec<u8>>| image::load_from_memory(b).unwrap().to_rgb8().get_pixel(0, 0)[0];
+    keys.iter().map(|k| doc.media.get(k).map(shade)).collect()
+}
+
+/// The document as it opens again from the `.docx` it saves.
+fn reopened(doc: &Document) -> Document {
+    crate::io::open_bytes("x.docx", &crate::io::save_bytes("x.docx", doc).unwrap()).unwrap()
+}
+
+/// A document with a picture of `shade` under [`KEY`] at `place`.
+fn picture_doc(place: &str, shade: u8) -> Document {
+    let mut d = Document::new();
+    let mut story = |obj: InlineObject| d.add_part(PartKind::TextBox, vec![para_block(with_object("in", obj, "box"))]);
+    let para = match place {
+        "text" => with_object("x", picture(KEY), "y"),
+        "group" => with_object("x", group(picture(KEY)), "y"),
+        "text box" => with_object("x", shape(Some(story(picture(KEY))), Default::default()), "y"),
+        "box in a group" => with_object("x", group(shape(Some(story(picture(KEY))), Default::default())), "y"),
+        "drawing" => {
+            let items = vec![GraphicItem::Image { rect: [0.0, 0.0, 9.0, 9.0], media: KEY.into() }];
+            let graphic = Arc::new(Graphic { items, w: 9.0, h: 9.0, ..Default::default() });
+            with_object("x", InlineObject::Graphic { w: 9.0, h: 9.0, alt: String::new(), float: Default::default(), graphic }, "y")
+        }
+        "cell" => {
+            let mut t = Table::new(1, 1, 200.0);
+            t.rows[0].cells[0].blocks = vec![para_block(with_object("x", picture(KEY), "y"))];
+            d.body = vec![para_block(plain("a")), Arc::new(Block::Table(t)), para_block(plain("b"))];
+            d.media.insert(KEY.into(), Arc::new(png(shade)));
+            return d;
+        }
+        "note" => {
+            let id = d.add_part(PartKind::Footnote, vec![para_block(with_object("in", picture(KEY), "note"))]);
+            with_object("x", InlineObject::NoteRef { kind: NoteKind::Footnote, id, custom: String::new() }, "y")
+        }
+        other => panic!("{other}"),
+    };
+    d.body = vec![para_block(para)];
+    d.media.insert(KEY.into(), Arc::new(png(shade)));
+    d
+}
+
+const PLACES: [&str; 6] = ["text", "group", "text box", "box in a group", "drawing", "cell"];
+
+#[test]
+fn a_picture_brings_its_own_bytes() {
+    for place in PLACES {
+        let s = paste_into(picture_doc(place, 10), doc_of(vec![Block::Para(plain("B"))]));
+        assert_eq!(shown(&s.doc), vec![Some(10)], "{place}, nothing under that key");
+        let s = paste_into(picture_doc(place, 10), picture_doc("text", 200));
+        assert_eq!(shown(&s.doc), vec![Some(200), Some(10)], "{place}, another picture under that key");
+        if place != "drawing" {
+            assert_eq!(shown(&reopened(&s.doc)), vec![Some(200), Some(10)], "{place}, saved");
+        }
+    }
+}
+
+/// Every way to put a copy back takes the same road.
+#[test]
+fn every_paste_brings_the_picture() {
+    type Step = fn(&mut Session);
+    let copy: Step = |s| drop(run(s, "edit.copy", json!({})));
+    let ports: [(&str, Step, Step); 11] = [
+        ("Paste", copy, |s| drop(run(s, "edit.paste", json!({})))),
+        ("Cut", |s| drop(run(s, "edit.cut", json!({}))), |s| drop(run(s, "edit.paste", json!({})))),
+        ("Paste with the clipboard's text", copy, |s| {
+            let text = s.clipboard_text.clone();
+            drop(run(s, "edit.paste", json!({"text": text})))
+        }),
+        ("Paste Special", copy, |s| drop(run(s, "edit.pasteSpecial", json!({"as": "formatted"})))),
+        ("Merge Formatting", copy, |s| drop(run(s, "edit.pasteMerge", json!({})))),
+        ("Clipboard pane", copy, |s| drop(run(s, "edit.pasteClipboardItem", json!({"index": 0})))),
+        ("Paste All", copy, |s| drop(run(s, "edit.pasteAllClipboard", json!({})))),
+        ("Spike", |s| drop(run(s, "edit.spike", json!({}))), |s| drop(run(s, "edit.insertSpike", json!({})))),
+        ("Quick Parts", |s| drop(run(s, "insert.quickParts", json!({"save": "p"}))), |s| drop(run(s, "insert.quickParts", json!({"insert": "p"})))),
+        ("AutoText", |s| drop(run(s, "insert.autoText", json!({"save": "p"}))), |s| drop(run(s, "insert.autoText", json!({"insert": "p"})))),
+        (
+            "Column",
+            |s| {
+                let (a, b) = s.sel.ordered();
+                run(s, "select.column", json!({"anchor": crate::cmd::pos_json(&a), "focus": crate::cmd::pos_json(&b)}));
+                run(s, "edit.copy", json!({}));
+            },
+            |s| drop(run(s, "edit.paste", json!({}))),
+        ),
+    ];
+    for (port, take, put) in ports {
+        let mut s = Session::new(picture_doc("text", 10));
+        select_all(&mut s);
+        take(&mut s);
+        s.set_document(picture_doc("text", 200));
+        caret_to_end(&mut s);
+        put(&mut s);
+        assert_eq!(shown(&s.doc), vec![Some(200), Some(10)], "{port}");
+    }
+}
+
+/// Pieces the Spike collected in two documents each keep their own.
+#[test]
+fn the_spike_keeps_what_each_document_gave() {
+    let mut s = Session::new(picture_doc("text", 10));
+    select_all(&mut s);
+    run(&mut s, "edit.spike", json!({}));
+    s.set_document(picture_doc("text", 90));
+    select_all(&mut s);
+    run(&mut s, "edit.spike", json!({}));
+    s.set_document(picture_doc("text", 200));
+    caret_to_end(&mut s);
+    run(&mut s, "edit.insertSpike", json!({}));
+    assert_eq!(shown(&s.doc), vec![Some(200), Some(10), Some(90)]);
+
+    // One document that used the key for something else in between.
+    let mut s = Session::new(picture_doc("text", 10));
+    for shade in [10, 90] {
+        s.doc.media.insert(KEY.into(), Arc::new(png(shade)));
+        s.doc.body = picture_doc("text", shade).body;
+        select_all(&mut s);
+        run(&mut s, "edit.spike", json!({}));
+    }
+    run(&mut s, "edit.insertSpike", json!({}));
+    assert_eq!(shown(&s.doc), vec![Some(10), Some(90)]);
+}
+
+/// What was copied is what is pasted, though the document it came from changed since.
+#[test]
+fn the_copy_does_not_depend_on_its_document_any_more() {
+    let mut s = Session::new(doc_of(vec![Block::Para(plain("one"))]));
+    caret_to_end(&mut s);
+    let data = |shade| crate::cmd::insert::base64_encode(&png(shade));
+    run(&mut s, "insert.picture", json!({"data": data(10)}));
+    select_all(&mut s);
+    run(&mut s, "edit.copy", json!({}));
+    run(&mut s, "edit.undo", json!({}));
+    caret_to_end(&mut s);
+    // The next picture takes the key the undone one had.
+    run(&mut s, "insert.picture", json!({"data": data(90)}));
+    caret_to_end(&mut s);
+    run(&mut s, "edit.paste", json!({}));
+    assert_eq!(shown(&s.doc), vec![Some(90), Some(10)]);
+}
+
+/// The Clipboard pane keeps the pictures of closed documents, so there is a limit to them.
+#[test]
+fn the_clipboard_pane_lets_go_of_the_oldest_pictures() {
+    let mut s = Session::new(picture_doc("text", 10));
+    s.doc.media.insert(KEY.into(), Arc::new(vec![0; 100 << 20]));
+    for text in ["one", "two", "three"] {
+        s.doc.body.push(para_block(plain(text)));
+        select_all(&mut s);
+        run(&mut s, "edit.copy", json!({}));
+    }
+    let kept: Vec<bool> = s.clip_history.items().iter().map(|i| i.text.contains("three")).collect();
+    assert_eq!(kept, vec![true, false], "the newest two");
+}
+
+/// A picture whose bytes are nowhere isn't pasted as an empty frame; the status line says so.
+#[test]
+fn a_picture_without_its_bytes_is_left_out_and_said() {
+    let mut a = picture_doc("text", 10);
+    a.media.clear();
+    for b in [doc_of(vec![Block::Para(plain("B"))]), picture_doc("text", 200)] {
+        let had = shown(&b);
+        let mut s = Session::new(a.clone());
+        select_all(&mut s);
+        run(&mut s, "edit.copy", json!({}));
+        s.set_document(b);
+        caret_to_end(&mut s);
+        run(&mut s, "edit.paste", json!({}));
+        assert_eq!(shown(&s.doc), had);
+        assert!(s.doc.plain_text(StoryRef::Body).ends_with("xy"), "the text goes in: {:?}", s.doc.plain_text(StoryRef::Body));
+        assert_eq!(s.status, "A picture was not pasted: the copy does not have its image.");
+    }
+    // The Spike says it when it takes the text.
+    let mut s = Session::new(picture_doc("text", 10));
+    select_all(&mut s);
+    run(&mut s, "edit.spike", json!({}));
+    s.set_document(a);
+    select_all(&mut s);
+    run(&mut s, "edit.spike", json!({}));
+    assert_eq!(s.status, "A picture was not pasted: the copy does not have its image.");
+}
+
+// ---- notes, comments, revisions ----
+
+fn notes(doc: &Document) -> Vec<(Option<PartKind>, String)> {
+    paras(doc)
+        .iter()
+        .flat_map(|p| &p.objects)
+        .filter_map(|o| match o {
+            InlineObject::NoteRef { id, .. } => Some((doc.parts.get(id).map(|p| p.kind), doc.plain_text(StoryRef::Part(*id)))),
+            _ => None,
+        })
+        .collect()
+}
