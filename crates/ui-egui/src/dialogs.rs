@@ -3027,7 +3027,7 @@ fn body(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
                 ui.label(egui::RichText::new(tl!("Suggested")).font(semibold(12.5)));
                 SEARCH_SUGGESTIONS.iter().filter_map(|id| reg.get(id)).collect()
             } else {
-                reg.all().iter().filter(|c| command_matches(c, query)).collect()
+                commands_for(app, reg.all(), query)
             };
             hits.truncate(14);
             let enter = default_key_pressed(ui);
@@ -4373,6 +4373,28 @@ fn command_matches(c: &localwriter_engine::CommandSpec, query: &str) -> bool {
     query.split_whitespace().all(|w| hay.contains(&without_marks(&w.to_lowercase())) || hay.contains(&without_marks(&crate::i18n::lowercase(w))))
 }
 
+/// `name` as Search compares whole names: case, accents and punctuation (a menu's "…", a button's line break) don't count.
+fn plain_name(name: &str) -> String {
+    let name = localwriter_doc::collate::without_marks(&crate::i18n::lowercase(name));
+    let words = name.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty());
+    words.collect::<Vec<_>>().join(" ")
+}
+
+/// Whether `query` is the whole name of the command, not a part of it, in English or in the interface language.
+fn is_the_name(c: &localwriter_engine::CommandSpec, query: &str) -> bool {
+    let menu = SEARCH_NAMES.iter().find(|(id, _)| *id == c.id).map(|(_, name)| *name);
+    let query = plain_name(query);
+    [Some(c.label), menu].into_iter().flatten().any(|name| query == plain_name(name) || query == plain_name(tl!(name)))
+}
+
+/// The commands Search finds for `query`, the one Enter runs first: those with that very name, then what can run now, then
+/// the order they are registered in.
+fn commands_for<'a>(app: &WordApp, all: &'a [localwriter_engine::CommandSpec], query: &str) -> Vec<&'a localwriter_engine::CommandSpec> {
+    let mut hits: Vec<_> = all.iter().filter(|c| command_matches(c, query)).collect();
+    hits.sort_by_cached_key(|c| (!is_the_name(c, query), !crate::widgets::enabled(app, c.id)));
+    hits
+}
+
 /// The Find and Replace dialog's Go To tab (#712): a page (a number, or `+2` / `-1` from the
 /// current page; empty, Next and Previous step a page) or a bookmark. Returns true to close.
 fn goto_body(app: &mut WordApp, ui: &mut Ui, what: &mut GoToWhat, target: &mut String, message: &mut String) -> bool {
@@ -4805,6 +4827,73 @@ mod tests {
         assert!(!command_matches(table, "insert chart"), "every word has to match");
         assert!(!command_matches(table, ""), "an empty box lists nothing");
         assert!(!command_matches(table, "   "));
+    }
+
+    /// The names people type whole, the one the usage script types (`word count`) and those of what it does by other ways:
+    /// Enter runs that command, whatever else has the words, in both languages the script uses.
+    #[test]
+    fn a_whole_name_finds_its_command_first() {
+        let names = [
+            ("word count", "contagem de palavras", "review.wordCount"),
+            ("Undo", "Desfazer", "edit.undo"),
+            ("Redo", "Refazer", "edit.redo"),
+            ("Bold", "Negrito", "format.bold"),
+            ("Italic", "Itálico", "format.italic"),
+            ("Underline", "Sublinhado", "format.underline"),
+            ("Bullets", "Marcadores", "para.bullets"),
+            ("Table", "Tabela", "insert.table"),
+            ("Pictures", "Imagens", "insert.picture"),
+            ("Find", "Localizar", "edit.find"),
+            ("Replace", "Substituir", "edit.replace"),
+            ("New", "Novo", "file.new"),
+            ("Open", "Abrir", "file.open"),
+            ("Save", "Salvar", "file.save"),
+            ("save as", "salvar como", "file.saveAs"),
+            ("Close", "Fechar", "file.close"),
+            ("Export PDF", "Exportar PDF", "file.exportPdf"),
+            ("Print", "Imprimir", "file.print"),
+            ("recover unsaved documents", "recuperar documentos nao salvos", "file.recover"),
+            ("Settings", "Configurações", "file.options"),
+            ("Navigation Pane", "Painel de navegação", "view.navigationPane"),
+        ];
+        let mut wrong = vec![];
+        for text in ["", "Some words"] {
+            let app = app_with(text);
+            let reg = app.session.registry.clone();
+            for (en, br, id) in names {
+                for (code, query) in [("en", en), ("pt-br", br)] {
+                    crate::i18n::set_current(crate::i18n::Lang::from_code(code).unwrap());
+                    let found: Vec<&str> = commands_for(&app, reg.all(), query).iter().map(|c| c.id).take(4).collect();
+                    if found.first() != Some(&id) {
+                        wrong.push(format!("{code}, {query}: {found:?}"));
+                    }
+                }
+            }
+        }
+        crate::i18n::set_current(crate::i18n::Lang::EN);
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    /// The whole name first, then what can run now, then the order of the registry.
+    #[test]
+    fn what_can_run_comes_before_what_cannot() {
+        let app = app_with("");
+        let reg = app.session.registry.clone();
+        for query in ["table", "picture", "select", "e"] {
+            let found = commands_for(&app, reg.all(), query);
+            let rank = |c: &localwriter_engine::CommandSpec| (!is_the_name(c, query), !crate::widgets::enabled(&app, c.id));
+            let place = |c: &localwriter_engine::CommandSpec| reg.all().iter().position(|x| x.id == c.id);
+            assert!(found.windows(2).all(|w| (rank(w[0]), place(w[0])) < (rank(w[1]), place(w[1]))), "{query}");
+            assert!(found.iter().any(|c| rank(c).1) && found.iter().any(|c| !rank(c).1), "{query}: both kinds are there");
+        }
+        // The name that was typed is first even when it can't run, over others that can.
+        let mut over_others = 0;
+        for off in reg.all().iter().filter(|c| !crate::widgets::enabled(&app, c.id)) {
+            let found = commands_for(&app, reg.all(), off.label);
+            assert!(found.first().is_some_and(|c| is_the_name(c, off.label)), "{}", off.label);
+            over_others += usize::from(found.iter().any(|c| !is_the_name(c, off.label) && crate::widgets::enabled(&app, c.id)));
+        }
+        assert!(over_others > 0, "no name is part of another's");
     }
 
     /// Typed without the accents, or with them, a query finds the label that has them.
