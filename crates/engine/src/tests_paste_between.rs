@@ -10,7 +10,7 @@ use localwriter_doc::connector::ShapeExtra;
 use localwriter_doc::graphic::{Embedded, EmbeddedRef, Graphic, GraphicItem};
 use localwriter_doc::numbering::ListKind;
 use localwriter_doc::para::{GroupChild, NoteKind, ShapeKind};
-use localwriter_doc::props::{CharProps, NumRef};
+use localwriter_doc::props::{CharProps, NumRef, ParaProps};
 use localwriter_doc::styles::{Style, StyleKind};
 use localwriter_doc::{Block, Document, InlineObject, Paragraph, PartKind, Pos, StoryRef, Table, para_block};
 use serde_json::{Value, json};
@@ -560,6 +560,83 @@ fn merge_formatting_joins_the_list_it_lands_in() {
 
 fn style(id: &str, kind: StyleKind, size: f32) -> Style {
     Style { id: id.into(), name: id.into(), kind, chr: CharProps { size: Some(size), ..Default::default() }, ..Default::default() }
+}
+
+fn styled_doc(size: f32) -> Document {
+    let mut d = Document::new();
+    let num = d.numbering.add_list(ListKind::BulletChar('★'));
+    d.styles.upsert(Style { based_on: Some("Normal".into()), ..style("Base", StyleKind::Paragraph, size) });
+    let para = ParaProps { numbering: Some(NumRef { num, level: 0 }), ..Default::default() };
+    d.styles.upsert(Style { based_on: Some("Base".into()), next: Some("Unused".into()), para, ..style("Mine", StyleKind::Paragraph, size) });
+    d.styles.upsert(style("Unused", StyleKind::Paragraph, size));
+    d.styles.upsert(style("MyWord", StyleKind::Character, size));
+    d.styles.upsert(style("MyTable", StyleKind::Table, size));
+    let mut p = plain("styled").styled("Mine");
+    p.runs.iter_mut().for_each(|r| r.props.style = Some("MyWord".into()));
+    let mut t = Table::new(1, 1, 200.0);
+    t.props.style = Some("MyTable".into());
+    d.body = vec![para_block(p), Arc::new(Block::Table(t)), para_block(plain("end"))];
+    d
+}
+
+#[test]
+fn a_style_the_other_document_lacks_comes_along_and_one_it_has_stays() {
+    let size = |d: &Document, id: &str| d.styles.get(id).and_then(|s| s.chr.size);
+    let two = || doc_of(vec![Block::Para(plain("B")), Block::Para(plain(""))]);
+    let s = paste_into(styled_doc(33.0), two());
+    for id in ["Base", "Mine", "MyWord", "MyTable"] {
+        assert_eq!(size(&s.doc, id), Some(33.0), "{id}");
+    }
+    assert!(s.doc.styles.get("Unused").is_none(), "only what the copy uses");
+    assert_eq!(s.doc.styles.get("Mine").and_then(|s| s.next.clone()), None, "no name of a style that didn't come");
+    assert_eq!(para_with(&s.doc, "styled").props.style.as_deref(), Some("Mine"));
+    assert_eq!(label(&s.doc, "styled").as_deref(), Some("★"), "the style's own list");
+
+    // The other document has these styles, and a list under the number theirs has here.
+    let mut b = two();
+    let theirs = b.numbering.add_list(ListKind::Numbered);
+    let para = ParaProps { numbering: Some(NumRef { num: theirs, level: 0 }), ..Default::default() };
+    b.styles.upsert(Style { para, ..style("Mine", StyleKind::Paragraph, 5.0) });
+    b.styles.upsert(style("MyWord", StyleKind::Character, 5.0));
+    let s = paste_into(styled_doc(33.0), b);
+    assert_eq!((size(&s.doc, "Mine"), size(&s.doc, "MyWord"), size(&s.doc, "MyTable")), (Some(5.0), Some(5.0), Some(33.0)));
+    assert_eq!(label(&s.doc, "styled").as_deref(), Some("%1."), "the style here says which list");
+}
+
+/// Word in another language calls Heading 1 and the default styles by other ids.
+#[test]
+fn a_style_of_the_same_name_is_the_same_style() {
+    let mut a = Document::new();
+    a.styles.styles.retain(|s| s.id != "Heading1" && s.id != "Normal");
+    a.styles.upsert(Style { name: "heading 1".into(), based_on: Some("Standard".into()), ..style("berschrift1", StyleKind::Paragraph, 33.0) });
+    a.styles.upsert(Style { name: "Normal".into(), default: true, ..style("Standard", StyleKind::Paragraph, 33.0) });
+    a.styles.upsert(Style { default: true, ..style("Eigene", StyleKind::Paragraph, 33.0) });
+    a.body = ["berschrift1", "Standard", "Eigene"].map(|s| para_block(plain(s).styled(s))).to_vec();
+    a.body.push(para_block(plain("end")));
+    let s = paste_into(a, doc_of(vec![Block::Para(plain("B")), Block::Para(plain(""))]));
+    let of = |text: &str| para_with(&s.doc, text).props.style;
+    assert_eq!(
+        (of("berschrift1").as_deref(), of("Standard").as_deref(), of("Eigene").as_deref()),
+        (Some("Heading1"), Some("Normal"), Some("Eigene"))
+    );
+    assert!(s.doc.styles.get("berschrift1").is_none() && s.doc.styles.get("Standard").is_none());
+    assert!(s.doc.styles.get("Eigene").is_some_and(|s| !s.default), "the default style is this document's");
+}
+
+/// A multilevel list that numbers the headings of its document doesn't take over the headings here.
+#[test]
+fn a_list_linked_to_styles_leaves_the_styles_here_alone() {
+    let mut a = Document::new();
+    let num = a.numbering.add_list(ListKind::Legal);
+    a.styles.upsert(style("Mine", StyleKind::Paragraph, 33.0));
+    for (level, id) in ["Heading1", "Mine"].iter().enumerate() {
+        a.numbering.abstracts[0].levels[level].style = Some(id.to_string());
+    }
+    a.body = vec![para_block(plain("start")), para_block(listed("item", num).styled("Mine")), para_block(plain("end"))];
+    let s = paste_into(a, doc_of(vec![Block::Para(plain("B"))]));
+    let n = para_with(&s.doc, "item").props.numbering.unwrap().num;
+    let linked: Vec<Option<String>> = s.doc.numbering.abstract_of(n).unwrap().levels[..2].iter().map(|l| l.style.clone()).collect();
+    assert_eq!(linked, vec![None, Some("Mine".to_string())]);
 }
 
 // ---- notes, comments, revisions ----

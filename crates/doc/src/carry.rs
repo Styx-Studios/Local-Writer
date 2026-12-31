@@ -20,6 +20,7 @@ use crate::embedded::{EMBEDDED_PARTS, EmbeddedManifest, MAX_EMBEDDED_PARTS};
 use crate::graphic::Embedded;
 use crate::numbering::{AbstractNum, Num, Numbering};
 use crate::refs::{Refs, walk};
+use crate::styles::Style;
 use crate::{Block, Document, free_id};
 
 /// Which document this is, for as long as the program runs. Clones keep it: an undo step and a
@@ -52,6 +53,8 @@ pub struct Carried {
     #[serde(skip_serializing_if = "BTreeMap::is_empty", with = "crate::byte_store")]
     passthrough: BTreeMap<String, Arc<Vec<u8>>>,
     numbering: Numbering,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    styles: BTreeMap<String, Style>,
 }
 
 impl Carried {
@@ -71,7 +74,7 @@ impl Carried {
             b.iter().all(|(k, v)| a.get(k).is_none_or(|x| x == v))
         }
         // Every field is listed, so a new one does not build until it is joined here too.
-        let Carried { media, passthrough, numbering } = other;
+        let Carried { media, passthrough, numbering, styles } = other;
         let manifest = |c: &Carried| c.passthrough.get(EMBEDDED_PARTS).map(|m| EmbeddedManifest::parse(m)).unwrap_or_default().parts;
         let (mut ours, theirs) = (manifest(self), manifest(other));
         let mut kept = passthrough.clone();
@@ -82,7 +85,8 @@ impl Carried {
             && agree(&self.passthrough, &kept)
             && agree(&ours, &theirs)
             && agree(&abstracts(&self.numbering), &abstracts(numbering))
-            && agree(&nums(&self.numbering), &nums(numbering));
+            && agree(&nums(&self.numbering), &nums(numbering))
+            && agree(&self.styles, styles);
         if !fits {
             return false;
         }
@@ -95,6 +99,7 @@ impl Carried {
         self.numbering.abstracts =
             abstracts(&self.numbering).into_iter().chain(abstracts(numbering)).collect::<BTreeMap<_, _>>().into_values().collect();
         self.numbering.nums = nums(&self.numbering).into_iter().chain(nums(numbering)).collect::<BTreeMap<_, _>>().into_values().collect();
+        self.styles.extend(styles.clone());
         true
     }
 }
@@ -107,6 +112,8 @@ struct Take<'a> {
     /// The document's lists by id, once one comes up: a file can have as many as paragraphs.
     lists: Option<BTreeMap<u32, &'a Num>>,
     abstracts: BTreeSet<u32>,
+    styles: Vec<String>,
+    seen_styles: BTreeSet<String>,
 }
 
 impl Take<'_> {
@@ -119,6 +126,18 @@ impl Take<'_> {
 
     /// What is taken names things too: go on until nothing new comes up.
     fn finish(mut self) -> Carried {
+        loop {
+            if let Some(st) = self.styles.pop().and_then(|id| self.doc.styles.get(&id)) {
+                let mut st = st.clone();
+                self.got.styles.insert(st.id.clone(), st.clone());
+                for id in [&mut st.based_on, &mut st.linked] {
+                    self.style(id);
+                }
+                crate::refs::para_props(&mut st.para, &mut self);
+                continue;
+            }
+            break;
+        }
         if let Some(m) = self.manifest.filter(|m| !m.parts.is_empty()) {
             let parts = m.parts.into_iter().filter(|(name, _)| self.got.passthrough.contains_key(name)).collect();
             self.got.passthrough.insert(EMBEDDED_PARTS.into(), Arc::new(EmbeddedManifest { parts }.to_bytes()));
@@ -156,6 +175,14 @@ impl Refs for Take<'_> {
         got.nums.push(n.clone());
         if self.abstracts.insert(n.abstract_id) {
             got.abstracts.extend(from.abstracts.iter().find(|a| a.id == n.abstract_id).cloned());
+        }
+    }
+    fn style(&mut self, id: &mut Option<String>) {
+        if let Some(id) = id
+            && !self.seen_styles.contains(id)
+        {
+            self.seen_styles.insert(id.clone());
+            self.styles.push(id.clone());
         }
     }
 }
@@ -197,9 +224,52 @@ struct Settle<'a> {
     /// The ids lists and their definitions use here.
     taken_lists: BTreeSet<u32>,
     taken_abstracts: BTreeSet<u32>,
+    styles: BTreeMap<String, String>,
+    added_styles: BTreeSet<String>,
+    /// Styles added, whose own names are still to be settled.
+    new_styles: Vec<String>,
 }
 
 impl Settle<'_> {
+    /// The style here for style `id` of the source: the one of that id, else the one of that
+    /// name (a localized file's `berschrift1` is `heading 1` too), else the source's, added.
+    fn style_for(&mut self, id: &str) -> Option<String> {
+        if let Some(new) = self.styles.get(id) {
+            return Some(new.clone());
+        }
+        if self.doc.styles.get(id).is_some() {
+            self.styles.insert(id.to_string(), id.to_string());
+            return Some(id.to_string());
+        }
+        let st = self.from.styles.get(id)?;
+        let same = |x: &&Style| x.kind == st.kind && x.name.eq_ignore_ascii_case(&st.name);
+        let new = match self.doc.styles.styles.iter().find(same) {
+            Some(x) => x.id.clone(),
+            None => {
+                // This document has its own default style of each kind.
+                self.doc.styles.upsert(Style { default: false, ..st.clone() });
+                self.new_styles.push(st.id.clone());
+                self.added_styles.insert(st.id.clone());
+                st.id.clone()
+            }
+        };
+        self.styles.insert(id.to_string(), new.clone());
+        Some(new)
+    }
+
+    /// What an added style names: styles that come too, and its list.
+    fn settle_style(&mut self, id: &str) {
+        let Some(mut st) = self.doc.styles.get(id).cloned() else { return };
+        st.based_on = st.based_on.and_then(|b| self.style_for(&b));
+        st.linked = st.linked.and_then(|l| self.style_for(&l));
+        // The style of the paragraph after it is a convenience: kept if it is there anyway.
+        st.next = st.next.filter(|n| self.doc.styles.get(n).is_some());
+        crate::refs::para_props(&mut st.para, self);
+        if let Some(x) = self.doc.styles.get_mut(id) {
+            *x = st;
+        }
+    }
+
     /// The part here for part `name` of the source, with the parts it needs. A tree of parts this
     /// document already has, the same through and through, is used; any difference (two files'
     /// `chart1.xml` with a workbook each) and all of it comes under free names.
@@ -271,6 +341,21 @@ impl Settle<'_> {
 
     /// What was added names things too: go on until nothing is left to settle.
     fn finish(&mut self) {
+        loop {
+            if let Some(id) = self.new_styles.pop() {
+                self.settle_style(&id);
+                continue;
+            }
+            break;
+        }
+        // A list level that numbers a style (Heading 1 in a multilevel list) does so for the
+        // source's style only, not for this document's of that name.
+        let lists: BTreeSet<u32> = self.abstracts.values().copied().collect();
+        for a in self.doc.numbering.abstracts.iter_mut().filter(|a| lists.contains(&a.id)) {
+            for l in &mut a.levels {
+                l.style = l.style.take().filter(|s| self.here || self.added_styles.contains(s));
+            }
+        }
         if let Some((ours, _)) = self.parts.take().filter(|_| self.new_parts) {
             self.doc.passthrough.insert(EMBEDDED_PARTS.into(), Arc::new(ours.to_bytes()));
         }
@@ -342,6 +427,11 @@ impl Refs for Settle<'_> {
         self.lists.insert(*num, new);
         *num = new;
     }
+    fn style(&mut self, id: &mut Option<String>) {
+        if let Some(new) = id.as_deref().and_then(|i| self.style_for(i)) {
+            *id = Some(new);
+        }
+    }
 }
 
 impl Document {
@@ -365,7 +455,15 @@ impl Document {
 
     /// What `blocks` and the text boxes that go with them use of this document.
     pub(crate) fn used_by(&self, blocks: &[Block], boxes: &BTreeMap<u32, crate::Part>) -> Carried {
-        let mut take = Take { doc: self, got: Carried::default(), manifest: None, lists: None, abstracts: BTreeSet::new() };
+        let mut take = Take {
+            doc: self,
+            got: Carried::default(),
+            manifest: None,
+            lists: None,
+            abstracts: BTreeSet::new(),
+            styles: Vec::new(),
+            seen_styles: BTreeSet::new(),
+        };
         take.blocks(blocks.iter());
         take.blocks(boxes.values().flat_map(|p| &p.blocks).map(|b| &**b));
         take.finish()
@@ -406,6 +504,9 @@ impl Document {
             abstracts: BTreeMap::new(),
             taken_lists,
             taken_abstracts,
+            styles: BTreeMap::new(),
+            added_styles: BTreeSet::new(),
+            new_styles: Vec::new(),
         };
         settle.blocks(frag.blocks.iter_mut());
         settle.blocks(frag.parts.values_mut().flat_map(|p| &mut p.blocks).map(Arc::make_mut));
@@ -420,6 +521,7 @@ impl Document {
         c.media.iter().all(|(k, b)| self.media.get(k) == Some(b))
             && c.passthrough.iter().all(|(k, b)| k == EMBEDDED_PARTS || self.passthrough.get(k) == Some(b))
             && c.numbering.nums.iter().all(|n| lists.contains(&n.id))
+            && c.styles.keys().all(|id| self.styles.get(id).is_some())
     }
 
     /// Take the pictures without bytes out of a fragment that carries nothing; how many.
