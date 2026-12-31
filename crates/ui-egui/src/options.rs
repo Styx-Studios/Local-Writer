@@ -1340,7 +1340,8 @@ mod tests {
         h.run_steps(4);
         assert_eq!((unit(), decimal()), (Unit::Centimeters, ','));
         assert_eq!(length(72.0), "2,54 cm");
-        assert_eq!(h.query_all_by_value("2,54 cm").count(), 4, "four margins in centimetres with a decimal comma");
+        assert_eq!(h.query_all_by_value("2,54 cm").count(), 3, "the margins in centimetres with a decimal comma");
+        assert!(h.query_all_by_value("2,54").any(|n| n.is_focused()), "and the first one, ready to type over");
 
         h.state_mut().run("file.options", json!({"units": "inches"})).unwrap();
         h.run_steps(4);
@@ -1374,7 +1375,8 @@ mod tests {
         h.run_steps(4);
         assert_eq!((unit(), decimal()), (Unit::Centimeters, ','));
         assert_eq!(length(72.0), "2,54 см");
-        assert_eq!(h.query_all_by_value("2,54 см").count(), 4, "four margins in centimetres, named in Russian");
+        assert_eq!(h.query_all_by_value("2,54 см").count(), 3, "the margins in centimetres, named in Russian");
+        assert!(h.query_all_by_value("2,54").any(|n| n.is_focused()), "and the first one, ready to type over");
         assert_eq!(h.query_all_by_value("2,54 cm").count(), 0);
         assert_eq!(parse_length("3 см", Unit::Centimeters), Some(3.0));
         assert_eq!(parse_length("3cm", Unit::Centimeters), Some(3.0));

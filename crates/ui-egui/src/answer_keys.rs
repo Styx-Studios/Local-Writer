@@ -284,6 +284,10 @@ pub(crate) fn begin_pass(ctx: &Context, in_dialog: bool) {
         }
         take_out(&mut i.events, &gone);
     });
+    // The next pass has the clock that counts from here. Left to the next event, it would be the pass of a real press.
+    if held.from_dialog.is_some_and(|from| from.just_told) {
+        ctx.request_repaint();
+    }
     ctx.data_mut(|d| {
         d.insert_temp(held_id(), held);
         d.insert_temp(start_id(window), start);

@@ -2083,6 +2083,10 @@ mod tests {
         save_now(&mut s);
         assert_eq!(newest(&s).0, 1, "nothing changed");
         assert!(s.recovery_wait().is_none(), "and nothing is waited for");
+        // The next copy is due in a while.
+        for d in s.recovery_docs() {
+            d.slot.due = Instant::now() + INTERVAL;
+        }
         unsent.replies.insert(id, "A longer answer".into());
         s.set_unsent_comments(vec![unsent.clone()]);
         s.recovery_tick();

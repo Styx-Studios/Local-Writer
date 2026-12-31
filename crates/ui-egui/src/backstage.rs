@@ -859,7 +859,7 @@ mod tests {
         std::fs::write(
             dir.join("snapshot-00000000000000000001.json"),
             serde_json::to_vec(&json!({
-                "version": 1, "generation": 1, "info": {"id": id, "name": "Synthetic draft", "savedAt": "2026-10-11T10:42:00Z"},
+                "version": 1, "generation": 1, "info": {"id": id, "name": "Synthetic draft", "savedAt": localwriter_engine::cmd::now_iso()},
                 "document": localwriter_doc::Document::from_text("Recovered synthetic work")
             }))
             .unwrap(),

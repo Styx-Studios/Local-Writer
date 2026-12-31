@@ -71,6 +71,14 @@ fn hold(h: &mut App, key: Key) {
     }
 }
 
+/// Text as the keyboard sends it, the press of its first key before it: the box of Search takes a text that comes alone for
+/// the letter of the shortcut that opened it.
+fn typed(h: &mut App, key: Key, text: &str) {
+    h.key_down(key);
+    h.event(Event::Text(text.into()));
+    h.key_up(key);
+}
+
 fn let_go(h: &mut App, key: Key) {
     h.key_up(key);
     h.run_steps(2);
@@ -171,15 +179,32 @@ fn the_enter_that_runs_save_as_does_not_save() {
     h.key_press_modifiers(Modifiers::ALT, Key::Q);
     h.run_steps(4);
     assert_eq!(dialog(&h), Some("commands"));
-    h.event(Event::Text("Save As".into()));
+    typed(&mut h, Key::S, "Save As");
     h.run_steps(2);
     hold(&mut h, Key::Enter);
     assert!(h.state().file_browser.open.is_some(), "saved with nobody having seen the name");
     assert_eq!(folder.files(), 0);
     let_go(&mut h, Key::Enter);
+    assert!(h.ctx.text_edit_focused(), "the name has the keyboard");
     press(&mut h, Key::Enter);
     assert!(h.state().file_browser.open.is_none(), "a new press saves");
     assert_eq!(folder.files(), 1);
+}
+
+/// Alt+Q, "word count", Enter, as the usage script does, in both of its languages.
+#[test]
+fn a_command_typed_by_its_name_in_search_runs() {
+    for (language, name) in [("en", "word count"), ("pt-br", "contagem de palavras")] {
+        let mut h = harness("One two three.");
+        run(&mut h, "ui.language", json!({"value": language}));
+        h.key_press_modifiers(Modifiers::ALT, Key::Q);
+        h.run_steps(4);
+        assert_eq!(dialog(&h), Some("commands"));
+        typed(&mut h, Key::W, name);
+        h.run_steps(2);
+        press(&mut h, Key::Enter);
+        assert_eq!(dialog(&h), Some("wordCount"), "{language}");
+    }
 }
 
 /// Enter or Space on a button of the ribbon opens its dialog and confirms nothing.
@@ -286,7 +311,7 @@ fn a_space_is_written_on_the_page_and_in_a_field() {
 
     run(&mut h, "ui.dialog", json!({"name": "commands"}));
     h.run_steps(4);
-    h.event(Event::Text("a".into()));
+    typed(&mut h, Key::A, "a");
     space(&mut h);
     h.event(Event::Text("b".into()));
     h.run_steps(2);
@@ -320,7 +345,7 @@ fn composed_text_arrives_whole() {
         h.run_steps(1);
         h.event(Event::Ime(egui::ImeEvent::Commit("é".into())));
         h.run_steps(1);
-        h.event(Event::Text("ã".into()));
+        typed(h, Key::A, "ã");
         h.run_steps(2);
     };
     compose(&mut h);
@@ -531,7 +556,7 @@ fn typing_after_the_table_grid_goes_to_the_first_cell() {
     let mut h = harness("");
     h.state_mut().ui.tab = "Insert".into();
     h.run_steps(3);
-    h.get_by_label("Table").click();
+    h.get_by_label("Add a Table").click();
     h.run_steps(3);
     let title = h.get_by_label("Insert Table").rect();
     let square = title.left_bottom() + egui::vec2(8.0, 14.0);
@@ -661,6 +686,8 @@ fn enter_answers_again_some_time_after_a_system_dialog() {
     assert_eq!(pass(1.6, vec![enter(false), enter(true)], false), 1, "it went up");
     pass(2.9, vec![enter(false)], false);
     pass(3.0, vec![], true);
+    assert!(ctx.has_requested_repaint(), "the time counts from the dialog's end, not from the press");
+    pass(3.05, vec![], false);
     assert_eq!(pass(4.3, vec![enter(true)], false), 1, "no key waits this long to repeat");
     // Another program had the keyboard, not a dialog of the app's.
     pass(5.0, vec![enter(false), AWAY], false);

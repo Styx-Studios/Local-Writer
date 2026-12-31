@@ -1828,6 +1828,9 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) {
     if focus_click {
         ui.memory_mut(|memory| memory.interrupt_ime());
     }
+    // The dialog that opened the app's own file list gives the keyboard back to the page as it closes, but the name in
+    // the list has it by then. The list gives it back itself.
+    app.canvas.want_focus &= app.file_browser.open.is_none();
     if focus_click || (app.canvas.want_focus && !resp.has_focus()) {
         resp.request_focus();
     }

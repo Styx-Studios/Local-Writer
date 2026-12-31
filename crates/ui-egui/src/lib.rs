@@ -788,6 +788,7 @@ impl WordApp {
             canvas,
             controls,
             dialog,
+            begun,
             colors,
             restrict,
             status_msg,
@@ -896,7 +897,7 @@ impl WordApp {
             print_document: None,
             closing_progress: Default::default(),
             closing: Default::default(),
-            begun: Default::default(),
+            begun,
             canvas,
             controls,
             dialog,
@@ -4388,6 +4389,20 @@ mod tests {
         assert!(a.session.doc.plain_text(localwriter_doc::StoryRef::Body).is_empty(), "nothing was typed into the document");
     }
 
+    /// `press` as its key goes up.
+    fn released(press: egui::Event) -> egui::Event {
+        match press {
+            egui::Event::Key { key, physical_key, modifiers, .. } => egui::Event::Key { key, physical_key, pressed: false, repeat: false, modifiers },
+            other => other,
+        }
+    }
+
+    /// A key goes down and up. One that never goes up is held: its next press is a repeat, and few shortcuts run on one.
+    fn stroke(h: &mut egui_kittest::Harness<'_, WordApp>, press: egui::Event) {
+        // Both in one pass, as a quick press is.
+        h.input_mut().events.extend([press.clone(), released(press)]);
+    }
+
     /// #1610: opening a hyperlink must direct typing and paste into its address.
     #[test]
     fn hyperlink_shortcut_focuses_address_and_preserves_document() {
@@ -4410,7 +4425,8 @@ mod tests {
             (egui::Event::Paste("https://example.com".into()), "https://example.com"),
             (egui::Event::Text("https://example.org".into()), "https://example.org"),
         ] {
-            frame(&mut a, vec![key(egui::Key::K, egui::Modifiers::COMMAND)]);
+            let ctrl_k = key(egui::Key::K, egui::Modifiers::COMMAND);
+            frame(&mut a, vec![ctrl_k.clone(), released(ctrl_k)]);
             for _ in 0..2 {
                 frame(&mut a, Vec::new());
             }
@@ -4420,7 +4436,8 @@ mod tests {
             assert_eq!(url, expected, "input replaces the initial address");
             assert_eq!(text, "Keep this text");
             assert_eq!(a.session.doc.plain_text(localwriter_doc::StoryRef::Body), "Keep this text");
-            frame(&mut a, vec![key(egui::Key::Escape, egui::Modifiers::NONE)]);
+            let escape = key(egui::Key::Escape, egui::Modifiers::NONE);
+            frame(&mut a, vec![escape.clone(), released(escape)]);
             frame(&mut a, Vec::new());
             assert!(a.dialog.is_none(), "Cancel closes the dialog");
             assert_eq!(a.session.selected_text(), "Keep this text", "Cancel preserves selection");
@@ -7499,7 +7516,7 @@ mod tests {
         h.event(egui::Event::Text("Kilns".into()));
         h.step();
         // Some platforms send the key's text with an Alt shortcut; it isn't typed.
-        h.event(key(egui::Key::Q, egui::Modifiers::ALT));
+        stroke(&mut h, key(egui::Key::Q, egui::Modifiers::ALT));
         h.event(egui::Event::Text("q".into()));
         h.step();
         let query = |h: &egui_kittest::Harness<WordApp>| match &h.state().dialog {
@@ -7516,19 +7533,19 @@ mod tests {
         h.step();
         assert_eq!(query(&h).as_deref(), Some("bold"), "typing goes into the search box");
         assert_eq!(h.state().session.doc.plain_text(localwriter_doc::StoryRef::Body), "Kilns");
-        h.event(key(egui::Key::Escape, egui::Modifiers::NONE));
+        stroke(&mut h, key(egui::Key::Escape, egui::Modifiers::NONE));
         h.step();
         h.step();
         assert!(h.state().dialog.is_none(), "Escape closes Search");
         // Words that name no command: Enter finds them in the document, in the Navigation pane.
-        h.event(key(egui::Key::Q, egui::Modifiers::ALT));
+        stroke(&mut h, key(egui::Key::Q, egui::Modifiers::ALT));
         h.step();
         h.step();
         // Typing sends each key's press before its text.
-        h.event(key(egui::Key::K, egui::Modifiers::SHIFT));
+        stroke(&mut h, key(egui::Key::K, egui::Modifiers::SHIFT));
         h.event(egui::Event::Text("Kilns".into()));
         h.step();
-        h.event(key(egui::Key::Enter, egui::Modifiers::NONE));
+        stroke(&mut h, key(egui::Key::Enter, egui::Modifiers::NONE));
         h.step();
         h.step();
         assert!(h.state().dialog.is_none(), "Enter ran the search");
@@ -8494,7 +8511,7 @@ mod tests {
         use egui_kittest::kittest::Queryable;
         type H = egui_kittest::Harness<'static, WordApp>;
         fn key(h: &mut H, key: egui::Key, modifiers: egui::Modifiers) {
-            h.event(egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers });
+            stroke(h, egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers });
             h.run_steps(2);
         }
         fn drag(h: &mut H, from: egui::Pos2, by: egui::Vec2) {
@@ -8801,25 +8818,25 @@ mod tests {
             out
         };
         assert_eq!(sent(&mut h), vec![], "a normal window to start with");
-        h.event(key(egui::Key::F11));
+        stroke(&mut h, key(egui::Key::F11));
         assert_eq!(sent(&mut h), vec![Fullscreen(true)], "F11");
         assert!(h.state().session.view.full_screen);
-        h.event(key(egui::Key::F11));
+        stroke(&mut h, key(egui::Key::F11));
         assert_eq!(sent(&mut h), vec![Fullscreen(false)], "F11 again");
         assert!(!h.state().session.view.full_screen);
         // The command (ribbon, command search, agents), then Escape.
         assert_eq!(h.state_mut().run("view.fullScreen", json!({})).unwrap(), json!({"value": true}));
         assert_eq!(sent(&mut h), vec![Fullscreen(true)], "the command");
-        h.event(key(egui::Key::Escape));
+        stroke(&mut h, key(egui::Key::Escape));
         assert_eq!(sent(&mut h), vec![Fullscreen(false)], "Escape");
         // Escape in a normal window doesn't touch the window.
-        h.event(key(egui::Key::Escape));
+        stroke(&mut h, key(egui::Key::Escape));
         assert_eq!(sent(&mut h), vec![]);
         // Escape closing a dialog leaves full screen alone.
         h.state_mut().run("view.fullScreen", json!({"value": true})).unwrap();
         h.state_mut().run("ui.dialog", json!({"name": "zoom"})).unwrap();
         assert_eq!(sent(&mut h), vec![Fullscreen(true)]);
-        h.event(key(egui::Key::Escape));
+        stroke(&mut h, key(egui::Key::Escape));
         assert_eq!(sent(&mut h), vec![]);
         assert!(h.state().dialog.is_none(), "Escape closed the dialog");
         assert!(h.state().session.view.full_screen, "and only that");
@@ -8974,11 +8991,11 @@ mod tests {
         h.state_mut().run("view.fullScreen", json!({"value": true})).unwrap();
         assert_eq!(sent(&mut h), vec![Fullscreen(true)]);
         assert!(!h.state().session.sel.is_collapsed());
-        h.event(esc.clone());
+        stroke(&mut h, esc.clone());
         assert_eq!(sent(&mut h), vec![], "Escape with a selection stays in full screen");
         assert!(h.state().session.sel.is_collapsed(), "and collapses the selection");
         assert!(h.state().session.view.full_screen);
-        h.event(esc);
+        stroke(&mut h, esc);
         assert_eq!(sent(&mut h), vec![Fullscreen(false)], "Escape with nothing selected leaves");
         assert!(!h.state().session.view.full_screen);
     }
@@ -9952,13 +9969,13 @@ mod tests {
         let nav_query =
             |h: &egui_kittest::Harness<WordApp>| h.ctx.data(|d| d.get_temp::<String>(h.state().window_id("nav_query"))).unwrap_or_default();
         // Ctrl+F: the pane, and typing goes into its search box.
-        h.event(key(egui::Key::F, egui::Modifiers::COMMAND));
+        stroke(&mut h, key(egui::Key::F, egui::Modifiers::COMMAND));
         h.step();
         h.step();
         assert!(h.state().session.view.nav_pane, "the Navigation pane opened");
         assert_eq!(h.state().ui.nav_tab, "results", "Find exposes its results (#2096)");
         assert!(h.state().dialog.is_none(), "no dialog: {:?}", h.state().dialog.as_ref().map(|d| d.name()));
-        h.event(key(egui::Key::C, egui::Modifiers::NONE));
+        stroke(&mut h, key(egui::Key::C, egui::Modifiers::NONE));
         h.event(egui::Event::Text("cool".into()));
         h.step();
         h.step();
@@ -9979,7 +9996,7 @@ mod tests {
         h.state_mut().run("select.text", json!({"text": "Kilns"})).unwrap();
         h.state_mut().canvas.want_focus = true;
         h.step();
-        h.event(key(egui::Key::F, egui::Modifiers::COMMAND));
+        stroke(&mut h, key(egui::Key::F, egui::Modifiers::COMMAND));
         h.step();
         h.step();
         assert_eq!(nav_query(&h), "Kilns");
@@ -9987,10 +10004,10 @@ mod tests {
         assert_eq!(h.state().session.find.results.len(), 2);
         // Ctrl+H: the Replace tab; Go To: the Go To tab of the same dialog.
         h.state_mut().canvas.want_focus = true;
-        h.event(key(egui::Key::Escape, egui::Modifiers::NONE));
+        stroke(&mut h, key(egui::Key::Escape, egui::Modifiers::NONE));
         h.step();
         h.step();
-        h.event(key(egui::Key::H, egui::Modifiers::COMMAND));
+        stroke(&mut h, key(egui::Key::H, egui::Modifiers::COMMAND));
         h.step();
         h.step();
         assert_eq!(h.state().dialog.as_ref().map(|d| d.name()), Some("replace"));

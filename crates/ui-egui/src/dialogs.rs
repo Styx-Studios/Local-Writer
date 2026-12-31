@@ -1635,9 +1635,10 @@ fn remember_tab_ring(ctx: &egui::Context, id: egui::Id, before: usize) {
 /// A dialog that opens has the keyboard: what is typed next is for it, not for the page behind. When none of its controls
 /// asked for it, the first one gets it, once; the mouse still takes it to the page. Called after the dialog `id` is drawn.
 /// egui draws a window's first pass to measure it, with every control off, so this waits for the pass that has them.
-fn give_the_keyboard(ctx: &egui::Context, id: egui::Id) {
+fn give_the_keyboard(app: &mut WordApp, ctx: &egui::Context, id: egui::Id) {
     let key = dialog_given_key(ctx);
     if ctx.data(|d| d.get_temp::<egui::Id>(key)) == Some(id) {
+        select_on_first_click(ctx);
         return;
     }
     let ring_key = tab_ring_key(ctx);
@@ -1646,8 +1647,44 @@ fn give_the_keyboard(ctx: &egui::Context, id: egui::Id) {
     if !ctx.memory(|m| m.focused()).is_some_and(|f| ring.controls.contains(&f)) {
         ctx.memory_mut(|m| m.request_focus(first));
         answer_keys::given(ctx, place(), first);
+        // A number becomes a text field as it gets the keyboard; a text field is one already.
+        if egui::text_edit::TextEditState::load(ctx, first).is_none() {
+            let untouched = untouched_key(ctx);
+            ctx.data_mut(|d| d.insert_temp(untouched, first));
+        }
     }
     ctx.data_mut(|d| d.insert_temp(key, id));
+    // The page was drawn before the dialog: in the next pass it would take the keys once more.
+    app.canvas.focused = false;
+}
+
+/// Holds the number field that got the keyboard because its dialog opened, until the person does something.
+fn untouched_key(ctx: &egui::Context) -> egui::Id {
+    in_this_window(ctx, "dialog_untouched_number")
+}
+
+/// A click on a number selects all of it, to type over. One that has the keyboard since its dialog opened is being edited
+/// already, and egui would put the caret in the middle of it: the first click is as any other's.
+fn select_on_first_click(ctx: &egui::Context) {
+    let key = untouched_key(ctx);
+    let Some(field) = ctx.data(|d| d.get_temp::<egui::Id>(key)) else { return };
+    let used =
+        |e: &egui::Event| matches!(e, egui::Event::Text(_) | egui::Event::Paste(_) | egui::Event::Ime(_) | egui::Event::Key { pressed: true, .. });
+    let (typed, released) = ctx.input(|i| (i.events.iter().any(used), i.pointer.any_released()));
+    if !typed && !released && ctx.memory(|m| m.has_focus(field)) {
+        return;
+    }
+    ctx.data_mut(|d| d.remove::<egui::Id>(key));
+    if !typed
+        && ctx.read_response(field).is_some_and(|r| r.clicked())
+        && let Some(mut state) = egui::text_edit::TextEditState::load(ctx, field)
+    {
+        use egui::text::{CCursor, CCursorRange};
+        // Drawn, the range ends where the text does.
+        state.cursor.set_char_range(Some(CCursorRange::two(CCursor::default(), CCursor::new(usize::MAX))));
+        state.store(ctx, field);
+        ctx.request_repaint();
+    }
 }
 
 /// Where Tab (`forward`) or Shift+Tab goes from `focused` when egui's own order would leave the
@@ -1825,7 +1862,7 @@ pub fn show(app: &mut WordApp, ctx: &egui::Context) {
     remember_tab_ring(ctx, id, before);
     // Find and Replace shares the keyboard with the page, and asks for it itself.
     if !matches!(d, Dialog::Find { .. }) {
-        give_the_keyboard(ctx, id);
+        give_the_keyboard(app, ctx, id);
     }
     if let Some(shown) = &shown {
         if let Dialog::SaveChanges { name, message, .. } = &d {
