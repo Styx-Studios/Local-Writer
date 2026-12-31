@@ -791,6 +791,193 @@ fn the_margins_of_a_cell_are_not_rounded() {
     }
 }
 
+/// The first number of a dialog has the keyboard as it opens, with all of it selected: what is typed takes its place, and so
+/// it does after a click on it, whatever the input method said meanwhile.
+#[test]
+fn the_first_number_of_a_dialog_is_typed_over() {
+    for (clicked, quiet) in [(false, false), (true, false), (true, true)] {
+        let mut h = harness("One.");
+        let mut png = Vec::new();
+        image::RgbaImage::new(100, 100).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+        run(&mut h, "insert.picture", json!({"data": localwriter_engine::cmd::insert::base64_encode(&png)}));
+        run(&mut h, "file.options", json!({"units": "millimeters"}));
+        run(&mut h, "ui.dialog", json!({"name": "pictureSize"}));
+        h.run_steps(4);
+        if quiet {
+            // Windows, as a field gets the keyboard.
+            h.event(Event::Ime(egui::ImeEvent::Preedit { text: String::new(), active_range_chars: None }));
+            h.run_steps(2);
+        }
+        if clicked {
+            let focused = h.ctx.memory(|m| m.focused()).unwrap();
+            let rect = h.ctx.read_response(focused).unwrap().rect;
+            // On the last figures, not on the first ones.
+            let at = egui::pos2(rect.center().x, rect.center().y);
+            for event in [
+                Event::PointerMoved(at),
+                Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE },
+                Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE },
+            ] {
+                h.event(event);
+                h.run_steps(2);
+            }
+        }
+        h.event(Event::Text("40".into()));
+        h.run_steps(2);
+        click(&mut h, "OK");
+        assert_eq!(dialog(&h), None);
+        let (_, picture) = localwriter_engine::cmd::objects::selected(&h.state().session).expect("the picture");
+        let (_, height, _) = picture.frame().unwrap();
+        assert!((height - 40.0 * 72.0 / 25.4).abs() < 0.01, "clicked {clicked}, input method {quiet}: {height}");
+    }
+}
+
+/// A password that is not right: the box is empty and has the keyboard, for the right one.
+#[test]
+fn a_wrong_password_is_typed_again_with_no_click() {
+    let folder = Folder::new();
+    for by_mouse in [false, true] {
+        let mut h = harness("Mine.");
+        let path = folder.0.join("one.docx");
+        let mut s = Session::new(Document::from_text("one"));
+        s.run("file.save", &json!({"path": path.to_string_lossy(), "password": "sesame"})).unwrap();
+        run(&mut h, "file.open", json!({"path": path.to_string_lossy()}));
+        h.run_steps(4);
+        typed(&mut h, Key::W, "wrong");
+        if by_mouse {
+            h.run_steps(2);
+            h.get_by_role_and_label(egui::accesskit::Role::Button, "OK").click();
+            h.run_steps(4);
+        } else {
+            press(&mut h, Key::Enter);
+        }
+        assert!(matches!(&h.state().dialog, Some(Dialog::Password { message, .. }) if !message.is_empty()), "by mouse {by_mouse}");
+        typed(&mut h, Key::S, "sesame");
+        press(&mut h, Key::Enter);
+        h.run_steps(2);
+        assert_eq!((dialog(&h), body(&h).trim()), (None, "one"), "by mouse {by_mouse}: the box had not the keyboard");
+    }
+}
+
+/// The two passwords that differ: the second is typed again with no click.
+#[test]
+fn a_password_that_differs_is_typed_again_with_no_click() {
+    let mut h = harness("Mine.");
+    run(&mut h, "ui.dialog", json!({"name": "encryptPassword"}));
+    h.run_steps(4);
+    typed(&mut h, Key::S, "sesame");
+    press(&mut h, Key::Tab);
+    typed(&mut h, Key::S, "sesamo");
+    press(&mut h, Key::Enter);
+    assert!(matches!(&h.state().dialog, Some(Dialog::EncryptPassword { message, .. }) if !message.is_empty()));
+    typed(&mut h, Key::S, "sesame");
+    press(&mut h, Key::Enter);
+    assert_eq!(dialog(&h), None, "the box had not the keyboard");
+    assert!(h.state().session.password.is_some());
+}
+
+/// The document of `folder` with a table and its Alt Text pane, `Prices` typed in the title and not in the document yet.
+fn a_title_half_typed(folder: &Folder) -> (App, PathBuf) {
+    let mut h = harness("As it was.");
+    let path = folder.0.join("table.docx");
+    run(&mut h, "insert.table", json!({"rows": 2, "cols": 2}));
+    h.state_mut().session.view.alt_text_pane = true;
+    run(&mut h, "file.save", json!({"path": path.to_string_lossy()}));
+    h.run_steps(3);
+    h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Title:").focus();
+    h.run_steps(2);
+    typed(&mut h, Key::P, "Prices");
+    h.run_steps(2);
+    assert!(!h.state().session.dirty, "the document has it already");
+    (h, path)
+}
+
+fn title(session: &Session) -> Option<String> {
+    let doc = &session.doc;
+    let paths = doc.para_paths(StoryRef::Body);
+    paths.iter().find_map(|p| p.cell()).and_then(|(table, _, _)| doc.table(StoryRef::Body, &table)).and_then(|t| t.props.caption.clone())
+}
+
+/// Ctrl+S with the keyboard in a field: the file has what is in the field, which goes on having the keyboard.
+#[test]
+fn ctrl_s_in_a_field_saves_what_is_in_it() {
+    let folder = Folder::new();
+    let (mut h, path) = a_title_half_typed(&folder);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::S);
+    h.run_steps(4);
+    let mut saved = Session::new(Document::new());
+    saved.run("file.open", &json!({"path": path.to_string_lossy()})).unwrap();
+    assert_eq!(title(&saved).as_deref(), Some("Prices"), "the file does not have it");
+    assert!(!h.state().session.dirty);
+    typed(&mut h, Key::S, " of 2026");
+    h.run_steps(2);
+    press(&mut h, Key::Tab);
+    assert_eq!(title(&h.state().session).as_deref(), Some("Prices of 2026"));
+}
+
+/// Ctrl+W with the keyboard in a field closes, as anywhere else: the question comes, about a document that has the text.
+#[test]
+fn ctrl_w_in_a_field_asks_about_what_is_in_it() {
+    let folder = Folder::new();
+    let (mut h, _) = a_title_half_typed(&folder);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::W);
+    h.run_steps(4);
+    assert_eq!(dialog(&h), Some("saveChanges"));
+    assert_eq!(title(&h.state().session).as_deref(), Some("Prices"));
+}
+
+/// The keys that erase in a terminal erase nothing in a field, and nothing about the text behind it: Ctrl+B is not for it.
+#[test]
+#[cfg(not(target_os = "macos"))]
+fn a_field_keeps_its_text_through_the_shortcuts() {
+    for key in [Key::W, Key::U, Key::H, Key::K, Key::B] {
+        let mut h = harness("One two three.");
+        let undo = h.state().session.undo_depth();
+        h.state_mut().dialog = Dialog::open("bookmark", h.state_mut());
+        h.run_steps(4);
+        typed(&mut h, Key::C, "Chapter");
+        h.run_steps(2);
+        h.key_press_modifiers(Modifiers::CTRL | Modifiers::COMMAND, key);
+        h.run_steps(3);
+        assert!(matches!(&h.state().dialog, Some(Dialog::Bookmark { name, .. }) if name == "Chapter"), "{key:?}: {:?}", h.state().dialog);
+        assert_eq!(h.state().session.undo_depth(), undo, "{key:?}");
+    }
+}
+
+/// Ctrl+W over a dialog, whether a field of it has the keyboard or not, changed or not: it stays, and it is said why.
+#[test]
+fn ctrl_w_over_a_dialog_says_why_it_does_not_close() {
+    for (name, typing) in [("bookmark", true), ("bookmark", false), ("paragraph", false)] {
+        let mut h = harness("One two three.");
+        run(&mut h, "ui.dialog", json!({"name": name}));
+        h.run_steps(4);
+        if typing {
+            typed(&mut h, Key::C, "Chapter");
+            h.run_steps(2);
+        } else {
+            let button = h.get_by_role_and_label(egui::accesskit::Role::Button, "Cancel");
+            button.focus();
+            h.run_steps(2);
+        }
+        assert_eq!(h.ctx.text_edit_focused(), typing);
+        h.key_press_modifiers(Modifiers::CTRL | Modifiers::COMMAND, Key::W);
+        h.run_steps(3);
+        assert_eq!(dialog(&h), Some(name), "typing {typing}");
+        assert!(h.state().has_document() && !h.state().quit_requested);
+        let held = "Something is still being edited. Finish or cancel it, then close.";
+        assert!(h.query_all_by_label(held).count() > 0, "{name}, typing {typing}: nothing said why");
+    }
+    // The question about saving has its own answers.
+    let folder = Folder::new();
+    let (mut h, _, _) = changed(&folder);
+    run(&mut h, "file.close", json!({}));
+    h.run_steps(4);
+    h.key_press_modifiers(Modifiers::CTRL | Modifiers::COMMAND, Key::W);
+    h.run_steps(3);
+    assert_eq!(dialog(&h), Some("saveChanges"));
+    assert_eq!(h.query_all_by_label_contains("Something is still being edited").count(), 0);
+}
+
 /// Two files with a password, opened together: each password is typed as its question comes up, with no click.
 #[test]
 fn two_passwords_are_typed_one_after_the_other() {

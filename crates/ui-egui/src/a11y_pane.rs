@@ -90,7 +90,8 @@ pub fn alt_text(app: &mut WordApp, ui: &mut Ui) {
         let decorative = obj.is_decorative();
         let hint = ui.label(egui::RichText::new(tl!("Describe what this object shows, for people who can't see it.")).weak());
         ui.add_space(4.0);
-        if let Some(text) = draft_box(ui, ("alt_obj", &pos), obj.alt_text(), !decorative, true, hint.id)
+        let key = app.window_id(("alt_obj", app.session.document_id(), &pos));
+        if let Some(text) = draft_box(ui, key, obj.alt_text(), !decorative, true, hint.id)
             && still_selected(app, &pos)
         {
             let _ = app.run("object.altText", json!({"text": text}));
@@ -109,15 +110,16 @@ pub fn alt_text(app: &mut WordApp, ui: &mut Ui) {
         .cell()
         .and_then(|(tp, _, _)| app.session.doc.table(focus.story, &tp).map(|t| (tp, t.props.caption.clone(), t.props.description.clone())));
     if let Some((tp, caption, description)) = table {
+        let document = app.session.document_id();
         ui.label(egui::RichText::new(tl!("Describe what this table shows, for people who can't see it.")).weak());
         ui.add_space(4.0);
         let title = ui.label(tl!("Title:"));
-        if let Some(t) = draft_box(ui, ("alt_table_title", &tp), caption.as_deref().unwrap_or(""), true, false, title.id) {
+        if let Some(t) = draft_box(ui, app.window_id(("alt_table_title", document, &tp)), caption.as_deref().unwrap_or(""), true, false, title.id) {
             let _ = app.run("table.altText", json!({"title": t}));
         }
         ui.add_space(4.0);
         let text = ui.label(tl!("Description:"));
-        if let Some(t) = draft_box(ui, ("alt_table_text", &tp), description.as_deref().unwrap_or(""), true, true, text.id) {
+        if let Some(t) = draft_box(ui, app.window_id(("alt_table_text", document, &tp)), description.as_deref().unwrap_or(""), true, true, text.id) {
             let _ = app.run("table.altText", json!({"text": t}));
         }
         return;
@@ -129,29 +131,11 @@ fn still_selected(app: &WordApp, pos: &Pos) -> bool {
     localwriter_engine::cmd::objects::selected(&app.session).is_some_and(|(p, _)| &p == pos)
 }
 
-/// A text box editing `current`; the draft lives in egui memory while it has focus (frame-local
+/// A text box editing `current`; the draft lives in egui memory, under `key`, while it has the keyboard (frame-local
 /// buffers lose keystrokes). Returns the new text when editing ends with a change.
-fn draft_box(
-    ui: &mut Ui,
-    key: impl std::hash::Hash + std::fmt::Debug,
-    current: &str,
-    enabled: bool,
-    multiline: bool,
-    label: egui::Id,
-) -> Option<String> {
-    let key = crate::dialogs::in_this_window(ui.ctx(), key);
-    let mut text = ui.data(|d| d.get_temp::<String>(key)).unwrap_or_else(|| current.to_string());
+fn draft_box(ui: &mut Ui, key: egui::Id, current: &str, enabled: bool, multiline: bool, label: egui::Id) -> Option<String> {
+    let mut text = crate::widgets::draft(ui, key, current);
     let edit = if multiline { egui::TextEdit::multiline(&mut text).desired_rows(5) } else { egui::TextEdit::singleline(&mut text) };
     let r = ui.add_enabled(enabled, edit.desired_width(f32::INFINITY)).labelled_by(label);
-    if r.changed() {
-        ui.data_mut(|d| d.insert_temp(key, text.clone()));
-    }
-    if r.lost_focus() {
-        ui.data_mut(|d| d.remove::<String>(key));
-        return (text != current).then_some(text);
-    }
-    if !r.has_focus() {
-        ui.data_mut(|d| d.remove::<String>(key));
-    }
-    None
+    crate::widgets::draft_ended(ui, key, &r, &text, current)
 }

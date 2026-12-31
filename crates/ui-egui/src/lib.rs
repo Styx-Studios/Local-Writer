@@ -1122,6 +1122,7 @@ impl WordApp {
             return r;
         }
         let applied = applied_font(id, &params);
+        let with_text = params.get("text").and_then(Value::as_str).is_some_and(|t| !t.is_empty());
         let r = self.execute_user(id, params);
         // A save error already on the status line is the reason to see; the refusal shows otherwise.
         if let (Some(e), true) = (refused, r.is_ok()) {
@@ -1132,6 +1133,16 @@ impl WordApp {
         }
         if matches!(id, "insert.picture" | "insert.icon") {
             self.select_inserted_picture(&r);
+        }
+        // An empty comment is there to be typed: its field has the keyboard, as in Word.
+        if id == "review.newComment"
+            && let Some(new) = r.as_ref().ok().filter(|_| !with_text).and_then(|v| v.get("id")).and_then(Value::as_u64)
+        {
+            self.canvas.comment_focus = u32::try_from(new).ok();
+        }
+        // The new document comes up in the place of the File page (`Ctrl+N` on the Start screen), ready to type.
+        if id == "file.new" && r.is_ok() {
+            self.ui.backstage = false;
         }
         // review.spelling only moves the selection to the next issue; without this, the ribbon's
         // Spelling & Grammar and Editor buttons looked broken — just a selection with no way to
@@ -2941,6 +2952,7 @@ impl WordApp {
         }
         if !moved(self) {
             self.end_closing(&ctx);
+            self.run_after_field(&ctx);
         }
         // The synthetic step this frame took is done even when drawing ended early.
         self.flush_shot_and_synthetic(&ctx);
@@ -2954,6 +2966,7 @@ impl WordApp {
         answer_keys::begin_pass(ctx, in_dialog);
         self.begin_closing(ctx);
         if ctx.current_pass_index() == 0 {
+            keys::field_shortcuts(self, ctx);
             dialogs::hold_tab(self, ctx);
         }
         // eframe does not preserve dropped files for a later frame, so a drop in the first two

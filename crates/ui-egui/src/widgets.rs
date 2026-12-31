@@ -114,16 +114,75 @@ fn show_hint(resp: &Response, title: &str, notes: &[String]) {
     }
 }
 
-/// Seconds `resp` has had the keyboard focus (None when it hasn't), tracked in egui memory.
+/// Whether `resp` is what has the keyboard in its window. [`Response::has_focus`] is false while another window of the
+/// system is in front, and what is being typed must not go then: the person comes back to it.
+pub(crate) fn keeps_keyboard(resp: &Response) -> bool {
+    resp.ctx.memory(|m| m.has_focus(resp.id))
+}
+
+/// Text being typed in a field that gives it to the document only as it loses the keyboard.
+#[derive(Clone, Default)]
+struct Draft {
+    text: String,
+    /// What the document had as the typing began.
+    was: String,
+}
+
+/// What the field shows: the draft kept under `key`, or `current`, what the document has.
+pub(crate) fn draft(ui: &Ui, key: egui::Id, current: &str) -> String {
+    ui.data(|d| d.get_temp::<Draft>(key)).map_or_else(|| current.to_string(), |d| d.text)
+}
+
+/// After the field `r` was drawn with `text`: keeps the draft while the field has the keyboard, and returns it when that is
+/// over and something changed. Over is also when the field finds itself without the keyboard and did not see it go: its window
+/// moved into the viewport of one that closed.
+pub(crate) fn draft_ended(ui: &Ui, key: egui::Id, r: &Response, text: &str, current: &str) -> Option<String> {
+    if r.changed() {
+        ui.data_mut(|d| d.insert_temp(key, Draft { text: text.to_string(), was: current.to_string() }));
+    }
+    if keeps_keyboard(r) {
+        return None;
+    }
+    let typed = ui.data_mut(|d| d.remove_temp::<Draft>(key))?;
+    // Found later, it may be of something else that is now in the same place.
+    let same = r.lost_focus() || typed.was == current;
+    (same && typed.text != current).then_some(typed.text)
+}
+
+/// Where the pass that last had a key that moves the keyboard from control to control is kept.
+fn moved_key() -> egui::Id {
+    egui::Id::unique("hint_keyboard_moved")
+}
+
+/// Remembers the pass when Tab or an arrow is pressed in it, for [`id_since_focus`].
+fn note_keyboard_moves(ctx: &egui::Context) {
+    use egui::Key::{ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Tab};
+    if ctx.input(|i| [Tab, ArrowUp, ArrowDown, ArrowLeft, ArrowRight].iter().any(|k| i.key_pressed(*k))) {
+        let at = (ctx.viewport_id(), ctx.cumulative_pass_nr());
+        ctx.data_mut(|d| d.insert_temp(moved_key(), at));
+    }
+}
+
+/// Seconds `resp` has had the keyboard focus, tracked in egui memory. `None` when it hasn't, or when the person did not take
+/// the keyboard there with the keys: a dialog that opens gives it to its first field, whose hint would cover the next one.
 fn id_since_focus(resp: &Response) -> Option<f32> {
     let key = resp.id.with("hint_focus_since");
     let now = resp.ctx.input(|i| i.time);
+    note_keyboard_moves(&resp.ctx);
     if !resp.has_focus() {
-        resp.ctx.data_mut(|d| d.remove::<f64>(key));
+        resp.ctx.data_mut(|d| d.remove::<Option<f64>>(key));
         return None;
     }
-    let since = resp.ctx.data_mut(|d| *d.get_temp_mut_or_insert_with(key, || now));
-    Some((now - since) as f32)
+    // Shift+Tab gives the keyboard in the pass after the key's, and egui may repeat a pass.
+    let (viewport, pass) = (resp.ctx.viewport_id(), resp.ctx.cumulative_pass_nr());
+    let by_keys = |d: &egui::util::IdTypeMap| {
+        d.get_temp::<(egui::ViewportId, u64)>(moved_key()).is_some_and(|(v, at)| v == viewport && at.saturating_add(3) >= pass)
+    };
+    let since = resp.ctx.data_mut(|d| {
+        let start = by_keys(d).then_some(now);
+        *d.get_temp_mut_or_insert_with(key, || start)
+    });
+    since.map(|since| (now - since) as f32)
 }
 
 /// `label` is already in the interface language.
@@ -921,7 +980,7 @@ fn combo_impl(
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, ui.is_enabled(), tip));
         }
         keytip_badge(ui, resp.rect, "combo", id);
-        focused = resp.has_focus();
+        focused = keeps_keyboard(&resp);
         let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
         let mut reveal = step != 0;
         if search && resp.changed() {
@@ -1540,6 +1599,26 @@ mod tests {
         assert!(!hint_showing(&ctx, 2.0, 2, vec![tab], &mut build));
         assert!(focused.get(), "Tab did not focus the field");
         assert!(hint_showing(&ctx, 2.2, 10, vec![], &mut build), "focused field shows no hint");
+    }
+
+    /// A dialog that opens gives the keyboard to its first field: nobody asked what the field is, and the hint would cover
+    /// the next one.
+    #[test]
+    fn a_field_given_the_keyboard_shows_no_hint_until_the_pointer_rests_on_it() {
+        let ctx = hint_ctx();
+        let at = std::cell::Cell::new(Rect::NOTHING);
+        let id = std::cell::Cell::new(None);
+        let mut build = |ui: &mut Ui| {
+            let (_, resp) = ui.allocate_exact_size(vec2(40.0, 20.0), Sense::click());
+            id.set(Some(resp.id));
+            at.set(resp.rect);
+            show_hint(&resp, "Font", &[]);
+        };
+        hint_showing(&ctx, 1.0, 2, vec![], &mut build);
+        ctx.memory_mut(|m| m.request_focus(id.get().unwrap()));
+        assert!(!hint_showing(&ctx, 2.0, 30, vec![], &mut build), "a hint nobody asked for");
+        assert!(ctx.memory(|m| m.has_focus(id.get().unwrap())));
+        assert!(hint_showing(&ctx, 6.0, 20, vec![egui::Event::PointerMoved(at.get().center())], &mut build), "the pointer rests on it");
     }
 
     #[test]

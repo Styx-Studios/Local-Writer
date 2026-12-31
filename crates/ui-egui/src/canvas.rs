@@ -95,6 +95,10 @@ pub struct CanvasState {
     pub scale: f32,
     pub canvas_rect: Option<Rect>,
     pub focused: bool,
+    /// The page is what has the keyboard in its window, also while the window doesn't have the focus of the system.
+    pub(crate) has_keyboard: bool,
+    /// Give the text field of this comment the keyboard, in the Comments pane.
+    pub(crate) comment_focus: Option<u32>,
     /// The page's widget id and the pass that last drew it, so a click elsewhere can hand the
     /// keyboard straight back to it (`WordApp::refocus_after_chrome_click`).
     pub(crate) widget_id: Option<(egui::Id, u64)>,
@@ -309,6 +313,8 @@ impl Default for CanvasState {
             scale: PX_PER_PT,
             canvas_rect: None,
             focused: false,
+            has_keyboard: false,
+            comment_focus: None,
             widget_id: None,
             render_ms: 0.0,
             ime_preedit: String::new(),
@@ -1086,6 +1092,8 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) {
         app.canvas.read_first_visible = None;
         app.canvas.read_target_page = None;
     }
+    // The Comments pane, drawn before this, has given the new comment the keyboard, or is not on the screen.
+    app.canvas.comment_focus = None;
     // Keys first, so this frame lays out and paints what was typed (handled after painting, a
     // keystroke showed one frame later). Focus is the canvas's from the last frame.
     // While something is over the document, keys answer it rather than edit what is behind.
@@ -1844,6 +1852,7 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) {
         });
     }
     app.canvas.focused = resp.has_focus();
+    app.canvas.has_keyboard = crate::widgets::keeps_keyboard(&resp);
     // One observation per viewport pass, after every event and command for the pass has been
     // applied: the owner, generation, bounded surrounding text and change cause all come from
     // this same settled state.

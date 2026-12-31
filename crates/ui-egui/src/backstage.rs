@@ -148,7 +148,8 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) {
                 }
                 ui.painter().text(pos2(r.min.x + 22.0, r.center().y), Align2::LEFT_CENTER, tl!("Exit"), regular(13.0), egui::Color32::WHITE);
                 if resp.clicked() {
-                    app.ask_before_quit();
+                    // Not the questions alone: a field in use in another window gives its text first, and a dialog changed there holds it.
+                    app.quit();
                 }
             });
         });
@@ -172,12 +173,12 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) {
     });
 }
 
-/// Recovery is a separate copy. Leaving this page never discards it.
 /// The name of a recovery copy as shown: the engine calls one of a document that was never saved "Untitled draft".
 pub(crate) fn recovery_name(name: &str) -> &str {
     if name == "Untitled draft" { tl!("Untitled draft") } else { name }
 }
 
+/// Recovery is a separate copy. Leaving this page never discards it.
 fn recovery_page(app: &mut WordApp, ui: &mut Ui) {
     app.recovery_notice = None;
     heading(ui, "Recover documents");
@@ -1016,7 +1017,6 @@ mod tests {
         }
     }
 
-    #[test]
     /// What the File page says of the copies, of the updates and of the properties, what the Navigation pane counts and what
     /// the menu of a misspelled word says are in the languages that have them.
     #[test]
@@ -1055,6 +1055,7 @@ mod tests {
         assert_eq!(file, "Letter.docx");
     }
 
+    #[test]
     fn recovery_does_not_replace_an_explicitly_opened_file() {
         let (mut app, root) = recovery_fixture();
         let path = root.join("Requested.txt");

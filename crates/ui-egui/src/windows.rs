@@ -474,10 +474,11 @@ impl WordApp {
         self.windows.settle(self.ctx.as_ref());
         let Some(adopted) = root(&self.windows).filter(|r| before.is_some_and(|b| b != *r)) else { return };
         let Some(key) = self.windows.list.get(adopted).copied() else { return };
-        // So does the keyboard: the page had it in the viewport that closed.
+        // So does the keyboard: the page had it in the viewport that closed. That window was behind the one that was
+        // answered, without the focus of the system.
         let settle = |canvas: &mut crate::canvas::CanvasState| {
             canvas.scroll_request = Some(canvas.scroll_offset);
-            canvas.want_focus |= canvas.focused;
+            canvas.want_focus |= canvas.has_keyboard;
         };
         if key == self.windows.shown {
             settle(&mut self.canvas);
@@ -836,8 +837,8 @@ impl WordApp {
     }
 
     /// The id of the drawn window's own `name` in egui's memory, which every viewport shares: a
-    /// search box's text, a gallery's first tile.
-    pub(crate) fn window_id(&self, name: &'static str) -> egui::Id {
+    /// search box's text, a gallery's first tile. It stays the window's when the window moves into another viewport.
+    pub(crate) fn window_id(&self, name: impl std::hash::Hash + std::fmt::Debug) -> egui::Id {
         egui::Id::unique(name).with(self.windows.shown)
     }
 
@@ -966,14 +967,22 @@ mod tests {
         }
     }
 
-    /// Focus viewport `id` alone, as the desktop does when a window is clicked.
+    /// Focus viewport `id` alone, as the desktop does when a window is clicked: the one that had it is told that it lost it, in
+    /// a pass of its own, before anything is done in the other.
     fn focus(id: ViewportId) {
-        INFOS.with(|i| {
+        let told = INFOS.with(|i| {
             let mut i = i.borrow_mut();
-            for v in i.values_mut() {
-                v.focused = Some(false);
+            i.entry(id).or_default();
+            let changed = i.iter_mut().filter_map(|(v, info)| {
+                let had = info.focused.replace(*v == id) == Some(true);
+                (had != (*v == id)).then_some((*v, *v == id))
+            });
+            changed.collect::<Vec<_>>()
+        });
+        EVENTS.with(|e| {
+            for (v, has) in told {
+                e.borrow_mut().entry(v).or_default().push(egui::Event::WindowFocused(has));
             }
-            i.entry(id).or_default().focused = Some(true);
         });
     }
 
@@ -998,6 +1007,19 @@ mod tests {
         let found = nodes.iter().find(|(_, node)| node.role() == role && node.labelled_by().iter().any(says));
         let bounds = found.and_then(|(_, node)| node.bounds()).unwrap_or_else(|| panic!("no field {label}"));
         egui::pos2(((bounds.x0 + bounds.x1) / 2.0) as f32, ((bounds.y0 + bounds.y1) / 2.0) as f32)
+    }
+
+    /// The middle of the first control, among what `window` told screen readers, that is as `wanted` says.
+    fn middle(window: ViewportId, what: &str, wanted: impl Fn(&egui::accesskit::Node) -> bool) -> egui::Pos2 {
+        let nodes = NODES.with(|n| n.borrow().get(&window).cloned()).expect("the window says what it has");
+        let labels = || nodes.iter().filter_map(|(_, node)| node.label()).collect::<Vec<_>>();
+        let bounds = nodes.iter().find(|(_, node)| wanted(node)).and_then(|(_, node)| node.bounds());
+        let bounds = bounds.unwrap_or_else(|| panic!("no {what} in {:?}", labels()));
+        egui::pos2(((bounds.x0 + bounds.x1) / 2.0) as f32, ((bounds.y0 + bounds.y1) / 2.0) as f32)
+    }
+
+    fn button(window: ViewportId, label: &str) -> egui::Pos2 {
+        middle(window, label, |node| node.role() == egui::accesskit::Role::Button && node.label() == Some(label))
     }
 
     /// A click at `pos` of `window`, a frame for each event.
@@ -1505,6 +1527,300 @@ mod tests {
             frames(&ctx, &mut a, 2);
             assert!(!has(&a, &text), "{text} went to {other:?}");
         }
+    }
+
+    const CTRL: egui::Modifiers = egui::Modifiers { ctrl: true, command: true, ..egui::Modifiers::NONE };
+
+    /// `key` with `modifiers` goes down, in a pass with nothing after it.
+    fn strike(ctx: &egui::Context, a: &mut WordApp, window: ViewportId, modifiers: egui::Modifiers, key: egui::Key) {
+        let event = egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers };
+        EVENTS.with(|e| e.borrow_mut().entry(window).or_default().push(event));
+        frame(ctx, a);
+    }
+
+    fn type_in(ctx: &egui::Context, a: &mut WordApp, window: ViewportId, text: &str) {
+        for c in text.chars() {
+            EVENTS.with(|e| e.borrow_mut().entry(window).or_default().push(egui::Event::Text(c.into())));
+            frame(ctx, a);
+        }
+    }
+
+    /// Two windows, the first with a picture selected on Picture Format and its Alt Text pane, and nothing to save in either.
+    fn picture_and_another(ctx: &egui::Context) -> (WordApp, ViewportId) {
+        WIDTH.set(2560.0);
+        ctx.enable_accesskit();
+        let mut png = Vec::new();
+        image::RgbaImage::new(100, 50).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+        let mut a = app("First");
+        a.run("insert.picture", json!({"data": localwriter_engine::cmd::insert::base64_encode(&png)})).unwrap();
+        a.run("ui.tab", json!({"tab": "Picture Format"})).unwrap();
+        a.session.view.alt_text_pane = true;
+        a.session.dirty = false;
+        focus(ViewportId::ROOT);
+        frames(ctx, &mut a, 3);
+        a.run("file.new", json!({})).unwrap();
+        frames(ctx, &mut a, 3);
+        let child = a.active_viewport();
+        assert_ne!(child, ViewportId::ROOT);
+        focus(child);
+        frames(ctx, &mut a, 2);
+        focus(ViewportId::ROOT);
+        frames(ctx, &mut a, 3);
+        assert_eq!(a.active_viewport(), ViewportId::ROOT);
+        (a, child)
+    }
+
+    /// Where the alternative text of the picture is typed: the ribbon's field, or the pane's.
+    fn alt_field(pane: bool) -> egui::Pos2 {
+        let role = if pane { egui::accesskit::Role::MultilineTextInput } else { egui::accesskit::Role::TextInput };
+        middle(ViewportId::ROOT, "field", |n| n.role() == role && (pane || n.placeholder() == Some("Alt text")))
+    }
+
+    fn alt(a: &WordApp) -> String {
+        localwriter_engine::cmd::objects::selected(&a.session).map(|(_, o)| o.alt_text().to_string()).expect("the picture is selected")
+    }
+
+    /// File › Exit in one window while the alternative text of a picture is being typed in another, which has nothing else to
+    /// save: that text goes to its document, which is asked about.
+    #[test]
+    fn exit_in_one_window_asks_about_the_text_in_a_field_of_another() {
+        for pane in [false, true] {
+            let ctx = backend();
+            let (mut a, child) = picture_and_another(&ctx);
+            click(&ctx, &mut a, ViewportId::ROOT, alt_field(pane));
+            type_in(&ctx, &mut a, ViewportId::ROOT, "A blue square");
+            focus(child);
+            frames(&ctx, &mut a, 3);
+            assert_eq!(a.active_viewport(), child);
+            a.run("ui.backstage", json!({"value": true})).unwrap();
+            frames(&ctx, &mut a, 3);
+            click(&ctx, &mut a, child, button(child, "Exit"));
+            frames(&ctx, &mut a, 4);
+            assert!(!a.quit_requested, "pane {pane}: it closed without a word");
+            assert_eq!((prompt(&a), a.active_viewport()), (Some("saveChanges"), ViewportId::ROOT), "pane {pane}");
+            assert_eq!(alt(&a), "A blue square", "pane {pane}");
+        }
+    }
+
+    /// Another window comes in front, or this one is minimized, with a text half typed: it is there on the way back, and the
+    /// rest goes after it.
+    #[test]
+    fn a_text_half_typed_stays_while_the_window_is_behind() {
+        for minimized in [false, true] {
+            for pane in [false, true] {
+                let ctx = backend();
+                let (mut a, child) = picture_and_another(&ctx);
+                let undo = a.session.undo_depth();
+                click(&ctx, &mut a, ViewportId::ROOT, alt_field(pane));
+                type_in(&ctx, &mut a, ViewportId::ROOT, "A blue ");
+                focus(child);
+                if minimized {
+                    minimize(&[ViewportId::ROOT], true);
+                }
+                frames(&ctx, &mut a, 3);
+                minimize(&[ViewportId::ROOT], false);
+                focus(ViewportId::ROOT);
+                frames(&ctx, &mut a, 3);
+                type_in(&ctx, &mut a, ViewportId::ROOT, "square");
+                press(&ctx, &mut a, ViewportId::ROOT, egui::Key::Tab);
+                assert_eq!(alt(&a), "A blue square", "pane {pane}, minimized {minimized}");
+                assert_eq!(a.session.undo_depth(), undo + 1, "pane {pane}, minimized {minimized}: half of it was a change of its own");
+            }
+        }
+    }
+
+    /// The window of a text half typed takes the place of the first one, which closed: the text goes to the document.
+    #[test]
+    fn a_text_half_typed_goes_with_its_window_to_the_place_of_the_first() {
+        let ctx = backend();
+        ctx.enable_accesskit();
+        let mut a = app("First");
+        focus(ViewportId::ROOT);
+        frames(&ctx, &mut a, 2);
+        a.run("file.new", json!({})).unwrap();
+        a.run("insert.table", json!({"rows": 2, "cols": 2})).unwrap();
+        a.session.view.alt_text_pane = true;
+        frames(&ctx, &mut a, 3);
+        let child = a.active_viewport();
+        focus(child);
+        frames(&ctx, &mut a, 2);
+        click(&ctx, &mut a, child, field(child, egui::accesskit::Role::TextInput, "Title:"));
+        type_in(&ctx, &mut a, child, "Prices");
+        focus(ViewportId::ROOT);
+        frames(&ctx, &mut a, 3);
+        assert_eq!(text(&a), "First");
+        a.run("file.close", json!({})).unwrap();
+        frames(&ctx, &mut a, 3);
+        a.run("ui.saveChanges", json!({"answer": "dontSave"})).unwrap();
+        frames(&ctx, &mut a, 3);
+        assert_eq!((a.window_count(), a.active_viewport()), (1, ViewportId::ROOT));
+        assert!(serde_json::to_string(&a.session.doc).unwrap().contains("Prices"), "the text is lost");
+    }
+
+    /// A font half typed in the ribbon, and a width, one key at a time: the rest goes after what was typed before the window
+    /// went behind another.
+    #[test]
+    fn a_font_and_a_width_half_typed_stay_while_the_window_is_behind() {
+        let ctx = backend();
+        WIDTH.set(2560.0);
+        ctx.enable_accesskit();
+        let mut a = app("First");
+        focus(ViewportId::ROOT);
+        frames(&ctx, &mut a, 3);
+        a.run("file.new", json!({})).unwrap();
+        frames(&ctx, &mut a, 3);
+        let child = a.active_viewport();
+        focus(child);
+        frames(&ctx, &mut a, 2);
+        focus(ViewportId::ROOT);
+        frames(&ctx, &mut a, 3);
+        a.run("select.all", json!({})).unwrap();
+        click(
+            &ctx,
+            &mut a,
+            ViewportId::ROOT,
+            middle(ViewportId::ROOT, "Font", |n| n.role() == egui::accesskit::Role::TextInput && n.label() == Some("Font")),
+        );
+        strike(&ctx, &mut a, ViewportId::ROOT, CTRL, egui::Key::A);
+        type_in(&ctx, &mut a, ViewportId::ROOT, "Cour");
+        focus(child);
+        frames(&ctx, &mut a, 3);
+        focus(ViewportId::ROOT);
+        frames(&ctx, &mut a, 3);
+        type_in(&ctx, &mut a, ViewportId::ROOT, "ier Nova");
+        press(&ctx, &mut a, ViewportId::ROOT, egui::Key::Enter);
+        let state = a.session.run("format.state", &json!({})).unwrap();
+        assert_eq!(state["font"], "Courier Nova", "{state}");
+
+        a.run("caret.docEnd", json!({})).unwrap();
+        a.run("file.options", json!({"units": "millimeters"})).unwrap();
+        a.run("insert.table", json!({"rows": 2, "cols": 2})).unwrap();
+        a.run("ui.tab", json!({"tab": "Table Layout"})).unwrap();
+        frames(&ctx, &mut a, 4);
+        click(&ctx, &mut a, ViewportId::ROOT, field(ViewportId::ROOT, egui::accesskit::Role::SpinButton, "Width:"));
+        type_in(&ctx, &mut a, ViewportId::ROOT, "1");
+        focus(child);
+        frames(&ctx, &mut a, 3);
+        focus(ViewportId::ROOT);
+        frames(&ctx, &mut a, 3);
+        type_in(&ctx, &mut a, ViewportId::ROOT, "60");
+        let (table, _, _) = a.session.sel.focus.path.cell().unwrap();
+        let width = a.session.doc.table(StoryRef::Body, &table).unwrap().grid[0];
+        assert!((width - 160.0 * 72.0 / 25.4).abs() < 0.01, "{width}");
+    }
+
+    /// New Comment, by its shortcut, by the button of the pane and by the ribbon's: what is typed next is the comment.
+    #[test]
+    fn what_is_typed_after_new_comment_is_the_comment() {
+        for way in ["shortcut", "shortcut and more", "pane", "ribbon"] {
+            let ctx = backend();
+            WIDTH.set(2560.0);
+            ctx.enable_accesskit();
+            let mut a = app("Some text here");
+            focus(ViewportId::ROOT);
+            a.session.view.comments_pane = way == "pane";
+            a.run("ui.tab", json!({"tab": "Review"})).unwrap();
+            a.canvas.want_focus = true;
+            frames(&ctx, &mut a, 4);
+            assert!(a.canvas.focused, "{way}: the page has the keyboard");
+            let root = ViewportId::ROOT;
+            match way {
+                "shortcut" => strike(&ctx, &mut a, root, egui::Modifiers { alt: true, ..CTRL }, egui::Key::M),
+                // Typed so fast that letters come in the same pass: they are nobody's, not the text's.
+                "shortcut and more" => {
+                    let modifiers = egui::Modifiers { alt: true, ..CTRL };
+                    let key = egui::Event::Key { key: egui::Key::M, physical_key: None, pressed: true, repeat: false, modifiers };
+                    EVENTS.with(|e| {
+                        e.borrow_mut().entry(root).or_default().extend([key, egui::Event::Text("X".into()), egui::Event::Text("Y".into())])
+                    });
+                    frame(&ctx, &mut a);
+                }
+                "pane" => click(&ctx, &mut a, root, button(root, "New Comment")),
+                // The large button has no name of its own: it is the one before Delete, in the same group.
+                _ => click(&ctx, &mut a, root, button(root, "Delete Comment") - egui::vec2(66.0, 0.0)),
+            }
+            // From the very next pass on.
+            type_in(&ctx, &mut a, root, "Check this");
+            assert_eq!(text(&a), "Some text here", "{way}: it went into the text");
+            let id = *a.session.doc.comments.keys().next().unwrap_or_else(|| panic!("{way}: no comment"));
+            assert_eq!(crate::panes::comment_draft(&a, id).as_deref(), Some("Check this"), "{way}");
+        }
+    }
+
+    /// A new comment in Focus, which has no panes: its field does not take the keyboard when the pane comes up, later on.
+    #[test]
+    fn a_new_comment_with_no_pane_does_not_take_the_keyboard_later() {
+        let ctx = backend();
+        let mut a = app("Some text here");
+        focus(ViewportId::ROOT);
+        a.run("view.focus", json!({"value": true})).unwrap();
+        frames(&ctx, &mut a, 3);
+        a.run("review.newComment", json!({"text": ""})).unwrap();
+        frames(&ctx, &mut a, 3);
+        a.run("view.focus", json!({"value": false})).unwrap();
+        a.canvas.want_focus = true;
+        frames(&ctx, &mut a, 4);
+        type_in(&ctx, &mut a, ViewportId::ROOT, "!");
+        assert!(text(&a).contains('!'), "{}", text(&a));
+    }
+
+    /// An agent's new comment takes the keyboard from nobody.
+    #[test]
+    fn a_comment_of_an_agent_leaves_the_keyboard_where_it_is() {
+        let ctx = backend();
+        let mut a = app("Some text here");
+        focus(ViewportId::ROOT);
+        a.canvas.want_focus = true;
+        frames(&ctx, &mut a, 4);
+        a.execute("review.newComment", json!({"text": ""})).unwrap();
+        frames(&ctx, &mut a, 3);
+        type_in(&ctx, &mut a, ViewportId::ROOT, "!");
+        assert!(a.canvas.focused && text(&a).contains('!'), "{}", text(&a));
+    }
+
+    /// `Ctrl+N` on the Start screen: the new document is what shows, and what is typed goes to it.
+    #[test]
+    fn a_new_document_from_the_start_screen_is_shown_ready_to_type() {
+        let ctx = backend();
+        let mut a = WordApp::new(Session::new(localwriter_doc::Document::new()), Services::default());
+        assert!(a.start_screen());
+        focus(ViewportId::ROOT);
+        frames(&ctx, &mut a, 4);
+        assert!(a.ui.backstage && !a.has_document());
+        strike(&ctx, &mut a, ViewportId::ROOT, CTRL, egui::Key::N);
+        frames(&ctx, &mut a, 2);
+        type_in(&ctx, &mut a, ViewportId::ROOT, "Hello");
+        assert!(a.has_document() && !a.ui.backstage, "the File page is still over the document");
+        assert_eq!(text(&a), "Hello");
+    }
+
+    /// The first window closes, answered with Don't Save, and the other one takes its place on the screen: the keyboard is on
+    /// its page, as it was before that window went behind.
+    #[test]
+    fn the_window_left_after_the_first_closes_can_be_typed_in() {
+        let ctx = backend();
+        let mut a = app("First");
+        focus(ViewportId::ROOT);
+        frames(&ctx, &mut a, 3);
+        a.run("file.new", json!({})).unwrap();
+        a.canvas.want_focus = true;
+        frames(&ctx, &mut a, 3);
+        let child = a.active_viewport();
+        focus(child);
+        frames(&ctx, &mut a, 3);
+        type_in(&ctx, &mut a, child, "Second");
+        assert_eq!(text(&a), "Second");
+        focus(ViewportId::ROOT);
+        frames(&ctx, &mut a, 3);
+        assert_eq!(text(&a), "First");
+        a.run("file.close", json!({})).unwrap();
+        frames(&ctx, &mut a, 3);
+        assert_eq!(prompt(&a), Some("saveChanges"));
+        a.run("ui.saveChanges", json!({"answer": "dontSave"})).unwrap();
+        frames(&ctx, &mut a, 3);
+        assert_eq!((a.window_count(), a.active_viewport(), text(&a).as_str()), (1, ViewportId::ROOT, "Second"));
+        type_in(&ctx, &mut a, ViewportId::ROOT, "!");
+        assert_eq!(text(&a), "Second!", "nothing is typed until a click on the page");
     }
 
     /// Nothing to ask: the window goes, and none comes out of the taskbar.

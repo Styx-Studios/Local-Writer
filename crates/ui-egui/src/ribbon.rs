@@ -2899,19 +2899,15 @@ fn picture_format(app: &mut WordApp, ui: &mut Ui) {
                 ui.label(egui::RichText::new(tl!("Alt:")).small());
                 // Frame-local buffers lose keystrokes; keep the draft in egui temp memory keyed
                 // by picture (same pattern as the comment editor in panes.rs).
-                let key = crate::dialogs::in_this_window(ui.ctx(), ("picture_alt", media.clone(), off));
-                let mut alt = ui.data(|d| d.get_temp::<String>(key)).unwrap_or_else(|| alt0.clone());
+                let key = app.window_id(("picture_alt", app.session.document_id(), &media, off));
+                let mut alt = crate::widgets::draft(ui, key, &alt0);
                 let r = ui.add(egui::TextEdit::singleline(&mut alt).desired_width(120.0).hint_text(tl!("Alt text")));
-                if r.changed() {
-                    ui.data_mut(|d| d.insert_temp(key, alt.clone()));
-                }
-                if r.lost_focus() {
-                    ui.data_mut(|d| d.remove::<String>(key));
-                    // The click that took focus may have selected another picture; never commit
-                    // one picture's draft onto another.
-                    if alt != alt0 && app.selected_picture_media().as_deref() == Some(media.as_str()) {
-                        let _ = app.run("picture.altText", json!({"text": alt}));
-                    }
+                // The click that took focus may have selected another picture; never commit
+                // one picture's draft onto another.
+                if let Some(alt) = crate::widgets::draft_ended(ui, key, &r, &alt, &alt0)
+                    && app.selected_picture_media().as_deref() == Some(media.as_str())
+                {
+                    let _ = app.run("picture.altText", json!({"text": alt}));
                 }
             });
         });
@@ -3066,7 +3062,7 @@ fn cell_size_boxes(ui: &mut Ui, app: &mut WordApp) {
                 out = Some((v * k, r.dragged() && !r.drag_started()));
             }
             // Read outside `data_mut`: both lock the context.
-            let typing = r.has_focus() && (r.changed() || typed.is_some());
+            let typing = crate::widgets::keeps_keyboard(&r) && (r.changed() || typed.is_some());
             ui.data_mut(|d| {
                 if typing {
                     d.insert_temp(key, (cell.clone(), v));

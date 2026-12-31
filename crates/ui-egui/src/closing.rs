@@ -208,6 +208,16 @@ pub(crate) struct Closing {
     again: Option<Again>,
     fields: u8,
     notice: Option<Notice>,
+    /// A shortcut pressed in a text field, to run once the field has given its text to the document.
+    shortcut: Option<Shortcut>,
+}
+
+struct Shortcut {
+    command: &'static str,
+    window: u64,
+    field: egui::Id,
+    /// The field lost the keyboard, and is drawn in this pass.
+    let_go: bool,
 }
 
 struct Again {
@@ -359,6 +369,32 @@ impl WordApp {
         if let Some(again) = self.closing.again.as_mut().filter(|again| again.window == shown) {
             ctx.memory_mut(egui::Memory::stop_text_input);
             again.let_go = true;
+        }
+        if let Some(shortcut) = self.closing.shortcut.as_mut().filter(|s| s.window == shown) {
+            ctx.memory_mut(egui::Memory::stop_text_input);
+            shortcut.let_go = true;
+        }
+    }
+
+    /// The shortcut of `command`, about files, was pressed with the keyboard in `field`: a save has to have the text that is there.
+    pub(crate) fn after_the_field(&mut self, ctx: &egui::Context, command: &'static str, field: egui::Id) {
+        self.closing.shortcut = Some(Shortcut { command, window: self.windows.shown(), field, let_go: false });
+        ctx.request_repaint();
+    }
+
+    /// As the drawn window's pass ends: runs the shortcut that waited for a field, which then goes on having the keyboard.
+    pub(crate) fn run_after_field(&mut self, ctx: &egui::Context) {
+        let shown = self.windows.shown();
+        let Some(shortcut) = self.closing.shortcut.take_if(|s| s.let_go && s.window == shown) else { return };
+        let document = self.session.document_id();
+        if let Err(e) = self.run(shortcut.command, serde_json::json!({})) {
+            // The command said so on the status bar.
+            log::info!("{}: {e}", shortcut.command);
+        }
+        let same = self.windows.shown() == shown && self.session.document_id() == document;
+        if same && !self.ui.backstage && self.dialog.is_none() && !self.file_dialog_open() && ctx.memory(|m| m.focused().is_none()) {
+            ctx.memory_mut(|m| m.request_focus(shortcut.field));
+            ctx.request_repaint();
         }
     }
 

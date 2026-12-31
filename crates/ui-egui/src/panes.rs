@@ -774,6 +774,13 @@ fn comments(app: &mut WordApp, ui: &mut Ui) {
     let t = Tokens::get(ui.ctx());
     // Comment ids are the document's own; another window's document has the same ones.
     let document = app.session.document_id();
+    let new = app.canvas.comment_focus.take();
+    if new.is_some() {
+        // What is typed next is the comment's. The page draws after this, and would take the same pass's keys.
+        app.canvas.focused = false;
+        app.canvas.want_focus = false;
+        egui::Popup::close_all(ui.ctx());
+    }
     egui::ScrollArea::vertical().show(ui, |ui| {
         for c in list.as_array().cloned().unwrap_or_default() {
             let id = c.get("id").and_then(Value::as_u64).unwrap_or(0);
@@ -792,7 +799,7 @@ fn comments(app: &mut WordApp, ui: &mut Ui) {
                     }
                 });
                 // Editable comment text (one undo step per edit, like the balloons).
-                comment_editor(app, ui, id as u32, None, false);
+                comment_editor(app, ui, id as u32, None, new == Some(id as u32));
                 let open_key = reply_open_key(document, id);
                 let mut replying = ui.data(|d| d.get_temp::<bool>(open_key)).unwrap_or(false);
                 ui.horizontal(|ui| {
@@ -923,8 +930,13 @@ pub(crate) fn comment_editor(app: &mut WordApp, ui: &mut Ui, id: u32, font: Opti
     let mut text = draft.unwrap_or_else(|| app.session.doc.plain_text(StoryRef::Part(part)));
     // Read-only where comments can't change (a protected document), so nothing is typed in vain.
     let editable = crate::widgets::enabled(app, "review.editComment");
+    let field = field_id(app, ui, "comment_edit", id);
+    // Before it is drawn: it takes this pass's keys already.
+    if focus {
+        ui.memory_mut(|m| m.request_focus(field));
+    }
     let mut edit = egui::TextEdit::multiline(&mut text)
-        .id(field_id(app, ui, "comment_edit", id))
+        .id(field)
         .interactive(editable)
         .desired_rows(1)
         .desired_width(f32::INFINITY)
@@ -934,12 +946,14 @@ pub(crate) fn comment_editor(app: &mut WordApp, ui: &mut Ui, id: u32, font: Opti
     }
     let r = ui.add(edit);
     if focus {
+        // Again: the click that asked for the comment, elsewhere, has just taken the keyboard from the field.
         r.request_focus();
+        r.scroll_to_me(None);
     }
     if r.changed() {
         drafts(app).edits.insert(id, text);
     }
-    not_sent(ui, r.has_focus() || r.lost_focus() || !drafts(app).edits.contains_key(&id));
+    not_sent(ui, crate::widgets::keeps_keyboard(&r) || r.lost_focus() || !drafts(app).edits.contains_key(&id));
     if r.lost_focus() {
         if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             // Escape throws the draft away: the field shows the comment's text again.
@@ -1009,7 +1023,7 @@ pub(crate) fn reply_editor(app: &mut WordApp, ui: &mut Ui, id: u32, font: Option
     if r.changed() {
         drafts(app).replies.insert(id, text);
     }
-    not_sent(ui, r.has_focus() || r.lost_focus() || !drafts(app).replies.contains_key(&id));
+    not_sent(ui, crate::widgets::keeps_keyboard(&r) || r.lost_focus() || !drafts(app).replies.contains_key(&id));
     if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
         // Escape throws the reply away and closes the field.
         drafts(app).replies.remove(&id);

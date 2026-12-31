@@ -409,8 +409,8 @@ pub fn canvas_events(app: &mut WordApp, ctx: &egui::Context) {
     }
     for e in events {
         // A key closed the window (Mod+W) or brought another forward: the frame's other keys
-        // were typed in this one and are dropped.
-        if app.windows.shown() != window {
+        // were typed in this one and are dropped. So are those after one that began a comment: they are not for the text.
+        if app.windows.shown() != window || app.canvas.comment_focus.is_some() {
             break;
         }
         interrupted_preedit |= std::mem::take(&mut app.canvas.ime_interrupted_preedit);
@@ -1563,6 +1563,61 @@ fn alt_code_echoed(app: &mut WordApp, echo: &AltCodeEcho, text: &str) -> bool {
 /// Alt shortcuts (Alt+Q reaches Search from anywhere, as in Word, #819) and the function keys.
 pub(crate) fn is_global_shortcut(key: Key, m: Modifiers) -> bool {
     m.command || m.alt || is_function_key(key)
+}
+
+/// As a window's pass begins: the shortcuts about files (`Ctrl+S`, `Ctrl+W`, `Ctrl+N`, `Ctrl+P`…) pressed with the keyboard in
+/// a text field, which has the others for itself, and the one that closes, over a dialog: it says why the document stays.
+pub(crate) fn field_shortcuts(app: &mut WordApp, ctx: &egui::Context) {
+    if app.ui.keytips != crate::keytips::Phase::Off {
+        return;
+    }
+    let field = ctx.memory(|m| m.focused()).filter(|_| ctx.text_edit_focused());
+    let pressed: Vec<(Key, Modifiers)> = ctx.input(|i| {
+        let press = |e: &egui::Event| match e {
+            egui::Event::Key { key, pressed: true, repeat: false, modifiers, .. } => Some((*key, *modifiers)),
+            _ => None,
+        };
+        i.events.iter().filter_map(press).collect()
+    });
+    // egui's text fields erase with these, as a terminal does: a word with Ctrl+W, the line with Ctrl+U. Only a Mac's do.
+    if field.is_some() && !cfg!(target_os = "macos") {
+        let erases = |e: &egui::Event| matches!(e, egui::Event::Key { key: Key::H | Key::K | Key::U | Key::W, pressed: true, modifiers, .. } if modifiers.ctrl && !modifiers.alt);
+        ctx.input_mut(|i| i.events.retain(|e| !erases(e)));
+    }
+    let hears = document_hears(app, ctx);
+    for (key, m) in pressed {
+        // AltGr is Ctrl+Alt on Windows, and what it types is the field's.
+        if !is_global_shortcut(key, m) || (m.ctrl && m.alt) {
+            continue;
+        }
+        let reg = app.session.registry.clone();
+        let Some(id) = key_name(key).and_then(|n| app.session.keymap.resolve(&reg, &combo(m, n, true))).map(|spec| spec.id) else { continue };
+        if hears {
+            if let Some(field) = field
+                && id.starts_with("file.")
+            {
+                app.after_the_field(ctx, id, field);
+                return;
+            }
+        } else if id == "file.close" && something_to_finish(app, ctx) {
+            app.hold_close(tl!("Something is still being edited. Finish or cancel it, then close."));
+            return;
+        }
+    }
+}
+
+/// Whether what is over the document is a dialog to finish or cancel, and not a question that has its own answers, or the dialog
+/// that records the keys pressed. Under the update's card, the card comes first.
+fn something_to_finish(app: &WordApp, ctx: &egui::Context) -> bool {
+    use crate::dialogs::Dialog;
+    if ctx.memory(|m| m.top_modal_layer()).is_some() {
+        return false;
+    }
+    match &app.dialog {
+        Some(Dialog::SaveChanges { .. } | Dialog::DiscardRecovery { .. } | Dialog::CustomizeKeyboard { .. }) => false,
+        Some(_) => true,
+        None => app.colors.is_some() || app.file_browser.open.is_some(),
+    }
 }
 
 /// Command shortcuts when the canvas isn't focused and no text field is: nothing has the

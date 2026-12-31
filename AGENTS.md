@@ -94,7 +94,8 @@ changing anything:** the rules below are the summary, not the whole.
   shortcut puts it away and runs (`menu_keeps_keys`). `file.*` and what needs no document also run from the File page.
 - **A dialog takes the keyboard as it opens** (its first control), but for Find and Replace, which shares it with the page:
   the shortcuts work beside it unless one of its controls has the keyboard. `give_the_keyboard` does it and takes it from the page
-  in the same pass, so a key typed right then is the dialog's. The first click on a number selects it all.
+  in the same pass, so a key typed right then is the dialog's. A number that gets it so is all selected.
+  A question refused (a wrong password) gives the keyboard back to its field.
 - **A popup with a field draws once more after the press outside that closes it**, with the keyboard already taken from the field,
   so what was typed goes in, whichever button it was (`widgets.rs`, `collapsed_group`). The groups of the ribbon don't fold or unfold
   while one of their fields has the keyboard, whatever the window's width does (`ribbon_fit::keep`).
@@ -107,6 +108,15 @@ changing anything:** the rules below are the summary, not the whole.
   memory is one for all windows, and another one that shows the same field would erase it or take it. A bare one is for what the
   windows share (textures, measured widths, the recent colors) and for an id that names its document (`comment_reply_open`). The
   drafts of the Options page (`options.rs`) are still under bare ones.
+- **A text that goes into the document as its field loses the keyboard is a draft: `widgets::draft` and `draft_ended`**, under
+  `WordApp::window_id`, which stays the window's when it moves into the root viewport. Whether the field still has the keyboard is
+  `widgets::keeps_keyboard`, never `Response::has_focus`: that one is false while another window of the system is in front, and
+  a draft dropped then is a text lost. In a test with windows, `focus(id)` tells the one that had the focus that it lost it, as the system does.
+- **Every way out of the app goes through `WordApp::quit`** (File › Exit, the X, `Alt+F4`): it waits for the field being typed, also
+  in another window. `ask_before_quit` alone skips that.
+- **The shortcuts about files work with the keyboard in a text field** (`keys::field_shortcuts`): the field gives its text first, then
+  the command runs and the field has the keyboard back. The rest are the field's, but for the ones egui erases with (`Ctrl+W`, `Ctrl+U`, `Ctrl+H`,
+  `Ctrl+K`), which do that on a Mac alone. Over a dialog `Ctrl+W` says why the document stays.
 - **Search (`Alt+Q`)** lists a command's whole name first, then what can run now, then the rest (`commands_for`); accents don't count.
 - **Files with a password opened together are asked about one after the other** (`locked_files`), one at a time in the whole app,
   whichever window asks. A file leaves the queue when it is answered (`password_answered`): "Save changes?", another dialog or the
