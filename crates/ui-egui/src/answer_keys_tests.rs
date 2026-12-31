@@ -698,6 +698,98 @@ fn button_and_question(ctx: &Context, events: Vec<Event>, asks: Option<bool>) ->
     did
 }
 
+// ── Numbers nobody touched ──────────────────────────────────────────────
+
+/// A dialog opens with the keyboard on its first number, which shows two decimals of what the document has.
+fn number_dialog(command: &str, params: Value, units: &str, prepare: impl FnOnce(&mut App)) -> App {
+    let mut h = harness("One.");
+    run(&mut h, "file.options", json!({"units": units}));
+    prepare(&mut h);
+    h.run_steps(2);
+    h.state_mut().session.dirty = false;
+    run(&mut h, command, params);
+    h.run_steps(4);
+    assert!(h.ctx.text_edit_focused(), "{command}: a number has the keyboard");
+    h
+}
+
+/// The margins of the page, in twentieths of a point as the file has them: top, bottom, left, right.
+fn margins(h: &App) -> [i32; 4] {
+    let page = localwriter_engine::cmd::page::sect(&h.state().session);
+    [page.margin_top, page.margin_bottom, page.margin_left, page.margin_right].map(|pt| (pt * 20.0).round() as i32)
+}
+
+fn click(h: &mut App, button: &str) {
+    h.get_by_role_and_label(egui::accesskit::Role::Button, button).click();
+    h.run_steps(4);
+}
+
+/// Page Setup: Tab goes past the top margin, another one changes, and OK leaves the first as the file has it.
+#[test]
+fn a_margin_nobody_touched_is_not_rounded() {
+    let mut h = number_dialog("ui.dialog", json!({"name": "pageSetup"}), "centimeters", |h| run(h, "layout.margins", json!({"top": 70.9})));
+    let [top, _, left, right] = margins(&h);
+    assert_eq!(top, 1418);
+    press(&mut h, Key::Tab);
+    typed(&mut h, Key::Num3, "3");
+    h.run_steps(2);
+    click(&mut h, "OK");
+    assert_eq!(dialog(&h), None);
+    assert_eq!(margins(&h), [1418, 1701, left, right]);
+}
+
+/// Page Setup opened and not touched holds no close, though its numbers say less than the file does.
+#[test]
+fn a_dialog_with_a_rounded_number_does_not_hold_the_close() {
+    for twips in [1418, 1134] {
+        let mut h = number_dialog("ui.dialog", json!({"name": "pageSetup"}), "centimeters", |h| {
+            run(h, "layout.margins", json!({"top": f64::from(twips) / 20.0}));
+        });
+        // At once, or as soon as the number lets the keyboard go.
+        let closes = h.state_mut().close_requested();
+        h.run_steps(3);
+        assert!(closes || h.state().quit_requested, "{twips}: nobody changed it");
+        assert!(h.query_by_label("Something is still being edited. Finish or cancel it, then close.").is_none(), "{twips}");
+    }
+}
+
+/// The Size dialog of a picture of 100 pixels, 75 points, which are 1.04 inches and 2.65 centimetres on the screen.
+#[test]
+fn a_picture_nobody_resized_keeps_its_size() {
+    let mut png = Vec::new();
+    image::RgbaImage::new(100, 100).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+    let data = localwriter_engine::cmd::insert::base64_encode(&png);
+    let size = |h: &App| localwriter_engine::cmd::objects::selected(&h.state().session).and_then(|(_, o)| o.frame().map(|(w, h, _)| (w, h)));
+    for units in ["inches", "centimeters"] {
+        let mut h = number_dialog("picture.size", json!({}), units, |h| run(h, "insert.picture", json!({"data": data})));
+        assert_eq!(size(&h), Some((75.0, 75.0)));
+        click(&mut h, "OK");
+        assert_eq!((dialog(&h), size(&h)), (None, Some((75.0, 75.0))), "{units}");
+    }
+}
+
+/// Cell Margins: OK with nothing touched changes nothing, and Tab past the first leaves it as it was.
+#[test]
+fn the_margins_of_a_cell_are_not_rounded() {
+    let wanted = [5.4_f32, 5.4, 5.4, 5.4];
+    for tab in [false, true] {
+        let mut h = number_dialog("ui.dialog", json!({"name": "tableCellMargins"}), "centimeters", |h| {
+            run(h, "insert.table", json!({"rows": 2, "cols": 2}));
+            run(h, "table.cellMargins", json!({"top": 5.4, "left": 5.4, "bottom": 5.4, "right": 5.4}));
+        });
+        if tab {
+            press(&mut h, Key::Tab);
+        }
+        click(&mut h, "OK");
+        assert_eq!(dialog(&h), None);
+        let app = h.state();
+        let (table, _, _) = app.session.sel.focus.path.cell().unwrap();
+        let margins = app.session.doc.table(app.session.sel.focus.story, &table).unwrap().props.cell_margins.unwrap();
+        assert!(margins.iter().zip(wanted).all(|(a, b)| (a - b).abs() < 1e-3), "tab {tab}: {margins:?}");
+        assert!(!app.session.dirty, "tab {tab}: nothing was changed");
+    }
+}
+
 /// Two files with a password, opened together: each password is typed as its question comes up, with no click.
 #[test]
 fn two_passwords_are_typed_one_after_the_other() {
