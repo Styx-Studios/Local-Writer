@@ -815,6 +815,40 @@ fn two_passwords_are_typed_one_after_the_other() {
     assert_eq!(dialog(&h), None);
 }
 
+/// One password is given up and the next is asked for in the same place: the Escape that comes right after was pressed
+/// before anybody read which file it is, and the keyboard is in the new question, whatever the mouse did.
+#[test]
+fn giving_up_a_password_does_not_answer_the_next() {
+    let folder = Folder::new();
+    for by_mouse in [false, true] {
+        let mut h = harness("Mine.");
+        for name in ["one", "two"] {
+            let path = folder.0.join(format!("{name}.docx"));
+            let mut s = Session::new(Document::from_text(name));
+            s.run("file.save", &json!({"path": path.to_string_lossy(), "password": "sesame"})).unwrap();
+            run(&mut h, "file.open", json!({"path": path.to_string_lossy()}));
+        }
+        h.run_steps(4);
+        if by_mouse {
+            h.get_by_role_and_label(egui::accesskit::Role::Button, "Cancel").click();
+            h.run_steps(4);
+        } else {
+            // Two whole presses in two passes: the second pass is the one that first shows the next question.
+            for _ in 0..2 {
+                h.input_mut().events.extend([plain(Key::Escape, true), plain(Key::Escape, false)].concat());
+                h.step();
+            }
+            h.run_steps(3);
+        }
+        let asked = matches!(&h.state().dialog, Some(Dialog::Password { name, .. }) if name == "two.docx");
+        assert!(asked, "by mouse {by_mouse}: two is not asked about: {:?}", dialog(&h));
+        typed(&mut h, Key::S, "sesame");
+        press(&mut h, Key::Enter);
+        h.run_steps(2);
+        assert_eq!(body(&h).trim(), "two", "by mouse {by_mouse}: the password did not reach its question");
+    }
+}
+
 /// The Enter that opened a question is nobody's after that, and the button it was on has not the keyboard any more: the
 /// next one is the question's.
 #[test]

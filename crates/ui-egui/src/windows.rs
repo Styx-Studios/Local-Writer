@@ -1475,14 +1475,19 @@ mod tests {
         let ctx = backend();
         ctx.enable_accesskit();
         let mut a = app("First");
+        let mut places = Vec::new();
         for second in [false, true] {
             if second {
                 a.run("file.new", json!({})).unwrap();
+                // The table is in the same place of both documents: its place is what the draft goes by.
+                a.run("text.insert", json!({"text": "Second"})).unwrap();
             }
             a.run("insert.table", json!({"rows": 2, "cols": 2})).unwrap();
+            places.push(a.session.sel.focus.path.clone());
             a.session.view.alt_text_pane = true;
             frames(&ctx, &mut a, 3);
         }
+        assert_eq!(places[0], places[1]);
         let child = a.active_viewport();
         assert_ne!(child, ViewportId::ROOT);
         let has = |a: &WordApp, text: &str| serde_json::to_string(&a.session.doc).unwrap().contains(text);

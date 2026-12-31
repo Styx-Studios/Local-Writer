@@ -283,6 +283,45 @@ mod tests {
         GroupWidths { title: title.into(), widths: [Some(full), compact, collapsed] }
     }
 
+    /// The groups of a tab that opens under a field in use are planned for that tab, not kept from the one it had.
+    #[test]
+    fn what_is_kept_for_a_field_is_of_its_tab() {
+        let ctx = Context::default();
+        let levels = |tab: &str, width: f32, field: bool| {
+            let mut drawn = Vec::new();
+            ctx.run_ui(Default::default(), |ui| {
+                let ctx = ui.ctx();
+                begin(ctx, tab, width);
+                drawn = ["One", "Two"]
+                    .map(|title| {
+                        let level = level(ctx, title);
+                        record(ctx, title, level, if level == COLLAPSED { 50.0 } else { 300.0 });
+                        level
+                    })
+                    .to_vec();
+                if field {
+                    keep(ctx);
+                }
+                end(ctx);
+            })
+            .drop_without_applying_deltas();
+            drawn
+        };
+        for tab in ["Home", "Insert"] {
+            for _ in 0..4 {
+                levels(tab, 700.0, false);
+            }
+            assert_eq!(levels(tab, 700.0, false), [FULL, FULL]);
+        }
+        for _ in 0..4 {
+            levels("Home", 100.0, false);
+        }
+        assert_eq!(levels("Home", 100.0, true), [COLLAPSED, COLLAPSED]);
+        assert_eq!(levels("Home", 700.0, true), [COLLAPSED, COLLAPSED], "kept for the field");
+        assert_eq!(levels("Insert", 700.0, false), [FULL, FULL], "another tab");
+        assert_eq!(levels("Home", 700.0, false), [FULL, FULL], "the field let go");
+    }
+
     #[test]
     fn everything_full_when_it_fits() {
         let gs = [g("A", 100.0, Some(80.0), Some(60.0)), g("B", 100.0, Some(80.0), Some(60.0))];

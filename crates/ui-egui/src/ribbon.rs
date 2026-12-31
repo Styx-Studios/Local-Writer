@@ -1822,9 +1822,9 @@ fn layout(app: &mut WordApp, ui: &mut Ui) {
             })
             .inner
         };
-        // Always in points. As in `length`, a spacing already outside the range is left alone.
+        // Always in points. The document gives no spacing outside the range (`resolve_para` clamps it).
         fn points(v: &mut f32) -> egui::DragValue<'_> {
-            egui::DragValue::new(v).speed(1.0).range(0.0..=1584.0).clamp_existing_to_range(false).suffix(format!(" {}", tl!("pt")))
+            egui::DragValue::new(v).speed(1.0).range(0.0..=1584.0).suffix(format!(" {}", tl!("pt")))
         }
         egui::Grid::new("layout_para").spacing(vec2(4.0, 1.5)).min_row_height(FIELD.y).show(ui, |ui| {
             ui.label(egui::RichText::new(tl!("Indent")).small().strong());

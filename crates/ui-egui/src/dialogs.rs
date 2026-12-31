@@ -1891,11 +1891,8 @@ pub fn show(app: &mut WordApp, ctx: &egui::Context) {
             app.password_answered(name, params);
         }
         // The one that comes after it, if any, has yet to take the keyboard.
-        let (given, focused) = (dialog_given_key(ctx), dialog_focused_key(ctx));
-        ctx.data_mut(|d| {
-            d.remove::<egui::Id>(given);
-            d.remove::<Vec<egui::Id>>(focused);
-        });
+        let given = dialog_given_key(ctx);
+        ctx.data_mut(|d| d.remove::<egui::Id>(given));
         app.canvas.want_focus |= app.dialog.is_none();
     } else {
         app.dialog = Some(d);
@@ -3022,8 +3019,8 @@ fn body(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
                 ui.end_row();
                 ui.label(tl!("Space before/after:"));
                 ui.horizontal(|ui| {
-                    ui.add(egui::DragValue::new(before).range(0.0..=1584.0).clamp_existing_to_range(false)).accessible_name(tl!("Space before"));
-                    ui.add(egui::DragValue::new(after).range(0.0..=1584.0).clamp_existing_to_range(false)).accessible_name(tl!("Space after"));
+                    ui.add(egui::DragValue::new(before).range(0.0..=1584.0)).accessible_name(tl!("Space before"));
+                    ui.add(egui::DragValue::new(after).range(0.0..=1584.0)).accessible_name(tl!("Space after"));
                 });
                 ui.end_row();
             });
