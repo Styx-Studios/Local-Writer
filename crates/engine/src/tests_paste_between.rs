@@ -9,11 +9,13 @@ use std::sync::Arc;
 use localwriter_doc::connector::{ConnEnd, ShapeExtra};
 use localwriter_doc::graphic::{Embedded, EmbeddedRef, Graphic, GraphicItem};
 use localwriter_doc::numbering::ListKind;
-use localwriter_doc::para::{GroupChild, NoteKind, ShapeKind};
+use localwriter_doc::para::{GroupChild, NoteKind, OBJ, ShapeKind};
 use localwriter_doc::props::{CharProps, NumChange, NumRef, ParaProps, PropChange};
 use localwriter_doc::section::{HeaderSet, SectionProps};
 use localwriter_doc::styles::{Style, StyleKind};
-use localwriter_doc::{Block, Comment, Document, InlineObject, Paragraph, PartKind, Pos, Revision, RevisionKind, StoryRef, Table, para_block};
+use localwriter_doc::{
+    Block, Comment, Document, InlineObject, Paragraph, PartKind, Pos, Revision, RevisionKind, Source, StoryRef, Table, para_block,
+};
 use serde_json::{Value, json};
 
 use crate::{Selection, Session};
@@ -327,6 +329,56 @@ fn the_copy_does_not_depend_on_its_document_any_more() {
     assert_eq!(shown(&s.doc), vec![Some(90), Some(10)]);
 }
 
+#[test]
+fn one_undo_takes_back_everything_a_paste_brought() {
+    let mut s = Session::new(rich_doc("A", 10));
+    select_all(&mut s);
+    run(&mut s, "edit.copy", json!({}));
+    s.set_document(rich_doc("B", 200));
+    caret_to_end(&mut s);
+    let before = s.doc.clone();
+    run(&mut s, "edit.paste", json!({}));
+    let after = s.doc.clone();
+    assert_ne!(before.media, after.media);
+    run(&mut s, "edit.undo", json!({}));
+    assert!(s.doc == before, "one Undo");
+    run(&mut s, "edit.redo", json!({}));
+    assert!(s.doc == after, "one Redo");
+}
+
+/// In the document it was copied in, a paste uses what is there: nothing is copied again.
+#[test]
+fn nothing_is_brought_into_the_same_document() {
+    for reload in [false, true] {
+        let mut s = Session::new(rich_doc("A", 10));
+        let home = s.document_id();
+        select_all(&mut s);
+        run(&mut s, "edit.copy", json!({}));
+        if reload {
+            // Another document in between, an edit and an Undo: still the same document.
+            s.add_document(Document::new());
+            s.activate(home).unwrap();
+            caret_to_end(&mut s);
+            run(&mut s, "text.insert", json!({"text": "!"}));
+            run(&mut s, "edit.undo", json!({}));
+        }
+        caret_to_end(&mut s);
+        let before = s.doc.clone();
+        run(&mut s, "edit.paste", json!({}));
+        assert_eq!(s.doc.media, before.media);
+        assert_eq!(s.doc.passthrough, before.passthrough);
+        assert_eq!(s.doc.numbering, before.numbering);
+        assert_eq!(s.doc.styles, before.styles);
+        assert_eq!(s.doc.comments, before.comments);
+        assert_eq!(s.doc.revisions, before.revisions);
+        assert_eq!(s.doc.sources, before.sources);
+        assert!(s.doc.parts == before.parts, "no story is copied");
+        let (old, all) = (objects(&before, StoryRef::Body), objects(&s.doc, StoryRef::Body));
+        assert_eq!(all, [old.clone(), old].concat(), "the same objects twice");
+        assert_eq!(paras(&s.doc).iter().filter(|p| p.props.numbering.is_some_and(|n| n.num == 1)).count(), 2, "the same list");
+    }
+}
+
 /// A document made from a clone of another one (a letter merged from it, a copy opened beside it)
 /// has the same names in it, but goes its own way: it is another document.
 #[test]
@@ -347,6 +399,27 @@ fn a_document_made_from_another_is_another() {
         run(&mut s, "edit.paste", json!({}));
         assert_eq!((label(&s.doc, "theirs").as_deref(), label(&s.doc, "starred").as_deref()), (Some("%1."), Some("★")), "added: {add}");
     }
+}
+
+/// What the document lost since the copy comes back with it; what it still has is used.
+#[test]
+fn only_what_is_gone_comes_back_to_the_same_document() {
+    let mut s = Session::new(rich_doc("A", 10));
+    select_all(&mut s);
+    run(&mut s, "edit.copy", json!({}));
+    run(&mut s, "review.deleteComment", json!({"id": 1}));
+    s.doc.numbering = Default::default();
+    s.doc.styles.remove("StyleA");
+    s.doc.media.clear();
+    s.doc.body = vec![para_block(plain(""))];
+    let notes_before = s.doc.parts.values().filter(|p| p.kind == PartKind::Footnote).count();
+    caret_to_end(&mut s);
+    run(&mut s, "edit.paste", json!({}));
+    assert_eq!(shown(&s.doc), vec![Some(10)]);
+    assert_eq!(label(&s.doc, "A").as_deref(), Some("★"));
+    assert!(s.doc.styles.get("StyleA").is_some());
+    assert_eq!(s.doc.comments.values().map(|c| c.author.as_str()).collect::<Vec<_>>(), vec!["A"]);
+    assert_eq!(s.doc.parts.values().filter(|p| p.kind == PartKind::Footnote).count(), notes_before, "the note was still there");
 }
 
 /// The Clipboard pane keeps the pictures of closed documents, so there is a limit to them.
@@ -867,4 +940,67 @@ fn an_editable_range_does_not_join_one_of_the_other_document() {
         .collect();
     assert_eq!((ids[0], ids[1]), (1, 1));
     assert!(ids[2] == ids[3] && ids[2] != 1, "{ids:?}");
+}
+
+#[test]
+fn a_citation_brings_its_source() {
+    let cited = |title: &str| {
+        let field = InlineObject::Field {
+            instr: "CITATION Smi20 \\p 7".into(),
+            result: format!("({title})"),
+            locked: false,
+            dirty: false,
+            code: false,
+            form: String::new(),
+        };
+        let mut d = doc_of(vec![Block::Para(with_object("x", field, "y"))]);
+        d.sources.push(Source { tag: "Smi20".into(), title: title.into(), ..Default::default() });
+        d.sources.push(Source { tag: "Not20".into(), title: "not cited".into(), ..Default::default() });
+        d
+    };
+    let titles = |d: &Document| -> Vec<Option<String>> {
+        objects(d, StoryRef::Body)
+            .iter()
+            .filter_map(|o| match o {
+                InlineObject::Field { instr, .. } => {
+                    assert!(instr.ends_with(" \\p 7"), "{instr}");
+                    let tag = instr.split(' ').nth(1).unwrap();
+                    Some(d.sources.iter().find(|s| s.tag == tag).map(|s| s.title.clone()))
+                }
+                _ => None,
+            })
+            .collect()
+    };
+    let s = paste_into(cited("A"), doc_of(vec![Block::Para(plain("B"))]));
+    assert_eq!(titles(&s.doc), vec![Some("A".to_string())]);
+    assert_eq!(s.doc.sources.len(), 1, "only the source cited");
+    let s = paste_into(cited("A"), cited("B"));
+    assert_eq!(titles(&s.doc), vec![Some("B".to_string()), Some("A".to_string())]);
+    let s = paste_into(cited("A"), cited("A"));
+    assert_eq!(s.doc.sources.len(), 2, "the same source is one source");
+}
+
+/// A document with one of each of the things above.
+fn rich_doc(name: &str, shade: u8) -> Document {
+    let mut d = embedded_doc(false, name);
+    d.media.insert(KEY.into(), Arc::new(png(shade)));
+    let num = d.numbering.add_list(ListKind::BulletChar('★'));
+    d.styles.upsert(style(&format!("Style{name}"), StyleKind::Paragraph, 20.0));
+    let note = d.add_part(PartKind::Footnote, vec![para_block(plain(name))]);
+    let part = d.add_part(PartKind::Comment, vec![para_block(plain(name))]);
+    d.comments.insert(1, Comment { author: name.into(), part, ..Default::default() });
+    d.revisions.push(Revision::new(RevisionKind::Insert, name, ""));
+    d.sources.push(Source { tag: "Smi20".into(), title: name.into(), ..Default::default() });
+    let mut p = listed(name, num).styled(&format!("Style{name}"));
+    p.runs.iter_mut().for_each(|r| r.props.ins = Some(0));
+    let cite =
+        InlineObject::Field { instr: "CITATION Smi20".into(), result: name.into(), locked: false, dirty: false, code: false, form: String::new() };
+    let note = InlineObject::NoteRef { kind: NoteKind::Footnote, id: note, custom: String::new() };
+    for o in [picture(KEY), note, InlineObject::CommentStart { id: 1 }, InlineObject::CommentEnd { id: 1 }, cite] {
+        p.insert_object(p.len(), o, &CharProps::default()).unwrap();
+    }
+    assert!(p.text.contains(OBJ));
+    d.body.push(para_block(p));
+    d.body.push(para_block(plain("")));
+    d
 }

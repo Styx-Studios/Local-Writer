@@ -22,7 +22,7 @@ use crate::numbering::{AbstractNum, Num, Numbering};
 use crate::refs::{Refs, walk};
 use crate::section::SectionProps;
 use crate::styles::Style;
-use crate::{Block, Comment, Document, Part, PartKind, Revision, free_id};
+use crate::{Block, Comment, Document, Part, PartKind, Revision, Source, free_id};
 
 /// Which document this is, for as long as the program runs. Clones keep it: an undo step and a
 /// saved version are the same document at another time. It is not part of the content: never
@@ -67,6 +67,8 @@ pub struct Carried {
     /// The drawing ids of the shapes copied: the ones connectors can stay glued to.
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     shapes: BTreeSet<u32>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    sources: Vec<Source>,
 }
 
 impl Carried {
@@ -86,7 +88,7 @@ impl Carried {
             b.iter().all(|(k, v)| a.get(k).is_none_or(|x| x == v))
         }
         // Every field is listed, so a new one does not build until it is joined here too.
-        let Carried { media, passthrough, numbering, styles, parts, comments, revisions, shapes } = other;
+        let Carried { media, passthrough, numbering, styles, parts, comments, revisions, shapes, sources } = other;
         let manifest = |c: &Carried| c.passthrough.get(EMBEDDED_PARTS).map(|m| EmbeddedManifest::parse(m)).unwrap_or_default().parts;
         let (mut ours, theirs) = (manifest(self), manifest(other));
         let mut kept = passthrough.clone();
@@ -101,7 +103,8 @@ impl Carried {
             && agree(&self.styles, styles)
             && agree(&self.parts, parts)
             && agree(&self.comments, comments)
-            && agree(&self.revisions, revisions);
+            && agree(&self.revisions, revisions)
+            && sources.iter().all(|s| self.sources.iter().all(|x| x.tag != s.tag || x == s));
         if !fits {
             return false;
         }
@@ -119,6 +122,8 @@ impl Carried {
         self.comments.extend(comments.clone());
         self.revisions.extend(revisions.clone());
         self.shapes.extend(shapes);
+        let new: Vec<Source> = sources.iter().filter(|s| self.sources.iter().all(|x| x.tag != s.tag)).cloned().collect();
+        self.sources.extend(new);
         true
     }
 }
@@ -271,6 +276,16 @@ impl Refs for Take<'_> {
         }
         true
     }
+    fn field(&mut self, instr: &mut String) {
+        for (from, to) in cited_tags(instr) {
+            if let Some(tag) = instr.get(from..to)
+                && self.got.sources.iter().all(|s| s.tag != tag)
+                && let Some(s) = self.doc.sources.iter().find(|s| s.tag == tag)
+            {
+                self.got.sources.push(s.clone());
+            }
+        }
+    }
 }
 
 /// The ids of the lists and of the definitions they show.
@@ -285,6 +300,26 @@ fn by_id<T>(items: &[T], id: impl Fn(&T) -> u32) -> BTreeMap<u32, &T> {
 
 fn manifest_of(doc: &Document) -> EmbeddedManifest {
     doc.passthrough.get(EMBEDDED_PARTS).map(|m| EmbeddedManifest::parse(m)).unwrap_or_default()
+}
+
+/// Where the tags of a `CITATION` field code are: the first word after it, and the one after each
+/// `\m` (ECMA-376 §17.16.5.8).
+fn cited_tags(instr: &str) -> Vec<(usize, usize)> {
+    let mut words = instr.split_whitespace().map(|w| {
+        // The word is a slice of the code, so its place is the distance between the two.
+        let from = w.as_ptr() as usize - instr.as_ptr() as usize;
+        (w, (from, from + w.len()))
+    });
+    if words.next().is_none_or(|(w, _)| !w.eq_ignore_ascii_case("CITATION")) {
+        return Vec::new();
+    }
+    let mut out: Vec<_> = words.next().map(|(_, at)| at).into_iter().collect();
+    while let Some((w, _)) = words.next() {
+        if w == "\\m" {
+            out.extend(words.next().map(|(_, at)| at));
+        }
+    }
+    out
 }
 
 /// Settles a fragment in `doc`: finds or adds what each name stands for, and renames.
@@ -327,6 +362,7 @@ struct Settle<'a> {
     ranges: BTreeMap<u32, u32>,
     /// The range ids in use here, found once a range is pasted.
     taken_ranges: BTreeSet<u32>,
+    sources: BTreeMap<String, String>,
 }
 
 impl Settle<'_> {
@@ -693,6 +729,37 @@ impl Refs for Settle<'_> {
             new
         });
     }
+    fn field(&mut self, instr: &mut String) {
+        // Last first, so the places before a changed tag stay.
+        for (from, to) in cited_tags(instr).into_iter().rev() {
+            let Some(tag) = instr.get(from..to).map(str::to_string) else { continue };
+            if let Some(new) = self.source_for(&tag) {
+                instr.replace_range(from..to, &new);
+            }
+        }
+    }
+}
+
+impl Settle<'_> {
+    /// The tag here for a source the text cites: the same, unless it is another source's.
+    fn source_for(&mut self, tag: &str) -> Option<String> {
+        if let Some(new) = self.sources.get(tag) {
+            return Some(new.clone());
+        }
+        let s = self.from.sources.iter().find(|s| s.tag == tag)?;
+        let ours = &mut self.doc.sources;
+        let new = match ours.iter().find(|x| x.tag == tag) {
+            Some(x) if self.here || x == s => tag.to_string(),
+            // As Manage Sources makes a tag that is taken: Smi20, Smi201…
+            Some(_) => (1u32..).map(|n| format!("{tag}{n}")).find(|t| ours.iter().all(|x| x.tag != *t))?,
+            None => tag.to_string(),
+        };
+        if ours.iter().all(|x| x.tag != new) {
+            ours.push(Source { tag: new.clone(), ..s.clone() });
+        }
+        self.sources.insert(tag.to_string(), new.clone());
+        Some(new)
+    }
 }
 
 impl Document {
@@ -781,6 +848,7 @@ impl Document {
             next_shape: 0,
             ranges: BTreeMap::new(),
             taken_ranges: BTreeSet::new(),
+            sources: BTreeMap::new(),
         };
         settle.blocks(frag.blocks.iter_mut());
         settle.blocks(frag.parts.values_mut().flat_map(|p| &mut p.blocks).map(Arc::make_mut));
@@ -799,6 +867,7 @@ impl Document {
             && c.parts.iter().all(|(id, p)| self.parts.get(id).is_some_and(|x| x.kind == p.kind))
             && c.comments.keys().all(|id| self.comments.contains_key(id))
             && c.revisions.keys().all(|i| (*i as usize) < self.revisions.len())
+            && c.sources.iter().all(|s| self.sources.iter().any(|x| x.tag == s.tag))
     }
 
     /// Take the pictures without bytes out of a fragment that carries nothing; how many.
@@ -1050,5 +1119,12 @@ mod tests {
         crate::edit::each_para(&b.parts[&2].blocks[0], 0, &mut |p| own.extend(p.objects.iter().cloned()));
         assert!(matches!(own[..], [InlineObject::NoteRef { id: 2, .. }, InlineObject::CommentStart { id: 1 }]), "{own:?}");
         assert_eq!(b.comments.values().map(|c| c.parent).collect::<Vec<_>>(), [Some(2), Some(1)]);
+    }
+
+    #[test]
+    fn the_tags_of_a_citation() {
+        let tags = |s: &str| cited_tags(s).into_iter().map(|(a, b)| s[a..b].to_string()).collect::<Vec<_>>();
+        assert_eq!(tags(" CITATION  Smi20 \\p 7 \\m Jon19 \\l 1033"), ["Smi20", "Jon19"]);
+        assert!(tags("PAGE Smi20").is_empty() && tags("CITATION").is_empty() && tags("").is_empty());
     }
 }
