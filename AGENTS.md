@@ -112,10 +112,15 @@ changing anything:** the rules below are the summary, not the whole.
   `typed_in` before the field is drawn, `typed_in_field` after. Never in egui's memory alone, nor delivered only by `lost_focus`: a
   press on the page selects something else at once, egui takes the keyboard from the field as the button comes up, and by then the
   field is another object's or is not drawn. A text goes to its place, selected or not, as its field loses the keyboard or is no longer
-  drawn, before any command that `mutates`, and before a close, a save and the copy at the end of the session. One nobody types in for
-  10 seconds goes too, for the recovery copy, in the same step to undo. While it waits, the document counts as changed. `Esc` puts back
-  what was there. A new field of this kind is a new `Place`. The boxes of the ribbon that apply with Enter alone (font, size, record
-  number) are not of this kind: left without Enter, they go back to what the document has.
+  drawn, and before a close, a save and the copy at the end of the session. One nobody types in for 10 seconds goes too, for the recovery
+  copy, in the same step to undo; a number does not, as half of one is another size. While it waits, the document counts as changed.
+  `Esc` puts back what was there, with no step left. A text the document refuses stays in its field. A new field of this kind is a new
+  `Place`. The boxes of the ribbon that apply with Enter alone (font, size, record number) are not of this kind: left without Enter, they
+  go back to what the document has.
+- **Nothing changes a document before it has what is typed in its fields**: a place is a position, and another change moves it.
+  `WordApp::execute` gives it before every command (Undo, Repeat and macros are `.pure()` and still change the document, so there is no list
+  of which). What goes to the `Session` without `execute` calls `give_typed` itself, and `every_way_around_execute_is_known` fails when
+  a new one appears. The draft also keeps the `rev` it was typed over: with another one it is not written, and the status bar shows the text.
 - **Whether a field still has the keyboard is `widgets::keeps_keyboard`**, never `Response::has_focus`: that one is false while another
   window of the system is in front, and a draft dropped then is a text lost. In a test with windows, `focus(id)` tells the one that had
   the focus that it lost it, as the system does.
@@ -126,8 +131,8 @@ changing anything:** the rules below are the summary, not the whole.
   given up (`Begun::from`, `back_to_the_field`); Find and Replace, whose place the question takes, comes back too. The rest are the field's,
   but for the ones egui erases with (`Ctrl+W`, `Ctrl+U`, `Ctrl+H`, `Ctrl+K`), which do that on a Mac alone. Over a dialog that only shows
   something (`closing::holds` says which) `Ctrl+W` closes as the window's button does; over the others it says why the document stays. A
-  save by its shortcut does not send the reply being typed (`CommentDrafts::replying`): it stays a draft in its field, in the recovery copy
-  and in what a close asks about.
+  save by its shortcut does not send the reply being typed (`CommentDrafts::replying`, with the window of its field): it stays a draft in
+  its field, in the recovery copy and in what a close asks about.
 - **Search (`Alt+Q`)** lists a command's whole name first, then what can run now, then the rest (`commands_for`); accents don't count.
 - **Files with a password opened together are asked about one after the other** (`locked_files`), one at a time in the whole app,
   whichever window asks. A file leaves the queue when it is answered (`password_answered`): "Save changes?", another dialog or the

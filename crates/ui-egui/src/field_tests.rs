@@ -295,6 +295,37 @@ fn esc_in_a_description_puts_back_the_one_before() {
     a.session.dirty = false;
     press(&ctx, &mut a, WINDOW, Key::Escape);
     assert_eq!((alt(&a, &pictures[0]).as_str(), a.session.dirty), ("", true));
+
+    // Also with more typed after the save; and a document changed elsewhere meanwhile does not end the text.
+    let ctx = backend();
+    let (mut a, pictures) = two_pictures(&ctx, Services::default());
+    click(&ctx, &mut a, WINDOW, alt_field(true));
+    for typed in ["tea", " pot"] {
+        type_in(&ctx, &mut a, WINDOW, typed);
+        a.pause_typing();
+        frames(&ctx, &mut a, 2);
+        assert!(std::mem::take(&mut a.session.dirty), "{typed}");
+    }
+    a.session.dirty = true;
+    assert_eq!(alt(&a, &pictures[0]), "tea pot");
+    press(&ctx, &mut a, WINDOW, Key::Escape);
+    assert_eq!((alt(&a, &pictures[0]).as_str(), a.session.dirty), ("", true));
+}
+
+/// A document that something else changes between two letters, after the first ones went in: the rest goes in too.
+#[test]
+fn a_description_goes_on_after_another_change() {
+    let ctx = backend();
+    let (mut a, pictures) = two_pictures(&ctx, Services::default());
+    click(&ctx, &mut a, WINDOW, alt_field(true));
+    type_in(&ctx, &mut a, WINDOW, "tea");
+    a.execute("select.range", json!({"anchor": a.session.sel.anchor.clone(), "focus": a.session.sel.focus.clone()})).unwrap();
+    a.session.touch();
+    frames(&ctx, &mut a, 2);
+    type_in(&ctx, &mut a, WINDOW, " pot");
+    press(&ctx, &mut a, WINDOW, Key::Tab);
+    frames(&ctx, &mut a, 2);
+    assert_eq!(alt(&a, &pictures[0]), "tea pot", "{:?}", a.status_msg);
 }
 
 /// The descriptions of the objects of the document, in order.
@@ -502,6 +533,8 @@ fn what_is_typed_counts_for_who_works_on_another_document() {
         said
     };
     let (mut a, typed) = begun();
+    a.execute("text.insert", json!({"text": "Another"})).unwrap();
+    assert!(a.field_drafts.wait(typed), "nothing was done to that one");
     drop(ask(&mut a, json!({"doc": typed, "command": "text.newParagraph"})));
     assert_eq!(of(&mut a, typed), ["A box"]);
 
@@ -516,6 +549,16 @@ fn what_is_typed_counts_for_who_works_on_another_document() {
     a.windows.single();
     a.handle_request(&json!({"close": true, "document": typed}));
     assert!(a.session.is_open(typed), "a request closed it with the text in the field");
+
+    // It refuses the text, which stays in the field.
+    a.session.with_document(typed, |s| s.doc.settings.protection = Some("readOnly".into())).unwrap();
+    drop(ask(&mut a, json!({"doc": typed, "command": "file.close"})));
+    assert!(a.session.is_open(typed) && a.field_drafts.wait(typed), "an agent closed it with the text in the field");
+    // It closes all the same, by another way: the text goes with it, also where one window shows every document.
+    a.session.with_document(typed, |s| s.dirty = false).unwrap();
+    a.session.close_document(typed).unwrap();
+    a.give_paused(&ctx);
+    assert!(!a.field_drafts.wait(typed), "it waits for good");
 }
 
 /// The assistant's answer goes in after what is typed.
@@ -553,11 +596,17 @@ fn a_text_whose_document_changed_under_it_is_not_written_elsewhere() {
         if drawn {
             select(&mut a, &pictures[1]);
         }
-        frames(&ctx, &mut a, 3);
+        if drawn {
+            // The very next letter is of the field as it is now.
+            type_in(&ctx, &mut a, WINDOW, "x");
+            assert_eq!(typed(&a, In::Pane, &[pictures[1].clone(), pictures[0].clone()]), "x", "{what}");
+        } else {
+            frames(&ctx, &mut a, 3);
+        }
         assert_eq!(alts(&a), ["", ""], "{what}");
         let said = a.status_msg.clone().map(|(s, _)| s).unwrap_or_default();
         assert!(said.contains("The first"), "{what}: {said}");
-        assert!(!a.field_drafts.wait(a.session.document_id()), "{what}");
+        assert_eq!(a.field_drafts.wait(a.session.document_id()), drawn, "{what}");
     }
 }
 
@@ -643,6 +692,34 @@ fn a_document_in_two_windows_has_a_field_in_each() {
     }
 }
 
+/// The second window on a document closes with a size half typed in it, the document staying open in the other: it has the size.
+/// One that the document refuses goes with its field, and does not count as unsaved for good.
+#[test]
+fn a_window_that_closes_gives_what_is_typed_in_it() {
+    for refused in [false, true] {
+        let ctx = backend();
+        let (mut a, pictures) = two_pictures(&ctx, Services::default());
+        let was = size(&a, &pictures[0]);
+        a.run("view.newWindow", json!({})).unwrap();
+        frames(&ctx, &mut a, 3);
+        let second = a.active_viewport();
+        focus(second);
+        select(&mut a, &pictures[0]);
+        a.run("ui.tab", json!({"tab": "Picture Format"})).unwrap();
+        frames(&ctx, &mut a, 4);
+        click(&ctx, &mut a, second, field(second, Role::SpinButton, "W:"));
+        type_in(&ctx, &mut a, second, "2");
+        if refused {
+            a.session.doc.settings.protection = Some("readOnly".into());
+        }
+        super::tests::INFOS.with(|i| i.borrow_mut().entry(second).or_default().events.push(egui::ViewportEvent::Close));
+        frames(&ctx, &mut a, 4);
+        assert_eq!(a.window_count(), 1);
+        assert_eq!(size(&a, &pictures[0]) != was, !refused, "refused {refused}");
+        assert!(!a.field_drafts.wait(a.session.document_id()), "refused {refused}");
+    }
+}
+
 /// A text begun in each of two windows on the document: both go in, each where it is for.
 #[test]
 fn two_windows_on_a_document_do_not_lose_each_others_text() {
@@ -684,6 +761,24 @@ fn a_macro_has_a_description_only_where_it_finds_the_picture() {
         a.run("tools.macros", json!({"run": "m"})).unwrap();
         assert_eq!(alt(&a, &pictures[1]), if elsewhere { "" } else { "A blue square" });
     }
+}
+
+/// Esc after the pause, with a macro being recorded: the macro takes the text back too.
+#[test]
+fn a_macro_takes_back_what_esc_does() {
+    let ctx = backend();
+    let (mut a, pictures) = two_pictures(&ctx, Services::default());
+    a.run("tools.recordMacro", json!({"name": "m"})).unwrap();
+    click(&ctx, &mut a, WINDOW, alt_field(true));
+    type_in(&ctx, &mut a, WINDOW, "tea");
+    a.pause_typing();
+    frames(&ctx, &mut a, 2);
+    press(&ctx, &mut a, WINDOW, Key::Escape);
+    frames(&ctx, &mut a, 2);
+    a.run("tools.recordMacro", json!({})).unwrap();
+    select(&mut a, &pictures[1]);
+    a.run("tools.macros", json!({"run": "m"})).unwrap();
+    assert_eq!(alts(&a), ["", ""]);
 }
 
 /// Half a reply in one of two windows on the document, the app's own list asking there where to save: the other window, with
@@ -1030,6 +1125,30 @@ fn a_paused_text_wakes_the_app() {
     frame(&ctx, &mut a);
     let asked = std::mem::take(&mut *waits.lock().unwrap());
     assert!(asked.iter().any(|s| (5.0..=10.0).contains(s)), "{asked:?}");
+}
+
+/// A text that the pause does not give does not keep the app awake: half a number, or one the document refused.
+#[test]
+fn a_text_that_stays_lets_the_app_rest() {
+    for number in [false, true] {
+        let ctx = backend();
+        let (mut a, _) = two_pictures(&ctx, Services::default());
+        click(&ctx, &mut a, WINDOW, if number { field(WINDOW, Role::SpinButton, "W:") } else { alt_field(true) });
+        type_in(&ctx, &mut a, WINDOW, "2");
+        if !number {
+            a.session.doc.settings.protection = Some("readOnly".into());
+        }
+        focus(ViewportId::from_hash_of("another program"));
+        a.pause_typing();
+        frames(&ctx, &mut a, 10);
+        assert!(a.field_drafts.wait(a.session.document_id()), "number {number}");
+        let waits = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let log = waits.clone();
+        ctx.set_request_repaint_callback(move |info| log.lock().unwrap().push(info.delay.as_secs_f64()));
+        frame(&ctx, &mut a);
+        let asked = std::mem::take(&mut *waits.lock().unwrap());
+        assert!(asked.iter().all(|s| *s > 0.01), "number {number}: {asked:?}");
+    }
 }
 
 /// A record typed and left without Enter is not there when the tab comes back.

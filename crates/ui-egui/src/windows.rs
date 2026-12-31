@@ -882,7 +882,7 @@ mod tests {
 
     thread_local! {
         /// What the test backend tells each viewport about itself (focus, close requests).
-        static INFOS: RefCell<ViewportIdMap<ViewportInfo>> = RefCell::new(ViewportIdMap::default());
+        pub(super) static INFOS: RefCell<ViewportIdMap<ViewportInfo>> = RefCell::new(ViewportIdMap::default());
         /// What each viewport last said to screen readers, when that is on.
         static NODES: RefCell<HashMap<ViewportId, Vec<(egui::accesskit::NodeId, egui::accesskit::Node)>>> = RefCell::new(HashMap::new());
         /// Input events for each viewport's next pass.

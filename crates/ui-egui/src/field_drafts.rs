@@ -250,8 +250,12 @@ impl FieldDrafts {
 
     /// Gives every text that waits for the active document of `session`, about to change.
     pub(crate) fn give_before(&mut self, session: &mut Session) {
-        let document = session.document_id();
-        self.give_those(session, |d| d.document == document);
+        self.give_for(session, Some(session.document_id()));
+    }
+
+    /// Gives every text that waits for `document`, or for any.
+    fn give_for(&mut self, session: &mut Session, document: Option<u64>) {
+        self.give_those(session, |d| document.is_none_or(|id| id == d.document));
     }
 }
 
@@ -366,7 +370,7 @@ impl WordApp {
     /// Gives every text that waits for `document` (`None`: for any) to it, before something that has to have them or that may
     /// change the document. A field that is still in use goes on, with the document having what is in it.
     pub(crate) fn give_typed(&mut self, document: Option<u64>) {
-        self.field_drafts.give_those(&mut self.session, |d| document.is_none_or(|id| id == d.document));
+        self.field_drafts.give_for(&mut self.session, document);
         self.say_about_fields();
     }
 

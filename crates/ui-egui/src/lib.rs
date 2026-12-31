@@ -1649,7 +1649,6 @@ impl WordApp {
         if self.held_by_a_dialog(closing::Close::App) {
             return false;
         }
-        self.give_typed(None);
         // What is in a field of a document that has nothing to save goes to it first: then it may have.
         if self.a_saved_document_has_a_field_in_use() && self.waits_for_a_field(closing::Close::App) {
             return false;
@@ -1859,7 +1858,6 @@ impl WordApp {
             return;
         }
         if req.get("close").is_some() {
-            self.give_typed(Some(document));
             if self.is_unsaved(document) {
                 log::warn!("not closing document {document}: it has unsaved changes");
             } else if let Err(e) = self.session.close_document(document) {
