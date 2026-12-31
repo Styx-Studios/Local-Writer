@@ -276,6 +276,24 @@ fn an_agent_is_told_about_a_refused_text() {
     std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
 }
 
+/// What a command answers names it, for scripts and agents: the status bar says it as a person would, whoever passes it on.
+#[test]
+fn the_status_bar_does_not_name_the_command_that_was_refused() {
+    let ctx = backend();
+    let (mut a, pictures) = two_pictures(&ctx, Services::default());
+    a.run("caret.docEnd", json!({})).unwrap();
+    a.run("text.newParagraph", json!({})).unwrap();
+    a.run("text.insert", json!({"text": "Free"})).unwrap();
+    protect(&mut a);
+    select(&mut a, &pictures[0]);
+    let e = a.run("object.altText", json!({"text": "A box"})).unwrap_err();
+    assert!(e.contains("object.altText"), "{e}");
+    let said = "The document is protected: only its editable regions can change.";
+    assert_eq!(a.status_msg.clone().unwrap().0, said, "the command's own word");
+    a.status(e);
+    assert_eq!(a.status_msg.clone().unwrap().0, said, "a dialog that passes it on");
+}
+
 /// The fields of a size whose command is not available are not either.
 #[test]
 fn the_sizes_of_a_document_that_only_reads_are_disabled() {

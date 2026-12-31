@@ -2263,7 +2263,10 @@ impl WordApp {
     }
 
     pub fn status(&mut self, s: impl Into<String>) {
-        self.status_msg = Some((s.into(), now_ms()));
+        let s = s.into();
+        // The dialogs pass on what a command answered, which names the command.
+        let s = if s.starts_with("not available: ") { said(&s) } else { s };
+        self.status_msg = Some((s, now_ms()));
     }
 
     /// Media key of the selected picture, if any.
