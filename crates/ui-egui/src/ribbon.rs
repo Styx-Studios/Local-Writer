@@ -641,23 +641,6 @@ fn edge_cue(ui: &mut Ui, rect: Rect, glyph: &str, hint: &str, t: &Tokens) -> boo
     resp.clicked()
 }
 
-/// Whether Esc just ended typing in a field (`r`, remembered under `id`). egui 0.36 keeps a
-/// `DragValue`'s typed text after Esc and applies it a frame later, when the field still counts as
-/// having just lost focus but Esc is no longer pressed: a change reported within two frames of the
-/// Esc is that late value, to be dropped so that Esc cancels as in Word.
-fn esc_cancelled(ui: &Ui, r: &egui::Response, id: egui::Id) -> bool {
-    let now = ui.ctx().cumulative_pass_nr();
-    let (focus_key, esc_key) = (id.with("focused"), id.with("esc"));
-    // Read outside `data_mut`: both lock the context.
-    let focused = r.has_focus();
-    let had_focus = ui.data(|d| d.get_temp::<bool>(focus_key)).unwrap_or(false);
-    ui.data_mut(|d| d.insert_temp(focus_key, focused));
-    if had_focus && !focused && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-        ui.data_mut(|d| d.insert_temp(esc_key, now));
-    }
-    ui.data(|d| d.get_temp::<u64>(esc_key)).is_some_and(|at| now.saturating_sub(at) <= 2)
-}
-
 fn stack(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing = vec2(1.0, 0.0);
@@ -2877,8 +2860,7 @@ fn picture_format(app: &mut WordApp, ui: &mut Ui) {
                     ));
                     // While typing, the field reports each keystroke as a change; only a new
                     // value (Enter, Tab, a click elsewhere, a drag) resizes, and Esc cancels.
-                    let cancelled = esc_cancelled(ui, &r, crate::dialogs::in_this_window(ui.ctx(), ("picture_size_field", key)));
-                    if r.changed() && v != was && !cancelled {
+                    if r.changed() && v != was {
                         if r.dragged() && !r.drag_started() {
                             app.session.join_next_undo();
                         }
