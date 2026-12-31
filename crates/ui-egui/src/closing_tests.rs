@@ -868,3 +868,42 @@ fn the_end_of_the_session_copies_the_comments_being_typed_and_sends_none() {
     crate::panes::flush_comment_drafts(&mut app).unwrap();
     assert_eq!(comments(&mut app), ["Answered in one", "First", "Typed in one"]);
 }
+
+/// In the narrowest window, the status bar says why the close was held with whole sentences, not with one cut in the middle.
+#[test]
+fn the_reason_of_a_held_close_is_whole_in_the_narrowest_window() {
+    for code in ["en", "pt-br", "es", "de", "fr"] {
+        let lang = crate::i18n::Lang::from_code(code).unwrap();
+        let mut a = app();
+        a.ui.language = code.into();
+        let ctx = egui::Context::default();
+        ctx.set_fonts(crate::theme::font_definitions(false, false));
+        let held = crate::i18n::tr(lang, HELD);
+        let mut drawn = Vec::new();
+        for n in 0..8 {
+            let input = egui::RawInput {
+                time: Some(f64::from(n) * 0.05),
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(760.0, 480.0))),
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| {
+                a.logic(&ctx.clone());
+                a.ui(ui);
+            });
+            out.textures_delta.clear();
+            if n == 3 {
+                a.hold_close(held);
+            }
+            // At the foot of the window: the other notice is at the top.
+            let foot = |s: &egui::epaint::ClippedShape| match &s.shape {
+                egui::Shape::Text(t) if t.pos.y > 440.0 => Some(t.galley.job.text.clone()),
+                _ => None,
+            };
+            drawn = out.shapes.iter().filter_map(foot).collect();
+        }
+        crate::i18n::set_current(crate::i18n::Lang::EN);
+        let first: String = held.chars().take(12).collect();
+        let shown = drawn.iter().find(|t| t.starts_with(&first)).unwrap_or_else(|| panic!("{code}: not on the status bar: {drawn:?}"));
+        assert!(held.starts_with(shown.as_str()) && shown.ends_with('.'), "{code}: {shown}");
+    }
+}

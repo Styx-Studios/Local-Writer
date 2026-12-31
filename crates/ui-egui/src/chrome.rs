@@ -756,7 +756,11 @@ pub fn status_bar(app: &mut WordApp, ui: &mut Ui) {
                     let track = TypeRung::Caption.tracking();
                     // The room the message has: what is left between here and the controls.
                     let room = controls_left - ui.spacing().item_spacing.x - msg_at.x;
-                    let msg_shown = fit_text(ui.painter(), msg, &font, track, t.accent_text, room);
+                    let fits = |text: &str| text_width(ui.painter(), text, &font, track, t.accent_text) <= room;
+                    let msg_shown = match whole_sentences(msg, fits) {
+                        Some(whole) => whole.to_string(),
+                        None => fit_text(ui.painter(), msg, &font, track, t.accent_text, room),
+                    };
                     if !msg_shown.is_empty() {
                         let w = text_width(ui.painter(), &msg_shown, &font, track, t.accent_text);
                         let rect = Rect::from_min_size(msg_at, vec2(w + 1.0, TypeRung::Caption.line_height()));
@@ -771,6 +775,19 @@ pub fn status_bar(app: &mut WordApp, ui: &mut Ui) {
                 }
             });
         });
+}
+
+/// As many of the first sentences of `msg` as `fits` allows: a reason that is read whole says more than one that is cut in the
+/// middle of the advice after it. `None` when not even the first one does.
+fn whole_sentences(msg: &str, fits: impl Fn(&str) -> bool) -> Option<&str> {
+    let ends = msg.char_indices().filter_map(|(i, c)| {
+        let end = i + c.len_utf8();
+        let after = msg.get(end..)?;
+        (c == '。' || (matches!(c, '.' | '!' | '?') && (after.is_empty() || after.starts_with(' ')))).then_some(end)
+    });
+    let mut ends: Vec<usize> = ends.chain([msg.len()]).collect();
+    ends.dedup();
+    ends.into_iter().rev().filter_map(|end| msg.get(..end)).find(|part| !part.is_empty() && fits(part))
 }
 
 /// How long a message stays on the status bar, in milliseconds.
@@ -856,6 +873,18 @@ mod tests {
         let button = |pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
         frame(ctx, n, vec![egui::Event::PointerMoved(pos), button(true)], a);
         frame(ctx, n, vec![button(false)], a);
+    }
+
+    /// The advice of a message that does not fit goes whole, sentence by sentence, and what is left is not cut.
+    #[test]
+    fn a_message_too_long_keeps_its_first_sentences() {
+        let held = "Something is still being edited. Finish or cancel it, then close.";
+        let within = |n: usize| move |text: &str| text.chars().count() <= n;
+        assert_eq!(whole_sentences(held, within(80)), Some(held));
+        assert_eq!(whole_sentences(held, within(60)), Some("Something is still being edited."));
+        assert_eq!(whole_sentences(held, within(20)), None);
+        assert_eq!(whole_sentences("編集中です。終えてから閉じてください。", within(10)), Some("編集中です。"));
+        assert_eq!(whole_sentences("Couldn't open report.docx: access denied", within(30)), None, "a name is no sentence");
     }
 
     /// #701: the arrow beside Undo lists the session's undo steps, newest first; clicking the third
