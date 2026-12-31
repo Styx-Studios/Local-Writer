@@ -3531,12 +3531,22 @@ pub(crate) fn said(e: &str) -> String {
 
 /// A text that the document refused, with the name of its field and the reason. A long text is known by its beginning.
 pub(crate) fn refused_line(field: &str, text: &str, why: &str) -> String {
+    i18n::fmt(tl!("{field}: “{text}”. {why}"), &[("field", field), ("text", &beginning(text)), ("why", why)])
+}
+
+/// A text that the document refused and that is in no field any more. The status bar of a narrow window has room for a few
+/// words: they are what was typed, and the reason goes after them.
+pub(crate) fn not_kept_line(field: &str, text: &str) -> String {
+    i18n::fmt(tl!("Not kept: “{text}” ({field})."), &[("field", field), ("text", &beginning(text))])
+}
+
+fn beginning(text: &str) -> String {
     const SHOWN: usize = 200;
     let mut shown: String = text.trim_end().chars().take(SHOWN).collect();
     if text.trim_end().chars().count() > SHOWN {
         shown.push('…');
     }
-    i18n::fmt(tl!("{field}: “{text}”. {why}"), &[("field", field), ("text", &shown), ("why", why)])
+    shown
 }
 
 /// Commands that export, print, send or replace the document: comment text still being typed is

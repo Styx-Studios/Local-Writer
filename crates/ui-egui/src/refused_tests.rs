@@ -174,7 +174,7 @@ fn every_answer_about_a_refused_text_is_followed() {
                 assert_eq!(closed, answer != "Cancel", "{what}: {:?}", a.status_msg);
                 assert_eq!(std::fs::read(&path).unwrap() == b"as it was", !(dirty && answer == "Save"), "{what}: the file");
                 let said = a.status_msg.clone().map(|(s, _)| s).unwrap_or_default();
-                assert!(!said.contains("it was not kept"), "{what}: the question told of it already");
+                assert!(!said.contains("Not kept"), "{what}: the question told of it already");
                 if answer == "Cancel" {
                     assert!(a.field_drafts.wait(a.session.document_id()), "{what}: the text is gone");
                     if of == Of::Description {
@@ -282,9 +282,8 @@ fn a_refused_text_in_one_of_two_windows() {
             frames(&ctx, &mut a, 4);
             assert_eq!((a.window_count(), prompt(&a)), (1, None));
             let said = a.status_msg.clone().unwrap().0;
-            // The bar has room for the first sentences alone: they say which text, and the reason comes once, after them.
-            assert!(said.starts_with("The document did not accept this text, and it was not kept: ") && said.contains("“A box”"), "{said}");
-            assert_eq!(said.matches("only its editable regions can change").count(), 1, "{said}");
+            // The bar has room for a few words alone: they say which text, and the reason comes once, after them.
+            assert_eq!(said, "Not kept: “A box” (Alt text). The document is protected: only its editable regions can change.");
             assert!(!a.has_unsaved_documents());
         }
         std::fs::remove_dir_all(path.parent().unwrap()).unwrap();

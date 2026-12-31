@@ -2141,7 +2141,7 @@
 	This document is protected with a password.	Este documento está protegido por senha.
 	The document changed before what you typed in a field could be kept. You had typed: {text}	O documento mudou antes de guardar o que foi digitado em um campo. O texto era: {text}
 	The document did not accept this text, and it will not be saved:	O documento não aceitou este texto, e ele não será salvo:
-	The document did not accept this text, and it was not kept:	O documento não aceitou este texto, e ele não foi guardado:
+	Not kept: “{text}” ({field}).	Não foi guardado: “{text}” ({field}).
 	The document is protected: only its editable regions can change.	O documento está protegido: só as regiões editáveis podem mudar.
 	The document is protected and cannot be changed.	O documento está protegido e não pode ser alterado.
 	The document is protected: only comments can be added.	O documento está protegido: só é possível adicionar comentários.

@@ -433,16 +433,17 @@ impl WordApp {
         self.field_drafts.give_those(&mut self.session, left);
         // Its window closed and the document is still open: there is no field to keep a refused text in.
         let session = &self.session;
-        let dropped: Vec<String> = self
-            .field_drafts
-            .texts
-            .iter()
-            .filter(|d| gone(d) && d.waits() && session.is_open(d.document))
-            .filter_map(|d| Some(crate::refused_line(d.place.name(), &d.text, d.refused.as_ref()?)))
-            .collect();
+        let (mut dropped, mut reasons) = (Vec::new(), Vec::new());
+        for draft in self.field_drafts.texts.iter().filter(|d| gone(d) && d.waits() && session.is_open(d.document)) {
+            let Some(why) = &draft.refused else { continue };
+            dropped.push(crate::not_kept_line(draft.place.name(), &draft.text));
+            if !reasons.contains(why) {
+                reasons.push(why.clone());
+            }
+        }
         if !dropped.is_empty() {
-            let heading = tl!("The document did not accept this text, and it was not kept:");
-            self.field_drafts.say(format!("{heading} {}", dropped.join(" ")), true);
+            dropped.append(&mut reasons);
+            self.field_drafts.say(dropped.join(" "), true);
         }
         let before = self.field_drafts.texts.len();
         self.field_drafts.texts.retain(|d| !left(d) || (d.waits() && !gone(d)));

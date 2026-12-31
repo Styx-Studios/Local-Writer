@@ -876,36 +876,57 @@ fn the_end_of_the_session_copies_the_comments_being_typed_and_sends_none() {
 fn the_reason_of_a_held_close_is_whole_in_the_narrowest_window() {
     for code in ["en", "pt-br", "es", "de", "fr"] {
         let lang = crate::i18n::Lang::from_code(code).unwrap();
-        let mut a = app();
-        a.ui.language = code.into();
-        let ctx = egui::Context::default();
-        ctx.set_fonts(crate::theme::font_definitions(false, false));
         let held = crate::i18n::tr(lang, HELD);
-        let mut drawn = Vec::new();
-        for n in 0..8 {
-            let input = egui::RawInput {
-                time: Some(f64::from(n) * 0.05),
-                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(760.0, 480.0))),
-                ..Default::default()
-            };
-            let mut out = ctx.run_ui(input, |ui| {
-                a.logic(&ctx.clone());
-                a.ui(ui);
-            });
-            out.textures_delta.clear();
-            if n == 3 {
-                a.hold_close(held);
-            }
-            // At the foot of the window: the other notice is at the top.
-            let foot = |s: &egui::epaint::ClippedShape| match &s.shape {
-                egui::Shape::Text(t) if t.pos.y > 440.0 => Some(t.galley.job.text.clone()),
-                _ => None,
-            };
-            drawn = out.shapes.iter().filter_map(foot).collect();
-        }
-        crate::i18n::set_current(crate::i18n::Lang::EN);
+        let drawn = foot_of_the_narrowest_window(code, |a| {
+            a.hold_close(held);
+        });
         let first: String = held.chars().take(12).collect();
         let shown = drawn.iter().find(|t| t.starts_with(&first)).unwrap_or_else(|| panic!("{code}: not on the status bar: {drawn:?}"));
         assert!(held.starts_with(shown.as_str()) && shown.ends_with('.'), "{code}: {shown}");
     }
+}
+
+/// A refused text whose window closed is nowhere else: the narrowest window shows the text, whatever else does not fit.
+#[test]
+fn a_text_not_kept_is_read_in_the_narrowest_window() {
+    for code in ["en", "pt-br", "es", "de", "fr", "it", "nl"] {
+        for typed in ["A red box", "A red box on a table, seen from the left, with its lid open and nothing in it"] {
+            let drawn = foot_of_the_narrowest_window(code, |a| {
+                let line = crate::not_kept_line(tl!("Alt text"), typed);
+                a.status(format!("{line} {}", tl!("The document is protected: only its editable regions can change.")));
+            });
+            assert!(drawn.iter().any(|t| t.contains("A red box")), "{code}: {drawn:?}");
+        }
+    }
+}
+
+/// What the foot of the narrowest window shows after `say`, in the language `code`. The other notice is at the top.
+fn foot_of_the_narrowest_window(code: &str, say: impl Fn(&mut WordApp)) -> Vec<String> {
+    let mut a = app();
+    a.ui.language = code.into();
+    let ctx = egui::Context::default();
+    ctx.set_fonts(crate::theme::font_definitions(false, false));
+    let mut drawn = Vec::new();
+    for n in 0..8 {
+        let input = egui::RawInput {
+            time: Some(f64::from(n) * 0.05),
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(760.0, 480.0))),
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| {
+            a.logic(&ctx.clone());
+            a.ui(ui);
+        });
+        out.textures_delta.clear();
+        if n == 3 {
+            say(&mut a);
+        }
+        let foot = |s: &egui::epaint::ClippedShape| match &s.shape {
+            egui::Shape::Text(t) if t.pos.y > 440.0 => Some(t.galley.job.text.clone()),
+            _ => None,
+        };
+        drawn = out.shapes.iter().filter_map(foot).collect();
+    }
+    crate::i18n::set_current(crate::i18n::Lang::EN);
+    drawn
 }
