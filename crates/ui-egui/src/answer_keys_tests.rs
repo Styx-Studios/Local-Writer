@@ -698,6 +698,30 @@ fn button_and_question(ctx: &Context, events: Vec<Event>, asks: Option<bool>) ->
     did
 }
 
+/// Two files with a password, opened together: each password is typed as its question comes up, with no click.
+#[test]
+fn two_passwords_are_typed_one_after_the_other() {
+    let folder = Folder::new();
+    let mut h = harness("Mine.");
+    let names = ["one", "two"];
+    for name in names {
+        let path = folder.0.join(format!("{name}.docx"));
+        let mut s = Session::new(Document::from_text(name));
+        s.run("file.save", &json!({"path": path.to_string_lossy(), "password": "sesame"})).unwrap();
+        run(&mut h, "file.open", json!({"path": path.to_string_lossy()}));
+    }
+    h.run_steps(4);
+    for name in names {
+        let asked = matches!(&h.state().dialog, Some(Dialog::Password { name: file, .. }) if file.starts_with(name));
+        assert!(asked, "{name} is not asked about: {:?}", dialog(&h));
+        typed(&mut h, Key::S, "sesame");
+        press(&mut h, Key::Enter);
+        h.run_steps(2);
+        assert_eq!(body(&h).trim(), name, "the password did not reach its question");
+    }
+    assert_eq!(dialog(&h), None);
+}
+
 /// The Enter that opened a question is nobody's after that, and the button it was on has not the keyboard any more: the
 /// next one is the question's.
 #[test]

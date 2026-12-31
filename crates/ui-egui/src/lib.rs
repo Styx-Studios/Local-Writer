@@ -721,7 +721,8 @@ pub struct WordApp {
     /// between, such as an Undo, starts a new one).
     pub(crate) info_editing: Option<(&'static str, u64)>,
     recovery_seen: bool,
-    /// The files that wait to ask for their password, by name with what opens them: one is asked about at a time.
+    /// The files that wait for their password, by name with what opens them. The first is the one asked about, and stays here
+    /// until it is answered: whatever takes its dialog away, it is asked about again.
     locked_files: std::collections::VecDeque<(String, Value)>,
     /// The copies found at the start were looked at, once.
     recovery_told: bool,
@@ -1449,9 +1450,12 @@ impl WordApp {
             let name = std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| path.to_string());
             let file = (name, params);
             // Opened again while it waits, it is asked about once.
-            let asked = matches!(&self.dialog, Some(dialogs::Dialog::Password { name, params, .. }) if *name == file.0 && *params == file.1);
-            if !asked && !self.locked_files.contains(&file) {
+            if !self.locked_files.contains(&file) {
                 self.locked_files.push_back(file);
+            }
+            // The question may be up in a window behind this one.
+            if let Some(window) = self.window_asking_for_a_password() {
+                self.show_window(window);
             }
             self.ask_for_a_password();
             return Ok(json!({"pending": "password"}));
@@ -1460,23 +1464,27 @@ impl WordApp {
     }
 
     /// Asks for the password of the next file that waits for one, unless something else is asked: several files can be opened
-    /// at once, and a dialog may be open as they are.
+    /// at once, and a dialog may be open as they are. One password at a time in the whole app, whichever window asks.
     fn ask_for_a_password(&mut self) {
         if self.dialog.is_none()
             && self.colors.is_none()
             && !self.file_dialog_open()
             && !self.quit_requested
-            && let Some((name, params)) = self.locked_files.pop_front()
+            && self.window_asking_for_a_password().is_none()
+            && let Some((name, params)) = self.locked_files.front().cloned()
         {
             self.dialog = Some(dialogs::Dialog::Password { name, params, password: Default::default(), message: String::new() });
         }
     }
 
-    /// Another document takes the window, and its dialog goes. The file that a password was asked for is asked about again.
-    pub(crate) fn drop_dialog(&mut self) {
-        if let Some(dialogs::Dialog::Password { name, params, .. }) = self.dialog.take() {
-            self.locked_files.push_front((name, params));
-        }
+    /// The window other than the drawn one that asks for a password.
+    fn window_asking_for_a_password(&self) -> Option<u64> {
+        self.windows.other_with(|w| matches!(w.dialog, Some(dialogs::Dialog::Password { .. })))
+    }
+
+    /// The question about the password of a file was answered: the file opened, or the person gave it up.
+    pub(crate) fn password_answered(&mut self, name: &str, params: &Value) {
+        self.locked_files.retain(|(n, p)| n != name || p != params);
     }
 
     /// Save before New/Open/Close (and the mailings that replace the document): true once the
@@ -1913,7 +1921,9 @@ impl WordApp {
                 json!({"dialog": self.dialog.as_ref().map(|d| d.name())})
             }
             "ui.closeDialog" => {
-                self.dialog = None;
+                if let Some(dialogs::Dialog::Password { name, params, .. }) = self.dialog.take() {
+                    self.password_answered(&name, &params);
+                }
                 self.colors = None;
                 json!({})
             }
@@ -2703,7 +2713,7 @@ impl WordApp {
         }
         if self.session.document_id() != before {
             self.autosave_path = None;
-            self.drop_dialog();
+            self.dialog = None;
             self.ui.backstage = false;
             self.canvas.want_focus = true;
         }
@@ -6199,13 +6209,35 @@ mod tests {
             frame(&mut a);
             assert!(body_text(&a).contains("Signed contract"));
             assert_eq!(asked(&a).as_deref(), Some("one.docx"), "after {dialog:?}");
-            a.dialog = None;
+            a.run("ui.closeDialog", json!({})).unwrap();
             frame(&mut a);
             assert_eq!(asked(&a).as_deref(), Some("two.docx"), "after {dialog:?}");
-            a.dialog = None;
+            a.run("ui.closeDialog", json!({})).unwrap();
             frame(&mut a);
             assert!(a.dialog.is_none(), "nothing waits any more");
         }
+
+        // What takes the place of the question, "Save changes?" or a dialog, does not take its turn.
+        let mut a = typed();
+        for name in ["one.docx", "two.docx"] {
+            a.run("file.open", json!({"path": dir.join(name).to_string_lossy()})).unwrap();
+        }
+        assert_eq!(asked(&a).as_deref(), Some("one.docx"));
+        a.run("file.close", json!({})).unwrap();
+        frame(&mut a);
+        assert_eq!(prompt(&a), Some("saveChanges"));
+        a.run("ui.saveChanges", json!({"answer": "cancel"})).unwrap();
+        frame(&mut a);
+        assert_eq!(asked(&a).as_deref(), Some("one.docx"), "after a close that was cancelled");
+        a.run("ui.dialog", json!({"name": "paragraph"})).unwrap();
+        frame(&mut a);
+        assert_eq!(prompt(&a), Some("paragraph"));
+        a.run("ui.closeDialog", json!({})).unwrap();
+        frame(&mut a);
+        assert_eq!(asked(&a).as_deref(), Some("one.docx"), "after another dialog");
+        a.run("ui.closeDialog", json!({})).unwrap();
+        frame(&mut a);
+        assert_eq!(asked(&a).as_deref(), Some("two.docx"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

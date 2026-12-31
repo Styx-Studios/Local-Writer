@@ -1846,9 +1846,11 @@ pub fn show(app: &mut WordApp, ctx: &egui::Context) {
     };
     let id = egui::Id::unique(("dialog", title));
     app.begun.see(ctx, id, &d);
-    // "Save changes?" about another document, or back with what went wrong, is another question in the same place.
+    // "Save changes?" about another document, or back with what went wrong, is another question in the same place, and so is
+    // the password of another file.
     let why = match &d {
         Dialog::SaveChanges { message, .. } => message.as_str(),
+        Dialog::Password { name, .. } => name.as_str(),
         _ => "",
     };
     let question = id.with((app.windows.shown(), app.session.document_id(), why));
@@ -1884,9 +1886,15 @@ pub fn show(app: &mut WordApp, ctx: &egui::Context) {
         close |= crate::window_close::show(ctx, &shown.response, &Tokens::get(ctx));
     }
     if close {
-        // The one this answer opened, if any, has yet to take the keyboard.
-        let given = dialog_given_key(ctx);
-        ctx.data_mut(|d| d.remove::<egui::Id>(given));
+        if let Dialog::Password { name, params, .. } = &d {
+            app.password_answered(name, params);
+        }
+        // The one that comes after it, if any, has yet to take the keyboard.
+        let (given, focused) = (dialog_given_key(ctx), dialog_focused_key(ctx));
+        ctx.data_mut(|d| {
+            d.remove::<egui::Id>(given);
+            d.remove::<Vec<egui::Id>>(focused);
+        });
         app.canvas.want_focus |= app.dialog.is_none();
     } else {
         app.dialog = Some(d);

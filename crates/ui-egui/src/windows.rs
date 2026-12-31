@@ -1146,6 +1146,58 @@ mod tests {
         path
     }
 
+    /// One password is asked for at a time in the whole app: another window does not ask for the next one, opening a file
+    /// brings the question forward, and the turn outlives the window that asked.
+    #[test]
+    fn one_password_is_asked_for_at_a_time() {
+        let asked = |a: &WordApp| match &a.dialog {
+            Some(crate::dialogs::Dialog::Password { name, .. }) => Some(name.clone()),
+            _ => None,
+        };
+        let files = ["asked-one", "asked-two"].map(|name| {
+            let path = docx_on_disk(name, name);
+            let mut s = Session::new(localwriter_doc::Document::from_text(name));
+            s.run("file.save", &json!({"path": path.to_string_lossy(), "password": "sesame"})).unwrap();
+            path
+        });
+        let ctx = backend();
+        let mut a = app("First");
+        let first = a.windows.shown();
+        frames(&ctx, &mut a, 2);
+        a.run("file.new", json!({})).unwrap();
+        frames(&ctx, &mut a, 2);
+        let (child, second) = (a.active_viewport(), a.windows.shown());
+        focus(child);
+        frames(&ctx, &mut a, 2);
+        for path in &files {
+            a.run("file.open", json!({"path": path.to_string_lossy()})).unwrap();
+        }
+        frames(&ctx, &mut a, 2);
+        assert_eq!((a.windows.shown(), asked(&a).as_deref()), (second, Some("asked-one.docx")));
+
+        focus(ViewportId::ROOT);
+        frames(&ctx, &mut a, 3);
+        assert_eq!((a.windows.shown(), prompt(&a)), (first, None), "the other window asks already");
+        a.run("file.open", json!({"path": files[1].to_string_lossy()})).unwrap();
+        assert_eq!((a.windows.shown(), asked(&a).as_deref()), (second, Some("asked-one.docx")), "the question comes forward");
+        focus(child);
+        frames(&ctx, &mut a, 2);
+
+        a.close_window(second);
+        focus(ViewportId::ROOT);
+        frames(&ctx, &mut a, 4);
+        assert_eq!((a.window_count(), a.windows.shown()), (1, first));
+        assert_eq!(asked(&a).as_deref(), Some("asked-one.docx"), "its turn went with the window");
+        for next in [Some("asked-two.docx"), None] {
+            a.run("ui.closeDialog", json!({})).unwrap();
+            frames(&ctx, &mut a, 2);
+            assert_eq!(asked(&a).as_deref(), next);
+        }
+        for path in files {
+            let _ = std::fs::remove_dir_all(path.parent().unwrap());
+        }
+    }
+
     /// Open of a file a window already shows brings that window to the front; Open with only an
     /// untouched blank document open replaces it in its own window.
     #[test]
