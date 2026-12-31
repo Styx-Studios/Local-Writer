@@ -664,7 +664,7 @@ fn info_page(app: &mut WordApp, ui: &mut Ui) {
                 if r.changed() {
                     edited = Some(l);
                 }
-                if r.has_focus() {
+                if crate::widgets::keeps_keyboard(&r) {
                     focused = Some(l);
                 }
                 ui.end_row();

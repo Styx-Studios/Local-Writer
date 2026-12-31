@@ -1742,6 +1742,28 @@ mod tests {
         assert_eq!((prompt(&a), a.has_document()), (None, false), "Enter was not Don't Save");
     }
 
+    /// A property half typed on File › Info as the window goes behind another: the whole of it is one step to undo.
+    #[test]
+    fn a_property_typed_with_a_visit_elsewhere_is_one_step_to_undo() {
+        let ctx = backend();
+        ctx.enable_accesskit();
+        let root = ViewportId::ROOT;
+        let mut a = app("First");
+        a.run("ui.backstage", json!({"value": true, "page": "info"})).unwrap();
+        focus(root);
+        frames(&ctx, &mut a, 4);
+        let undo = a.session.undo_depth();
+        click(&ctx, &mut a, root, field(root, egui::accesskit::Role::TextInput, "Title"));
+        type_in(&ctx, &mut a, root, "My");
+        focus(ViewportId::from_hash_of("another program"));
+        frames(&ctx, &mut a, 3);
+        focus(root);
+        frames(&ctx, &mut a, 3);
+        type_in(&ctx, &mut a, root, " book");
+        assert_eq!(a.session.doc.core.title, "My book");
+        assert_eq!(a.session.undo_depth(), undo + 1);
+    }
+
     /// The position of a tab stop half typed as another window comes in front: the rows go back into order only when it is
     /// finished, so the rest goes to the same stop, and the other one stays where it was.
     #[test]
