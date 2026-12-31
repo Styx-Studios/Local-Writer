@@ -21,7 +21,7 @@ use crate::graphic::Embedded;
 use crate::numbering::{AbstractNum, Num, Numbering};
 use crate::refs::{Refs, walk};
 use crate::styles::Style;
-use crate::{Block, Comment, Document, Part, PartKind, free_id};
+use crate::{Block, Comment, Document, Part, PartKind, Revision, free_id};
 
 /// Which document this is, for as long as the program runs. Clones keep it: an undo step and a
 /// saved version are the same document at another time. It is not part of the content: never
@@ -61,6 +61,8 @@ pub struct Carried {
     parts: BTreeMap<u32, Part>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     comments: BTreeMap<u32, Comment>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    revisions: BTreeMap<u32, Revision>,
 }
 
 impl Carried {
@@ -80,7 +82,7 @@ impl Carried {
             b.iter().all(|(k, v)| a.get(k).is_none_or(|x| x == v))
         }
         // Every field is listed, so a new one does not build until it is joined here too.
-        let Carried { media, passthrough, numbering, styles, parts, comments } = other;
+        let Carried { media, passthrough, numbering, styles, parts, comments, revisions } = other;
         let manifest = |c: &Carried| c.passthrough.get(EMBEDDED_PARTS).map(|m| EmbeddedManifest::parse(m)).unwrap_or_default().parts;
         let (mut ours, theirs) = (manifest(self), manifest(other));
         let mut kept = passthrough.clone();
@@ -94,7 +96,8 @@ impl Carried {
             && agree(&nums(&self.numbering), &nums(numbering))
             && agree(&self.styles, styles)
             && agree(&self.parts, parts)
-            && agree(&self.comments, comments);
+            && agree(&self.comments, comments)
+            && agree(&self.revisions, revisions);
         if !fits {
             return false;
         }
@@ -110,6 +113,7 @@ impl Carried {
         self.styles.extend(styles.clone());
         self.parts.extend(parts.clone());
         self.comments.extend(comments.clone());
+        self.revisions.extend(revisions.clone());
         true
     }
 }
@@ -249,6 +253,13 @@ impl Refs for Take<'_> {
         }
         true
     }
+    fn revision(&mut self, index: &mut Option<u32>) {
+        if let Some(i) = *index
+            && let Some(r) = self.doc.revisions.get(i as usize)
+        {
+            self.got.revisions.entry(i).or_insert_with(|| r.clone());
+        }
+    }
 }
 
 /// The ids of the lists and of the definitions they show.
@@ -299,6 +310,7 @@ struct Settle<'a> {
     new_stories: Vec<u32>,
     in_story: bool,
     comments: BTreeMap<u32, u32>,
+    revisions: BTreeMap<u32, u32>,
 }
 
 impl Settle<'_> {
@@ -606,6 +618,25 @@ impl Refs for Settle<'_> {
         }
         true
     }
+    fn revision(&mut self, index: &mut Option<u32>) {
+        let Some(i) = *index else { return };
+        if self.here && (i as usize) < self.doc.revisions.len() {
+            return;
+        }
+        if let Some(new) = self.revisions.get(&i) {
+            *index = Some(*new);
+            return;
+        }
+        let new = self.from.revisions.get(&i).and_then(|r| {
+            let new = u32::try_from(self.doc.revisions.len()).ok()?;
+            // One end of a move: the other end is in the source, and the name may be another
+            // move's here.
+            self.doc.revisions.push(Revision { move_name: None, ..r.clone() });
+            self.revisions.insert(i, new);
+            Some(new)
+        });
+        *index = new;
+    }
 }
 
 impl Document {
@@ -689,6 +720,7 @@ impl Document {
             new_stories: Vec::new(),
             in_story: false,
             comments: BTreeMap::new(),
+            revisions: BTreeMap::new(),
         };
         settle.blocks(frag.blocks.iter_mut());
         settle.blocks(frag.parts.values_mut().flat_map(|p| &mut p.blocks).map(Arc::make_mut));
@@ -706,6 +738,7 @@ impl Document {
             && c.styles.keys().all(|id| self.styles.get(id).is_some())
             && c.parts.iter().all(|(id, p)| self.parts.get(id).is_some_and(|x| x.kind == p.kind))
             && c.comments.keys().all(|id| self.comments.contains_key(id))
+            && c.revisions.keys().all(|i| (*i as usize) < self.revisions.len())
     }
 
     /// Take the pictures without bytes out of a fragment that carries nothing; how many.

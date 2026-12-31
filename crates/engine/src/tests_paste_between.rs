@@ -10,9 +10,9 @@ use localwriter_doc::connector::ShapeExtra;
 use localwriter_doc::graphic::{Embedded, EmbeddedRef, Graphic, GraphicItem};
 use localwriter_doc::numbering::ListKind;
 use localwriter_doc::para::{GroupChild, NoteKind, ShapeKind};
-use localwriter_doc::props::{CharProps, NumRef, ParaProps};
+use localwriter_doc::props::{CharProps, NumChange, NumRef, ParaProps, PropChange};
 use localwriter_doc::styles::{Style, StyleKind};
-use localwriter_doc::{Block, Comment, Document, InlineObject, Paragraph, PartKind, Pos, StoryRef, Table, para_block};
+use localwriter_doc::{Block, Comment, Document, InlineObject, Paragraph, PartKind, Pos, Revision, RevisionKind, StoryRef, Table, para_block};
 use serde_json::{Value, json};
 
 use crate::{Selection, Session};
@@ -730,4 +730,79 @@ fn a_comment_comes_with_its_replies() {
         objects(&s.doc, StoryRef::Body).iter().filter(|o| matches!(o, InlineObject::CommentEnd { id } if s.doc.comments.contains_key(id))).count();
     assert_eq!(ends, 2);
     assert_eq!(s.doc.comments.values().filter(|c| c.durable_id.is_some()).count(), 2, "an identity in the file belongs to one comment");
+}
+
+fn revision_doc(author: &str) -> Document {
+    let mut d = Document::new();
+    d.revisions =
+        [RevisionKind::Insert, RevisionKind::Delete, RevisionKind::Insert].map(|k| Revision::new(k, author, "2026-01-01T00:00:00Z")).to_vec();
+    let mut p = plain("");
+    p.insert_text(0, "added", &CharProps { ins: Some(0), fmt_change: PropChange::boxed(2, CharProps::default()), ..Default::default() }).unwrap();
+    p.insert_text(5, "removed", &CharProps { del: Some(1), ..Default::default() }).unwrap();
+    p.mark.ins = Some(0);
+    p.props.num_change = Some(Box::new(NumChange { rev: 2, original: "1.".into() }));
+    p.props.fmt_change = PropChange::boxed(2, ParaProps::default());
+    let mut t = Table::new(1, 1, 200.0);
+    t.props.fmt_change = PropChange::boxed(2, Default::default());
+    d.body = vec![para_block(plain("start")), para_block(p), Arc::new(Block::Table(t)), para_block(plain("end"))];
+    d
+}
+
+/// Who made each tracked change of the pasted text and table (`None`: nobody, the entry is gone).
+fn changes(d: &Document) -> Vec<Option<(RevisionKind, String)>> {
+    let p = para_with(d, "added");
+    let t = d.body.iter().filter_map(|b| b.as_table()).next_back().unwrap();
+    let ins = p.runs.first().unwrap();
+    let del = p.runs.last().unwrap();
+    [
+        ins.props.ins,
+        del.props.del,
+        ins.props.fmt_change.as_ref().map(|c| c.rev),
+        p.mark.ins,
+        p.props.num_change.as_ref().map(|c| c.rev),
+        p.props.fmt_change.as_ref().map(|c| c.rev),
+        t.props.fmt_change.as_ref().map(|c| c.rev),
+    ]
+    .iter()
+    .map(|r| r.and_then(|r| d.revisions.get(r as usize)).map(|r| (r.kind, r.author.clone())))
+    .collect()
+}
+
+#[test]
+fn a_tracked_change_keeps_its_author() {
+    use RevisionKind::{Delete, Insert};
+    let want = [Insert, Delete, Insert, Insert, Insert, Insert, Insert].map(|k| Some((k, "Ann".to_string()))).to_vec();
+    let mut b = doc_of(vec![Block::Para(plain("B")), Block::Para(plain(""))]);
+    assert_eq!(changes(&paste_into(revision_doc("Ann"), b.clone()).doc), want);
+    b.revisions = vec![Revision::new(Delete, "Bob", ""), Revision::new(Insert, "Bob", ""), Revision::new(Delete, "Bob", "")];
+    let s = paste_into(revision_doc("Ann"), b);
+    assert_eq!(changes(&s.doc), want);
+    assert!(s.doc.revisions[..3].iter().all(|r| r.author == "Bob"));
+}
+
+/// Half a move is no move: its name may be another move's here.
+#[test]
+fn the_end_of_a_move_is_an_insertion_in_another_document() {
+    let named = |author: &str| {
+        let mut d = revision_doc(author);
+        d.revisions.iter_mut().for_each(|r| r.move_name = Some("move1".into()));
+        d
+    };
+    let s = paste_into(named("Ann"), named("Bob"));
+    let moves: Vec<(&str, bool)> = s.doc.revisions.iter().map(|r| (r.author.as_str(), r.move_name.is_some())).collect();
+    assert_eq!(moves, [("Bob", true), ("Bob", true), ("Bob", true), ("Ann", false), ("Ann", false), ("Ann", false)]);
+}
+
+/// Pasted with Track Changes on: this author's insertion, and what the source had deleted stays
+/// deleted by who deleted it.
+#[test]
+fn a_tracked_paste_keeps_who_deleted_the_text() {
+    let mut b = doc_of(vec![Block::Para(plain("B")), Block::Para(plain(""))]);
+    b.settings.track_changes = true;
+    b.revisions = vec![Revision::new(RevisionKind::Insert, "Bob", ""); 2];
+    let s = paste_into(revision_doc("Ann"), b);
+    let p = para_with(&s.doc, "added");
+    let who = |r: Option<u32>| r.and_then(|r| s.doc.revisions.get(r as usize)).map(|r| r.author.clone());
+    assert_eq!(who(p.runs.last().unwrap().props.del).as_deref(), Some("Ann"));
+    assert_eq!(who(p.runs.first().unwrap().props.ins), Some(s.author.clone()));
 }
