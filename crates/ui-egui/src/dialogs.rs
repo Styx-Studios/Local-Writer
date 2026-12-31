@@ -3231,14 +3231,15 @@ fn body(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
             // so Enter saves, and the arrow keys (egui's focus navigation) or Tab move between the
             // buttons, shown as Save, Don't Save, Cancel. The focus is taken from whatever held it,
             // not only from nothing: the page keeps it while typing and claims Tab and the arrows
-            // (#1597).
-            if !buttons.iter().any(|(b, _)| b.has_focus())
+            // (#1597). One of them keeps it while another program is in front: Enter, on the way back, is for that one.
+            let on_a_button = || buttons.iter().any(|(b, _)| crate::widgets::keeps_keyboard(b));
+            if !on_a_button()
                 && let Some((save, _)) = buttons.get(2)
             {
                 save.request_focus();
             }
             // Enter clicks the focused button; it means Save only when none of them has focus.
-            let focused = buttons.iter().any(|(b, _)| b.has_focus());
+            let focused = on_a_button();
             let answer = if cancel_key_pressed(ui) {
                 Some("cancel")
             } else if let Some((_, a)) = buttons.iter().find(|(b, _)| b.clicked()) {

@@ -1709,6 +1709,39 @@ mod tests {
         assert!((width - 160.0 * 72.0 / 25.4).abs() < 0.01, "{width}");
     }
 
+    /// "Save changes?" comes up on Save. The person moves to Don't Save, goes to another program and comes back: Enter is still
+    /// Don't Save, and nothing is written.
+    #[test]
+    fn the_answer_chosen_with_the_keyboard_stays_while_the_window_is_behind() {
+        let ctx = backend();
+        ctx.enable_accesskit();
+        let root = ViewportId::ROOT;
+        let mut a = app("Not to be kept");
+        focus(root);
+        frames(&ctx, &mut a, 3);
+        a.run("file.close", json!({})).unwrap();
+        frames(&ctx, &mut a, 4);
+        let on = || {
+            let id = ctx.memory(|m| m.focused()).expect("something has the keyboard").accesskit_id();
+            let nodes = NODES.with(|n| n.borrow().get(&root).cloned()).expect("the window says what it has");
+            nodes.iter().find(|(n, _)| *n == id).and_then(|(_, node)| node.label().map(str::to_string)).unwrap_or_default()
+        };
+        assert_eq!((prompt(&a), on().as_str()), (Some("saveChanges"), "Save"));
+        for _ in 0..3 {
+            if on() != "Don't Save" {
+                press(&ctx, &mut a, root, egui::Key::Tab);
+            }
+        }
+        assert_eq!(on(), "Don't Save");
+        focus(ViewportId::from_hash_of("another program"));
+        frames(&ctx, &mut a, 3);
+        focus(root);
+        frames(&ctx, &mut a, 3);
+        assert_eq!(on(), "Don't Save");
+        press(&ctx, &mut a, root, egui::Key::Enter);
+        assert_eq!((prompt(&a), a.has_document()), (None, false), "Enter was not Don't Save");
+    }
+
     /// The position of a tab stop half typed as another window comes in front: the rows go back into order only when it is
     /// finished, so the rest goes to the same stop, and the other one stays where it was.
     #[test]
