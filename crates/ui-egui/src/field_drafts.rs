@@ -124,8 +124,8 @@ fn pass(ctx: &egui::Context) -> (ViewportId, u64) {
 
 impl WordApp {
     fn field_draft(&self, field: &'static str, place: &Place) -> Option<usize> {
-        let (document, window) = (self.session.document_id(), self.windows.shown());
-        self.field_drafts.0.iter().position(|d| d.document == document && d.window == window && d.field == field && d.place == *place)
+        let document = self.session.document_id();
+        self.field_drafts.0.iter().position(|d| d.document == document && d.field == field && d.place == *place)
     }
 
     /// What `field`, about to be drawn for `place`, shows: the text begun there, or `current`, what the document has.

@@ -1068,14 +1068,9 @@ pub(crate) fn commit_reply(app: &mut WordApp, id: u32) -> Result<(), String> {
 
 /// Write every pending comment and reply draft to the document, so a save has them and a close,
 /// New or Open sees them as unsaved changes (#1348). Every draft is tried; the first refusal is
-/// returned (and is on the status line), and refused drafts stay.
+/// returned (and is on the status line), and refused drafts stay. A reply still being typed while a save asks where goes with
+/// none of them.
 pub(crate) fn flush_comment_drafts(app: &mut WordApp) -> Result<(), String> {
-    drafts(app).replying = None;
-    flush_for_a_save(app)
-}
-
-/// [`flush_comment_drafts`] for a save, which goes without the reply that is still being typed.
-pub(crate) fn flush_for_a_save(app: &mut WordApp) -> Result<(), String> {
     let (edits, replies): (Vec<u32>, Vec<u32>) = {
         let d = drafts(app);
         (d.edits.keys().copied().collect(), d.replies.keys().copied().filter(|id| Some(*id) != d.replying).collect())

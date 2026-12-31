@@ -7,7 +7,9 @@ use localwriter_doc::{Document, Pos, StoryRef};
 use localwriter_engine::{Selection, Session};
 use serde_json::json;
 
-use super::tests::{CTRL, WIDTH, app, backend, button, click, docx_on_disk, field, focus, frames, middle, press, prompt, strike, text, type_in};
+use super::tests::{
+    CTRL, WIDTH, app, backend, button, click, docx_on_disk, field, focus, frame, frames, middle, press, prompt, strike, text, type_in,
+};
 use crate::{Services, WordApp};
 
 const WINDOW: ViewportId = ViewportId::ROOT;
@@ -207,8 +209,14 @@ fn a_size_goes_to_its_picture_wherever_the_click_lands() {
     frames(&ctx, &mut a, 2);
     assert_eq!((size(&a, &pictures[0]), a.session.undo_depth()), (was, undo), "Esc");
     click(&ctx, &mut a, WINDOW, width());
-    press(&ctx, &mut a, WINDOW, Key::ArrowUp);
-    assert!(size(&a, &pictures[0]).0 > was.0, "a step of the arrow keys");
+    type_in(&ctx, &mut a, WINDOW, "2");
+    strike(&ctx, &mut a, WINDOW, Modifiers::NONE, Key::ArrowUp);
+    let stepped = size(&a, &pictures[0]);
+    assert!(stepped.0 > 2.0 * k + 0.5, "a step of the arrow keys, at once: {stepped:?}");
+    let pos = place(&mut a, To::Blank, &pictures);
+    click(&ctx, &mut a, WINDOW, pos);
+    frames(&ctx, &mut a, 2);
+    assert_eq!(size(&a, &pictures[0]), stepped, "what was typed before the step is over");
 }
 
 /// The title of a table, and the size of a cell, as the click takes the caret out of the table.
@@ -381,6 +389,140 @@ fn the_keyboard_goes_back_to_the_field_a_shortcut_was_pressed_in() {
     }
 }
 
+/// A save that asks nothing is over at once, and so is the one that asked where to save as the answer comes: the very next
+/// letter goes to the field, or is lost while the field is not back. The page never has it.
+#[test]
+fn the_letter_right_after_a_save_is_not_for_the_page() {
+    for of in [In::Pane, In::Ribbon, In::Find, In::Comment] {
+        for known in [false, true] {
+            let what = format!("{of:?}, saved before: {known}");
+            let ctx = backend();
+            let (services, asked) = asking();
+            let (mut a, pictures) = typing(&ctx, of, services);
+            let path = docx_on_disk("letter-after", "x");
+            if known {
+                a.session.run("file.save", &json!({"path": path.to_string_lossy()})).unwrap();
+            }
+            a.session.dirty = true;
+            let body = text(&a);
+            strike(&ctx, &mut a, WINDOW, CTRL, Key::S);
+            for _ in 0..4 {
+                if a.session.dirty && asked.borrow().is_empty() {
+                    frame(&ctx, &mut a);
+                }
+            }
+            if !known {
+                let system = asked.borrow_mut().pop().unwrap_or_else(|| panic!("{what}: nothing was asked"));
+                system.send(Ok(vec![path.to_string_lossy().into_owned()])).unwrap();
+            }
+            type_in(&ctx, &mut a, WINDOW, "c");
+            std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+            assert!(!a.session.dirty || of != In::Find, "{what}: it was saved");
+            assert_eq!(text(&a), body, "{what}");
+            if known {
+                assert_eq!(typed(&a, of, &pictures), "abc", "{what}");
+            }
+            frames(&ctx, &mut a, 3);
+            type_in(&ctx, &mut a, WINDOW, "d");
+            assert_eq!((typed(&a, of, &pictures).as_str(), text(&a)), (if known { "abcd" } else { "abd" }, body), "{what}");
+        }
+    }
+}
+
+/// The person clicked another field while the system was asking: that one keeps the keyboard. And a question answered with the
+/// end of the document does not bring Find and Replace back over nothing.
+#[test]
+fn the_keyboard_stays_where_the_person_put_it() {
+    let ctx = backend();
+    let (services, asked) = asking();
+    let (mut a, pictures) = typing(&ctx, In::Pane, services);
+    strike(&ctx, &mut a, WINDOW, CTRL, Key::O);
+    frames(&ctx, &mut a, 3);
+    let system = asked.borrow_mut().pop().unwrap();
+    click(&ctx, &mut a, WINDOW, alt_field(false));
+    system.send(Ok(vec![])).unwrap();
+    frames(&ctx, &mut a, 4);
+    press(&ctx, &mut a, WINDOW, Key::End);
+    type_in(&ctx, &mut a, WINDOW, "c");
+    assert_eq!(typed(&a, In::Ribbon, &pictures), "abc");
+    assert_eq!(typed(&a, In::Pane, &pictures), "ab");
+
+    let ctx = backend();
+    let (mut a, _) = typing(&ctx, In::Find, Services::default());
+    strike(&ctx, &mut a, WINDOW, CTRL, Key::W);
+    frames(&ctx, &mut a, 3);
+    assert_eq!(prompt(&a), Some("saveChanges"));
+    click(&ctx, &mut a, WINDOW, button(WINDOW, "Don't Save"));
+    frames(&ctx, &mut a, 4);
+    assert_eq!((a.has_document(), prompt(&a)), (false, None));
+}
+
+/// A text in the field of another window counts too, the app wakes to give it to its document, and it goes with a document
+/// that closes without it.
+#[test]
+fn a_description_of_another_window_counts_until_its_document_closes() {
+    let ctx = backend();
+    let (mut a, _) = two_pictures(&ctx, Services::default());
+    let described = a.session.document_id();
+    click(&ctx, &mut a, WINDOW, alt_field(true));
+    type_in(&ctx, &mut a, WINDOW, "A blue square");
+    a.run("file.new", json!({})).unwrap();
+    assert!(a.session.document_id() != described && !a.session.dirty);
+    assert!(a.has_unsaved_documents(), "nobody would be asked");
+    assert!(a.field_drafts.wait(described));
+    a.session.with_document(described, |s| s.dirty = false).unwrap();
+    a.session.close_document(described).unwrap();
+    frames(&ctx, &mut a, 3);
+    assert!(!a.session.is_open(described));
+    assert!(!a.field_drafts.wait(described), "it waits for good, and the app never rests");
+}
+
+/// With the window at rest and behind another, the app wakes by itself to give a paused text to the document, and draws once
+/// more after one whose field went away.
+#[test]
+fn a_paused_text_wakes_the_app() {
+    let ctx = backend();
+    let (mut a, pictures) = two_pictures(&ctx, Services::default());
+    click(&ctx, &mut a, WINDOW, alt_field(true));
+    type_in(&ctx, &mut a, WINDOW, "A blue square");
+    focus(ViewportId::from_hash_of("another program"));
+    frames(&ctx, &mut a, 10);
+    let waits = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = waits.clone();
+    ctx.set_request_repaint_callback(move |info| log.lock().unwrap().push(info.delay.as_secs_f64()));
+    frame(&ctx, &mut a);
+    let asked = std::mem::take(&mut *waits.lock().unwrap());
+    assert!(asked.iter().any(|s| (5.0..=10.0).contains(s)), "{asked:?}");
+    a.session.view.alt_text_pane = false;
+    frame(&ctx, &mut a);
+    assert_eq!(alt(&a, &pictures[0]), "A blue square");
+    let asked = std::mem::take(&mut *waits.lock().unwrap());
+    assert!(asked.contains(&0.0), "{asked:?}");
+}
+
+/// A record typed and left without Enter is not there when the tab comes back.
+#[test]
+fn a_record_left_without_enter_is_forgotten() {
+    let ctx = backend();
+    WIDTH.set(2560.0);
+    ctx.enable_accesskit();
+    let mut a = app("First");
+    focus(WINDOW);
+    a.run("mailings.recipients", json!({"csv": "Name\nAda\nAlan\nGrace"})).unwrap();
+    a.run("ui.tab", json!({"tab": "Mailings"})).unwrap();
+    frames(&ctx, &mut a, 4);
+    let record = |value: &'static str| middle(WINDOW, value, |n| n.role() == Role::TextInput && n.value() == Some(value));
+    click(&ctx, &mut a, WINDOW, record("1"));
+    strike(&ctx, &mut a, WINDOW, CTRL, Key::A);
+    type_in(&ctx, &mut a, WINDOW, "3");
+    record("3");
+    a.run("ui.tab", json!({"tab": "Home"})).unwrap();
+    frames(&ctx, &mut a, 4);
+    a.run("ui.tab", json!({"tab": "Mailings"})).unwrap();
+    frames(&ctx, &mut a, 4);
+    record("1");
+}
+
 /// Cancel chosen with the keyboard, and with the mouse.
 #[test]
 fn the_button_that_cancels_a_close_gives_the_keyboard_back_to_the_field() {
@@ -471,7 +613,14 @@ fn what_is_typed_takes_the_place_of_the_font_and_of_the_bookmark() {
     click(&ctx, &mut a, WINDOW, font);
     type_in(&ctx, &mut a, WINDOW, "Courier Nova");
     press(&ctx, &mut a, WINDOW, Key::Enter);
-    assert_eq!(a.session.run("format.state", &json!({})).unwrap()["font"], "Courier Nova");
+    let shown = |a: &mut WordApp| a.session.run("format.state", &json!({})).unwrap()["font"].as_str().unwrap().to_string();
+    assert_eq!(shown(&mut a), "Courier Nova");
+    click(&ctx, &mut a, WINDOW, font);
+    press(&ctx, &mut a, WINDOW, Key::End);
+    click(&ctx, &mut a, WINDOW, font - egui::vec2(20.0, 0.0));
+    type_in(&ctx, &mut a, WINDOW, "Z");
+    press(&ctx, &mut a, WINDOW, Key::Enter);
+    assert_eq!((shown(&mut a).len(), shown(&mut a).replace('Z', "")), (13, "Courier Nova".to_string()));
 
     a.run("insert.bookmark", json!({"name": "Yankee"})).unwrap();
     a.run("ui.dialog", json!({"name": "bookmark"})).unwrap();

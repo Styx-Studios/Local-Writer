@@ -1239,6 +1239,13 @@ fn ctrl_w_over_what_only_shows_closes_the_document() {
             assert_eq!((dialog(&h), h.state().session.documents().len()), expected, "{name}, changed {changed}");
             assert_eq!(body(&h).trim(), if changed { "Two." } else { "One." }, "{name}, changed {changed}");
         }
+        let mut h = harness("One.");
+        h.state_mut().session.dirty = false;
+        run(&mut h, "ui.dialog", json!({"name": name}));
+        h.run_steps(4);
+        h.key_press_modifiers(Modifiers::CTRL | Modifiers::COMMAND, Key::W);
+        h.run_steps(4);
+        assert_eq!((dialog(&h), h.state().has_document()), (None, false), "{name}: the only document");
     }
 }
 

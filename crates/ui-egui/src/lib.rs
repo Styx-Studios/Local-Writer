@@ -1088,16 +1088,11 @@ impl WordApp {
         // part of it: saving and exporting go on without it (the refusal stays on the status
         // line), and replacing the document asks Save / Don't Save / Cancel about it. Nor is a reply
         // still being typed part of a save by its shortcut.
+        let mut refused = None;
         if closing::saves(id) || flushes_comment_drafts(id, &params) {
             self.give_typed(Some(self.session.document_id()));
+            refused = panes::flush_comment_drafts(self).err();
         }
-        let refused = if closing::saves(id) {
-            panes::flush_for_a_save(self).err()
-        } else if flushes_comment_drafts(id, &params) {
-            panes::flush_comment_drafts(self).err()
-        } else {
-            None
-        };
         if id == "file.recover" && params.as_object().is_none_or(|p| p.is_empty()) {
             self.ui.backstage = true;
             self.ui.backstage_page = "recover".into();

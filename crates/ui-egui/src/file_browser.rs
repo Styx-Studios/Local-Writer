@@ -300,8 +300,7 @@ impl WordApp {
         if let Err(e) = self.finish_pick(b.after, picked) {
             log::warn!("file browser: {e}");
         }
-        // Unless a shortcut pressed in a field opened it: the field has it again as this pass ends.
-        self.canvas.want_focus = self.begun.from.is_none();
+        self.canvas.want_focus = true;
     }
 }
 

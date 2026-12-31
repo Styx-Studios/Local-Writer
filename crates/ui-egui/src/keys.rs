@@ -1604,11 +1604,7 @@ pub(crate) fn field_shortcuts(app: &mut WordApp, ctx: &egui::Context) {
             match over_the_document(app, ctx) {
                 Over::Answers => {}
                 Over::Work => app.hold_close(tl!("Something is still being edited. Finish or cancel it, then close.")),
-                Over::Shows => {
-                    // With the dialog gone the page hears, and would close once more.
-                    ctx.input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Key { key: k, pressed: true, .. } if *k == key)));
-                    app.close_over_what_shows(ctx);
-                }
+                Over::Shows => app.close_over_what_shows(ctx),
             }
             return;
         }

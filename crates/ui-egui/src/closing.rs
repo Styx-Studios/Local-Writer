@@ -407,23 +407,15 @@ impl WordApp {
         let shown = self.windows.shown();
         let Some(shortcut) = self.closing.shortcut.take_if(|s| s.let_go && s.window == shown) else { return };
         let document = self.session.document_id();
-        let mut find = self.dialog.clone().filter(|d| matches!(d, Dialog::Find { .. }));
+        let find = self.dialog.clone().filter(|d| matches!(d, Dialog::Find { .. }));
         if let Err(e) = self.run(shortcut.command, serde_json::json!({})) {
             // The command said so on the status bar.
             log::info!("{}: {e}", shortcut.command);
         }
-        let same = self.windows.shown() == shown && self.session.document_id() == document;
-        if let Some(Dialog::Find { focus, .. }) = &mut find {
-            *focus = false;
-        }
         let find = find.filter(|_| !matches!(self.dialog, Some(Dialog::Find { .. })));
-        self.begun.from = same.then_some(LeftField { field: shortcut.field, document, find, passes: 0 });
-        // Also a box of Find and Replace, and while the system asks where to save. What came up over the document keeps the keyboard.
-        if same && !self.ui.backstage && crate::keys::document_hears(self, ctx) && ctx.memory(|m| m.focused().is_none()) {
-            ctx.memory_mut(|m| m.request_focus(shortcut.field));
-            self.canvas.want_focus = false;
-            ctx.request_repaint();
-        }
+        self.begun.from = Some(LeftField { field: shortcut.field, document, find, passes: 0 });
+        // One that asks nothing is over: the next letter is for the field.
+        self.back_to_the_field(ctx);
     }
 
     /// Whether the field in use lets go of the keyboard in this pass only for a save, and has it back right after: nobody left it.
@@ -433,9 +425,8 @@ impl WordApp {
     }
 
     /// `Ctrl+W` over a dialog that only shows something: the document closes as by its window's button, once the windows have
-    /// drawn, and the dialog goes first, since the window may stay with nothing in it.
+    /// drawn.
     pub(crate) fn close_over_what_shows(&mut self, ctx: &egui::Context) {
-        self.dialog = None;
         self.closing.again = Some(Again { what: Close::Document, window: self.windows.shown(), let_go: true });
         ctx.request_repaint();
     }
@@ -458,8 +449,7 @@ impl WordApp {
             self.begun.from = None;
             return;
         }
-        let asks = self.dialog.as_ref().is_some_and(|d| !matches!(d, Dialog::Find { .. }));
-        if asks || self.ui.backstage || self.file_dialog_open() || self.waits_to_close() || !crate::keys::document_hears(self, ctx) {
+        if self.ui.backstage || self.file_dialog_open() || !crate::keys::document_hears(self, ctx) {
             return;
         }
         let Some(from) = &mut self.begun.from else { return };
