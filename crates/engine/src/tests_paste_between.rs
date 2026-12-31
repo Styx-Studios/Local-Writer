@@ -12,7 +12,7 @@ use localwriter_doc::numbering::ListKind;
 use localwriter_doc::para::{GroupChild, NoteKind, ShapeKind};
 use localwriter_doc::props::{CharProps, NumRef, ParaProps};
 use localwriter_doc::styles::{Style, StyleKind};
-use localwriter_doc::{Block, Document, InlineObject, Paragraph, PartKind, Pos, StoryRef, Table, para_block};
+use localwriter_doc::{Block, Comment, Document, InlineObject, Paragraph, PartKind, Pos, StoryRef, Table, para_block};
 use serde_json::{Value, json};
 
 use crate::{Selection, Session};
@@ -692,4 +692,42 @@ fn a_chart_in_a_note_brings_its_parts() {
     let mut books: Vec<_> = files.values().map(|b| String::from_utf8_lossy(b)).filter(|t| t.starts_with("book ")).collect();
     books.sort();
     assert_eq!(books, ["book aa", "book bbbb"]);
+}
+
+fn comment_doc(author: &str) -> Document {
+    let mut d = Document::new();
+    for (id, parent) in [(1, None), (2, Some(1))] {
+        let part = d.add_part(PartKind::Comment, vec![para_block(plain(&format!("{author} {id}")))]);
+        d.comments.insert(id, Comment { author: author.into(), parent, part, durable_id: Some("0A0B0C0D".into()), ..Default::default() });
+    }
+    let mut p = with_object("", InlineObject::CommentStart { id: 1 }, "commented");
+    p.insert_object(p.len(), InlineObject::CommentEnd { id: 1 }, &CharProps::default()).unwrap();
+    d.body = vec![para_block(p)];
+    d
+}
+
+#[test]
+fn a_comment_comes_with_its_replies() {
+    let said = |d: &Document| -> Vec<Vec<String>> {
+        objects(d, StoryRef::Body)
+            .iter()
+            .filter_map(|o| match o {
+                InlineObject::CommentStart { id } => Some(*id),
+                _ => None,
+            })
+            .map(|id| {
+                let replies = d.comments.iter().filter(|(_, c)| c.parent == Some(id)).map(|(_, c)| c);
+                d.comments.get(&id).into_iter().chain(replies).map(|c| d.plain_text(StoryRef::Part(c.part))).collect()
+            })
+            .collect()
+    };
+    let s = paste_into(comment_doc("Ann"), doc_of(vec![Block::Para(plain("B"))]));
+    assert_eq!(said(&s.doc), vec![vec!["Ann 1", "Ann 2"]]);
+    let s = paste_into(comment_doc("Ann"), comment_doc("Bob"));
+    assert_eq!(said(&s.doc), vec![vec!["Bob 1", "Bob 2"], vec!["Ann 1", "Ann 2"]]);
+    assert_eq!(s.doc.comments.len(), 4);
+    let ends =
+        objects(&s.doc, StoryRef::Body).iter().filter(|o| matches!(o, InlineObject::CommentEnd { id } if s.doc.comments.contains_key(id))).count();
+    assert_eq!(ends, 2);
+    assert_eq!(s.doc.comments.values().filter(|c| c.durable_id.is_some()).count(), 2, "an identity in the file belongs to one comment");
 }

@@ -21,7 +21,7 @@ use crate::graphic::Embedded;
 use crate::numbering::{AbstractNum, Num, Numbering};
 use crate::refs::{Refs, walk};
 use crate::styles::Style;
-use crate::{Block, Document, Part, PartKind, free_id};
+use crate::{Block, Comment, Document, Part, PartKind, free_id};
 
 /// Which document this is, for as long as the program runs. Clones keep it: an undo step and a
 /// saved version are the same document at another time. It is not part of the content: never
@@ -59,6 +59,8 @@ pub struct Carried {
     /// blocks themselves are in [`Fragment::parts`]: each paste gives those new stories.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     parts: BTreeMap<u32, Part>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    comments: BTreeMap<u32, Comment>,
 }
 
 impl Carried {
@@ -78,7 +80,7 @@ impl Carried {
             b.iter().all(|(k, v)| a.get(k).is_none_or(|x| x == v))
         }
         // Every field is listed, so a new one does not build until it is joined here too.
-        let Carried { media, passthrough, numbering, styles, parts } = other;
+        let Carried { media, passthrough, numbering, styles, parts, comments } = other;
         let manifest = |c: &Carried| c.passthrough.get(EMBEDDED_PARTS).map(|m| EmbeddedManifest::parse(m)).unwrap_or_default().parts;
         let (mut ours, theirs) = (manifest(self), manifest(other));
         let mut kept = passthrough.clone();
@@ -91,7 +93,8 @@ impl Carried {
             && agree(&abstracts(&self.numbering), &abstracts(numbering))
             && agree(&nums(&self.numbering), &nums(numbering))
             && agree(&self.styles, styles)
-            && agree(&self.parts, parts);
+            && agree(&self.parts, parts)
+            && agree(&self.comments, comments);
         if !fits {
             return false;
         }
@@ -106,6 +109,7 @@ impl Carried {
         self.numbering.nums = nums(&self.numbering).into_iter().chain(nums(numbering)).collect::<BTreeMap<_, _>>().into_values().collect();
         self.styles.extend(styles.clone());
         self.parts.extend(parts.clone());
+        self.comments.extend(comments.clone());
         true
     }
 }
@@ -120,6 +124,8 @@ struct Take<'a> {
     abstracts: BTreeSet<u32>,
     styles: Vec<String>,
     seen_styles: BTreeSet<String>,
+    /// The answers to each comment.
+    answers: Option<BTreeMap<u32, Vec<u32>>>,
     /// Stories taken whose blocks are still to be read.
     stories: Vec<u32>,
     /// Reading a story of [`Carried::parts`], whose text boxes are taken there too.
@@ -218,6 +224,31 @@ impl Refs for Take<'_> {
             self.story(*id, &[PartKind::TextBox]);
         }
     }
+    /// A comment comes with its thread: what it answers and what answers it.
+    fn comment(&mut self, id: &mut u32) -> bool {
+        let doc = self.doc;
+        let mut todo = vec![*id];
+        while let Some(id) = todo.pop() {
+            if self.got.comments.contains_key(&id) {
+                continue;
+            }
+            let Some(c) = doc.comments.get(&id) else { continue };
+            self.got.comments.insert(id, c.clone());
+            self.story(c.part, &[PartKind::Comment]);
+            todo.extend(c.parent);
+            let answers = self.answers.get_or_insert_with(|| {
+                let mut to: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
+                for (k, c) in &doc.comments {
+                    if let Some(p) = c.parent {
+                        to.entry(p).or_default().push(*k);
+                    }
+                }
+                to
+            });
+            todo.extend(answers.get(&id).into_iter().flatten());
+        }
+        true
+    }
 }
 
 /// The ids of the lists and of the definitions they show.
@@ -267,6 +298,7 @@ struct Settle<'a> {
     /// Stories added, whose blocks are still to be settled.
     new_stories: Vec<u32>,
     in_story: bool,
+    comments: BTreeMap<u32, u32>,
 }
 
 impl Settle<'_> {
@@ -287,6 +319,52 @@ impl Settle<'_> {
         self.stories.insert(id, new);
         self.new_stories.push(new);
         Some(new)
+    }
+
+    /// The comment here for comment `id` of the source.
+    fn comment_for(&mut self, id: u32) -> Option<u32> {
+        if let Some(new) = self.comments.get(&id) {
+            return Some(*new);
+        }
+        if self.here && self.doc.comments.contains_key(&id) {
+            return Some(id);
+        }
+        let c = self.from.comments.get(&id)?;
+        let part = self.story(c.part, &[PartKind::Comment])?;
+        let ids = &self.doc.comments;
+        let new = free_id(ids.keys().next_back().copied(), ids.keys().copied(), 1)?;
+        // Its identity in the file (`w16cid:durableId`) stays with the comment it was copied from.
+        self.doc.comments.insert(new, Comment { part, parent: None, durable_id: None, ..c.clone() });
+        self.comments.insert(id, new);
+        Some(new)
+    }
+
+    /// The rest of the threads of the comments that came: the answers have no mark of their own
+    /// in the text. Then each answer is told what it answers here.
+    fn threads(&mut self) {
+        let mut answers: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
+        for (id, c) in &self.from.comments {
+            if let Some(p) = c.parent {
+                answers.entry(p).or_default().push(*id);
+                answers.entry(*id).or_default().push(p);
+            }
+        }
+        let mut todo: Vec<u32> = self.comments.keys().copied().collect();
+        let mut seen: BTreeSet<u32> = todo.iter().copied().collect();
+        while let Some(id) = todo.pop() {
+            for next in answers.get(&id).into_iter().flatten().filter(|n| seen.insert(**n)) {
+                self.comment_for(*next);
+                todo.push(*next);
+            }
+        }
+        for (old, new) in &self.comments {
+            let parent = self.from.comments.get(old).and_then(|c| c.parent);
+            let parent =
+                parent.and_then(|p| self.comments.get(&p).copied().or_else(|| (self.here && self.doc.comments.contains_key(&p)).then_some(p)));
+            if let Some(c) = self.doc.comments.get_mut(new) {
+                c.parent = parent.filter(|p| p != new);
+            }
+        }
     }
 
     /// The style here for style `id` of the source: the one of that id, else the one of that
@@ -400,6 +478,7 @@ impl Settle<'_> {
     /// What was added names things too: go on until nothing is left to settle.
     fn finish(&mut self) {
         self.in_story = true;
+        let mut threaded = 0;
         loop {
             if let Some(id) = self.new_styles.pop() {
                 self.settle_style(&id);
@@ -411,6 +490,11 @@ impl Settle<'_> {
                 if let Some(p) = self.doc.parts.get_mut(&id) {
                     p.blocks = blocks;
                 }
+                continue;
+            }
+            if self.comments.len() != threaded {
+                self.threads();
+                threaded = self.comments.len();
                 continue;
             }
             break;
@@ -515,6 +599,13 @@ impl Refs for Settle<'_> {
             *id = id.filter(|i| self.boxes.contains(i));
         }
     }
+    fn comment(&mut self, id: &mut u32) -> bool {
+        match self.comment_for(*id) {
+            Some(new) => *id = new,
+            None => return self.here,
+        }
+        true
+    }
 }
 
 impl Document {
@@ -546,6 +637,7 @@ impl Document {
             abstracts: BTreeSet::new(),
             styles: Vec::new(),
             seen_styles: BTreeSet::new(),
+            answers: None,
             stories: Vec::new(),
             in_story: false,
         };
@@ -596,6 +688,7 @@ impl Document {
             stories: BTreeMap::new(),
             new_stories: Vec::new(),
             in_story: false,
+            comments: BTreeMap::new(),
         };
         settle.blocks(frag.blocks.iter_mut());
         settle.blocks(frag.parts.values_mut().flat_map(|p| &mut p.blocks).map(Arc::make_mut));
@@ -612,6 +705,7 @@ impl Document {
             && c.numbering.nums.iter().all(|n| lists.contains(&n.id))
             && c.styles.keys().all(|id| self.styles.get(id).is_some())
             && c.parts.iter().all(|(id, p)| self.parts.get(id).is_some_and(|x| x.kind == p.kind))
+            && c.comments.keys().all(|id| self.comments.contains_key(id))
     }
 
     /// Take the pictures without bytes out of a fragment that carries nothing; how many.
@@ -821,5 +915,33 @@ mod tests {
         assert!(revs(&a).is_disjoint(&revs(&b)));
         let next: Vec<_> = b.parts.values().filter(|p| p.kind == PartKind::TextBox).map(|p| p.body.next).collect();
         assert_eq!(next, [None]);
+    }
+
+    /// Files that name things in circles: a note that holds its own mark (as every one read
+    /// from a `.docx` does), styles based on each other, comments that answer each other.
+    #[test]
+    fn circles_end() {
+        let mut a = Document::new();
+        let note = a.add_part(PartKind::Footnote, Vec::new());
+        let mark = || InlineObject::NoteRef { kind: crate::para::NoteKind::Footnote, id: note, custom: String::new() };
+        a.parts.get_mut(&note).unwrap().blocks = vec![para_block(holding(vec![mark(), InlineObject::CommentStart { id: 1 }]))];
+        for (id, parent) in [(1, 2), (2, 1)] {
+            let part = a.add_part(PartKind::Comment, vec![para_block(Paragraph::new())]);
+            a.comments.insert(id, Comment { parent: Some(parent), part, ..Default::default() });
+        }
+        for (id, base) in [("One", "Two"), ("Two", "One")] {
+            a.styles.upsert(Style { id: id.into(), name: id.into(), based_on: Some(base.into()), linked: Some(base.into()), ..Default::default() });
+        }
+        a.body = vec![para_block(holding(vec![mark()]).styled("One"))];
+        let mut b = Document::new();
+        b.add_part(PartKind::Header, Vec::new());
+        b.insert_fragment(&Pos::body(0, 0), &a.body_fragment()).unwrap();
+        let kinds = |d: &Document| d.parts.values().map(|p| p.kind).collect::<Vec<_>>();
+        assert_eq!(kinds(&b), [PartKind::Header, PartKind::Footnote, PartKind::Comment, PartKind::Comment]);
+        // The note's own mark names the note here.
+        let mut own = Vec::new();
+        crate::edit::each_para(&b.parts[&2].blocks[0], 0, &mut |p| own.extend(p.objects.iter().cloned()));
+        assert!(matches!(own[..], [InlineObject::NoteRef { id: 2, .. }, InlineObject::CommentStart { id: 1 }]), "{own:?}");
+        assert_eq!(b.comments.values().map(|c| c.parent).collect::<Vec<_>>(), [Some(2), Some(1)]);
     }
 }
