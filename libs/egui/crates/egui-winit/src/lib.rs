@@ -781,7 +781,8 @@ impl State {
     /// platforms keep their synchronous compatibility behavior.
     pub fn request_paste(&mut self, window: &Window) {
         self.rebind_clipboard_target(window);
-        self.begin_regular_clipboard_paste();
+        // Not a key: with nothing to paste there is no key press to hand over instead.
+        let _ = self.begin_regular_clipboard_paste(false);
     }
 
     /// Forward an app-requested cut (`ViewportCommand::RequestCut`) through the normal egui path.
@@ -1523,7 +1524,14 @@ impl State {
 
     /// Start a non-blocking regular-clipboard paste on Wayland, or use the platform's
     /// synchronous compatibility path elsewhere.
-    fn begin_regular_clipboard_paste(&mut self) {
+    ///
+    /// `repeat`: a paste key held down. It pastes text again, never an image, which would be read
+    /// and decoded many times a second.
+    ///
+    /// Returns `false` if there was nothing egui has an event for: an empty clipboard, an empty
+    /// text, copied files, a format of some application. On Wayland the answer comes later, so it
+    /// is always `true` there.
+    fn begin_regular_clipboard_paste(&mut self, repeat: bool) -> bool {
         #[cfg(all(
             feature = "clipboard",
             feature = "wayland",
@@ -1551,7 +1559,7 @@ impl State {
                     self.record_clipboard_failure("regular paste request", &err.to_io_error());
                 }
             }
-            return;
+            return true;
         }
 
         #[cfg(all(
@@ -1570,15 +1578,19 @@ impl State {
             // blocking arboard/data-control read on the Wayland event path.
             self.clipboard_failures = self.clipboard_failures.wrapping_add(1);
             log::warn!("winit Wayland clipboard is unavailable; ignoring paste request");
-            return;
+            return true;
         }
 
         // Non-Wayland platforms retain their existing synchronous clipboard behavior.
         if let Some(contents) = self.clipboard.get() {
             let contents = contents.replace("\r\n", "\n");
-            if !contents.is_empty() {
-                self.egui_input.events.push(egui::Event::Paste(contents));
+            if contents.is_empty() {
+                return false;
             }
+            self.egui_input.events.push(egui::Event::Paste(contents));
+            true
+        } else if repeat {
+            false
         } else if let Some(image) = self.clipboard.get_image() {
             // No usable text on the clipboard (e.g. an image was copied with
             // mspaint/Snipping Tool, which never puts a text representation
@@ -1587,6 +1599,9 @@ impl State {
             self.egui_input
                 .events
                 .push(egui::Event::PasteImage(std::sync::Arc::new(image)));
+            true
+        } else {
+            false
         }
     }
 
@@ -2037,6 +2052,9 @@ impl State {
     /// Note that this means built-in widgets such as [`egui::TextEdit`] will no longer
     /// respond to these shortcuts, since they listen for the clipboard events.
     /// You can still push [`egui::Event::Cut`] etc. yourself.
+    ///
+    /// Even if `true`, a paste shortcut that finds neither text nor an image is passed on as an
+    /// ordinary key, press and release (not on Wayland, where the clipboard answers later).
     ///
     /// Default: `true`.
     #[inline]
@@ -3165,11 +3183,16 @@ impl State {
     /// identity for the physical key, and a `None` marker is recorded so the
     /// matching release cannot clear another physical alias.
     ///
+    /// A paste shortcut that finds nothing to paste is not consumed (S5): the application gets the
+    /// key, press and release, and may read from the clipboard what egui has no event for, or say
+    /// that it is empty. One press is an event or a key, never both, however long it is held.
+    ///
     /// Returns `true` if the event was a clipboard shortcut (and was consumed).
     fn try_clipboard_shortcut(
         &mut self,
         physical: winit::keyboard::PhysicalKey,
         translated: Option<egui::Key>,
+        repeat: bool,
     ) -> bool {
         let Some(active_key) = translated else {
             return false;
@@ -3183,9 +3206,15 @@ impl State {
         } else if is_copy_command(self.modifiers, active_key) {
             self.egui_input.events.push(egui::Event::Copy);
         } else if is_paste_command(self.modifiers, active_key) {
+            // The press went to the application as a key: so do its repeats.
+            if repeat && self.held_keys.reached_egui(physical, active_key) {
+                return false;
+            }
             // On Wayland this only starts a transfer and requests a viewport repaint on
             // completion; it never blocks the event path on the clipboard peer.
-            self.begin_regular_clipboard_paste();
+            if !self.begin_regular_clipboard_paste(repeat) && !repeat {
+                return false;
+            }
         } else {
             return false;
         }
@@ -3196,7 +3225,7 @@ impl State {
     }
 
     /// Emit the key events for a key going down or up, given the egui key its layout
-    /// produced (if any).
+    /// produced (if any). `repeat`: the system says the key was already down.
     ///
     /// Returns `false` if a press was consumed as a clipboard shortcut.
     fn key_input(
@@ -3204,6 +3233,7 @@ impl State {
         physical: winit::keyboard::PhysicalKey,
         logical_key: Option<egui::Key>,
         pressed: bool,
+        repeat: bool,
     ) -> bool {
         // "Logical OR physical key" is a fallback mechanism for keyboard layouts without Latin characters: it lets them
         // emit events as if the corresponding keys from the Latin layout were pressed. In this case, clipboard shortcuts
@@ -3221,7 +3251,7 @@ impl State {
         };
         let translated = logical_key.or(fallback_key);
         if pressed {
-            if self.try_clipboard_shortcut(physical, translated) {
+            if self.try_clipboard_shortcut(physical, translated, repeat) {
                 return false;
             }
 
@@ -3254,7 +3284,7 @@ impl State {
             state,
 
             location: _, // e.g. is it on the numpad?
-            repeat: _,   // egui will figure this out for us
+            repeat,      // for the paste shortcut; for its own events egui figures this out
             ..
         } = event;
 
@@ -3300,7 +3330,7 @@ impl State {
             physical_key
         );
 
-        if !self.key_input(event.physical_key, logical_key, pressed) {
+        if !self.key_input(event.physical_key, logical_key, pressed, *repeat) {
             return;
         }
 

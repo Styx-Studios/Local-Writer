@@ -66,6 +66,7 @@ have their own numbers (`S<n>`), so they never collide with the upstream's `E<n>
 | S2 | 2026-12-23 | eframe, egui-winit | Windows: `App::on_session_end` when the user signs out or the system shuts down, followed by the save a close does, on disk before Windows gets its answer; needs winit W45. See below | not proposed | whole suite: work since the last autosave, and eframe's own storage, were lost at sign-out |
 | S3 | 2026-12-26 | egui | `TextEdit`: the undo history of one text never comes into another put behind the same id, and a password field drops its history when it loses the focus. See below | not proposed | whole suite: `Ctrl+Z` brought the text of the previous note, cell or entry, or a password, into the current one |
 | S4 | 2026-12-30 | egui | `DragValue`: showing a number, or passing through its text field, never stores the rounded number. See below | not proposed | whole suite: 75 pt shown as "2.65" cm became 75.12 pt by pressing `Tab` over the field |
+| S5 | 2026-12-31 | egui-winit | a paste shortcut that finds nothing to paste reaches the application as an ordinary key, and one held down pastes an image once. See below | not proposed | Writer, PDF, Raster, Vector: `Ctrl+V` of a copied object or of a copied picture file did nothing, and the application was not told |
 
 ### S2: the end of the Windows session
 
@@ -229,6 +230,30 @@ The number beside a `Slider` and a `RangeSlider`, and the ones of the color pick
 `Slider` with `step_by` or a number of decimals, clamping always (the default), rounds the value it is given in every pass.
 
 **On a rebase.** The tests are `egui/tests/drag_value_text.rs` (run with the ones of S3).
+
+### S5: a paste with nothing to paste is a key
+
+`State` turns the paste shortcuts (`Ctrl+V`, `Shift+Insert`, the Paste key) into `Event::Paste` or
+`Event::PasteImage` and keeps the key to itself, the release included (`HeldKeys`). With neither text nor an
+image there was no event at all, so an application did not know that the person had pasted: files copied in the
+Explorer, a format of its own, the empty text it leaves beside a copied object.
+
+1. **No event, then the key:** the press and its release go to the application as an ordinary `Event::Key`, with the
+   modifiers held. What it does with it is its own: read from the clipboard what egui has no event for, paste its own
+   copy, say that there is nothing to paste. `egui::TextEdit` does nothing.
+2. **An event or a key, never both,** for one press, however long it is held: an application that answers to both does
+   not paste twice.
+3. **Held down,** text is pasted again and again, as before; an image once (each one was read and decoded again).
+4. **`ViewportCommand::RequestPaste`** gives no key: an application may answer the key with it.
+5. **Wayland is as it was:** the clipboard answers later, when there is no key press to hand over any more. A paste of
+   nothing still says nothing there.
+
+An application that waits for the release of V alone (`Event::Key` with `pressed: false` and no press before it), as with
+egui 0.36, gets neither for an image: it has to handle `Event::PasteImage`, and the press for the rest.
+
+**On a rebase.** `try_clipboard_shortcut` and `begin_regular_clipboard_paste` in `egui-winit/src/lib.rs`,
+`HeldKeys::reached_egui`. The tests are in `held_keys.rs` (`cargo test -p egui-winit --lib`), with a clipboard of their
+own (`FakeClipboard`): they never read the system's.
 
 ## Local migration follow-ups (not yet committed)
 

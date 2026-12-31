@@ -88,6 +88,18 @@ pub struct Clipboard {
 
     /// Fallback manual clipboard.
     clipboard: String,
+
+    /// What the tests of the paste shortcut read instead of the system's clipboard.
+    #[cfg(test)]
+    pub(crate) fake: Option<FakeClipboard>,
+}
+
+/// A system clipboard for tests, counting how often its image is read.
+#[cfg(test)]
+pub(crate) struct FakeClipboard {
+    pub text: Option<String>,
+    pub image: Option<egui::ColorImage>,
+    pub image_reads: usize,
 }
 
 impl Clipboard {
@@ -139,6 +151,8 @@ impl Clipboard {
                 winit_wayland,
                 wayland_display: true,
                 clipboard: Default::default(),
+                #[cfg(test)]
+                fake: None,
             };
         }
 
@@ -188,6 +202,8 @@ impl Clipboard {
             wayland_display,
 
             clipboard: Default::default(),
+            #[cfg(test)]
+            fake: None,
         }
     }
 
@@ -244,6 +260,11 @@ impl Clipboard {
         expect(clippy::needless_pass_by_ref_mut, clippy::unnecessary_wraps)
     )]
     pub fn get(&mut self) -> Option<String> {
+        #[cfg(test)]
+        if let Some(fake) = &self.fake {
+            return fake.text.clone();
+        }
+
         #[cfg(all(
             any(
                 target_os = "linux",
@@ -388,6 +409,12 @@ impl Clipboard {
         expect(clippy::needless_pass_by_ref_mut, clippy::unused_self)
     )]
     pub fn get_image(&mut self) -> Option<egui::ColorImage> {
+        #[cfg(test)]
+        if let Some(fake) = &mut self.fake {
+            fake.image_reads += 1;
+            return fake.image.clone();
+        }
+
         #[cfg(all(
             any(
                 target_os = "linux",

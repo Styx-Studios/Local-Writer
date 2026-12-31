@@ -62,6 +62,14 @@ impl HeldKeys {
         }
     }
 
+    /// Whether the press this key is held by reached egui as a key, and not as a
+    /// clipboard event.
+    pub fn reached_egui(&self, physical: PhysicalKey, logical: egui::Key) -> bool {
+        Identity::new(physical, Some(logical))
+            .and_then(|identity| self.pressed.get(&identity))
+            .is_some_and(Option::is_some)
+    }
+
     /// Only release an egui key when its last physical alias goes up. An
     /// unmatched release (including a synthetic release after focus loss) has
     /// no authority to release a different held key.
@@ -327,7 +335,7 @@ mod tests {
             state.modifiers = Modifiers::SHIFT;
             let logical_key = crate::key_from_winit_key(&typed);
             for pressed in [true, false] {
-                assert!(state.key_input(physical(code), logical_key, pressed));
+                assert!(state.key_input(physical(code), logical_key, pressed, false));
                 assert_eq!(
                     core::mem::take(&mut state.egui_input.events),
                     vec![state_key_event(
@@ -388,7 +396,7 @@ mod tests {
         // A physical key already emitted C.
         let _ = state.held_keys.press(a, Some(Key::C), true);
         // Ctrl+C is a clipboard shortcut: the Copy event comes first.
-        assert!(state.try_clipboard_shortcut(c, Some(Key::C)));
+        assert!(state.try_clipboard_shortcut(c, Some(Key::C), false));
         assert_eq!(state.egui_input().events, vec![Event::Copy]);
         // Retiring the shortcut key's own (never emitted) identity must not
         // release C, which is still held by the other physical alias.
@@ -415,7 +423,7 @@ mod tests {
         state.modifiers = Modifiers::COMMAND;
 
         // Ctrl+C: the shortcut path records a None marker.
-        assert!(state.try_clipboard_shortcut(code, Some(Key::C)));
+        assert!(state.try_clipboard_shortcut(code, Some(Key::C), false));
         assert_eq!(state.egui_input().events, vec![Event::Copy]);
         feed_state(&ctx, &mut state);
 
@@ -507,6 +515,100 @@ mod tests {
         state.release_keyboard_input(code);
         feed_state(&ctx, &mut state);
         assert!(!ctx.input(|i| i.key_down(Key::Z)));
+    }
+
+    /// A `State` whose clipboard holds `text` and `image`: the system's is never read.
+    fn state_with_clipboard(text: Option<&str>, image: Option<egui::ColorImage>) -> State {
+        let mut state = test_state(egui::Context::default());
+        state.modifiers = Modifiers::COMMAND;
+        state.clipboard.fake = Some(crate::clipboard::FakeClipboard {
+            text: text.map(str::to_owned),
+            image,
+            image_reads: 0,
+        });
+        state
+    }
+
+    fn picture() -> egui::ColorImage {
+        egui::ColorImage::filled([2, 2], egui::Color32::RED)
+    }
+
+    /// The V key going down (`repeat`: held) or up: the events the application gets.
+    fn v_key(state: &mut State, pressed: bool, repeat: bool) -> Vec<Event> {
+        state.key_input(physical(KeyCode::KeyV), Some(Key::V), pressed, repeat);
+        core::mem::take(&mut state.egui_input.events)
+    }
+
+    fn v_event(pressed: bool, modifiers: Modifiers) -> Event {
+        state_key_event(Key::V, Some(Key::V), pressed, modifiers)
+    }
+
+    #[test]
+    fn paste_with_nothing_to_paste_reaches_the_app_as_a_key() {
+        // Copied files or an empty clipboard (no text), and the empty text an application leaves.
+        for text in [None, Some("")] {
+            let mut state = state_with_clipboard(text, None);
+            assert_eq!(
+                v_key(&mut state, true, false),
+                vec![v_event(true, Modifiers::COMMAND)],
+                "{text:?}"
+            );
+            // Held, it is the same key held, whatever the clipboard gets meanwhile.
+            state.clipboard.fake.as_mut().unwrap().text = Some("late".to_owned());
+            assert_eq!(
+                v_key(&mut state, true, true),
+                vec![v_event(true, Modifiers::COMMAND)],
+                "{text:?}"
+            );
+            // Ctrl let go first: the release still comes.
+            state.modifiers = Modifiers::NONE;
+            assert_eq!(
+                v_key(&mut state, false, false),
+                vec![v_event(false, Modifiers::NONE)],
+                "{text:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn pasted_text_is_an_event_and_never_a_key() {
+        let mut state = state_with_clipboard(Some("a\r\nb"), None);
+        let paste = vec![Event::Paste("a\nb".to_owned())];
+        assert_eq!(v_key(&mut state, true, false), paste);
+        assert_eq!(v_key(&mut state, true, true), paste, "held, it goes on");
+        assert_eq!(v_key(&mut state, false, false), vec![]);
+    }
+
+    #[test]
+    fn a_held_paste_gives_an_image_once() {
+        let mut state = state_with_clipboard(None, Some(picture()));
+        let image = || vec![Event::PasteImage(std::sync::Arc::new(picture()))];
+        assert_eq!(v_key(&mut state, true, false), image());
+        // Held: no second image, no key.
+        assert_eq!(v_key(&mut state, true, true), vec![]);
+        assert_eq!(v_key(&mut state, true, true), vec![]);
+        assert_eq!(v_key(&mut state, false, false), vec![]);
+        let reads = |state: &State| state.clipboard.fake.as_ref().map(|c| c.image_reads);
+        assert_eq!(reads(&state), Some(1), "read once");
+        // Pressed again, it pastes again.
+        assert_eq!(v_key(&mut state, true, false), image());
+        assert_eq!(reads(&state), Some(2));
+    }
+
+    #[test]
+    fn a_paste_key_held_since_another_window_is_not_a_press() {
+        let mut state = state_with_clipboard(None, None);
+        assert_eq!(v_key(&mut state, true, true), vec![]);
+        assert_eq!(v_key(&mut state, false, false), vec![]);
+    }
+
+    #[test]
+    fn a_paste_that_is_not_a_key_gives_no_key() {
+        // `ViewportCommand::RequestPaste`: an application that answers the key with it must not
+        // get the key again.
+        let mut state = state_with_clipboard(None, None);
+        assert!(!state.begin_regular_clipboard_paste(false));
+        assert_eq!(state.egui_input().events, vec![]);
     }
 
     #[test]
