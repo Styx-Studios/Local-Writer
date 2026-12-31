@@ -2399,3 +2399,25 @@ preview	Title	Título
 	The text is too narrow for this many columns. Choose fewer columns or make the margins smaller.	El texto es demasiado estrecho para tantas columnas. Elija menos columnas o reduzca los márgenes.
 	Choose “Whole document”, or put the cursor in the main text, outside tables.	Elija «Todo el documento» o coloque el cursor en el texto principal, fuera de las tablas.
 	Select the text again, or choose another place to apply the columns to.	Seleccione de nuevo el texto o elija otro lugar donde aplicar las columnas.
+	Recover documents	Recuperar documentos
+	Restore opens an unsaved copy. Your original file stays unchanged.	Restaurar abre una copia sin guardar. El archivo original no se modifica.
+	Recovery is disabled while this document has a password.	La recuperación está desactivada mientras este documento tenga contraseña.
+	Local recovery is unavailable or still loading.	La recuperación local no está disponible o aún se está cargando.
+	No recovery copies.	No hay copias de recuperación.
+	Recovery copy	Copia de recuperación
+	Discard…	Descartar…
+	Continue without restoring	Continuar sin restaurar
+	Untitled draft	Borrador sin título
+	Discard the recovery copy of {name}?	¿Descartar la copia de recuperación de {name}?
+	This cannot be undone. Your original file stays unchanged.	Esta acción no se puede deshacer. El archivo original no se modifica.
+	Check for\nUpdates…	Buscar\nactualizaciones…
+	Check for Updates…	Buscar actualizaciones…
+	Checking for updates…	Buscando actualizaciones…
+	Could not check for updates:\n{error}	No se pudieron buscar actualizaciones:\n{error}
+	Local Writer {version} is currently the newest version available.	Local Writer {version} es la versión más reciente disponible.
+	Source: github.com/{repo}	Fuente: github.com/{repo}
+	Possible spelling mistake	Posible error ortográfico
+	1 result	1 resultado
+	{n} results	{n} resultados
+	Advanced Properties…	Propiedades avanzadas…
+	View and edit the document's custom properties.	Ver y editar las propiedades personalizadas del documento.

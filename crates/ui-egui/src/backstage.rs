@@ -173,6 +173,11 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) {
 }
 
 /// Recovery is a separate copy. Leaving this page never discards it.
+/// The name of a recovery copy as shown: the engine calls one of a document that was never saved "Untitled draft".
+pub(crate) fn recovery_name(name: &str) -> &str {
+    if name == "Untitled draft" { tl!("Untitled draft") } else { name }
+}
+
 fn recovery_page(app: &mut WordApp, ui: &mut Ui) {
     app.recovery_notice = None;
     heading(ui, "Recover documents");
@@ -199,7 +204,7 @@ fn recovery_page(app: &mut WordApp, ui: &mut Ui) {
             ui.end_row();
         }
         for doc in documents {
-            ui.label(&doc.name);
+            ui.label(recovery_name(&doc.name));
             let (ago, full) = crate::local_time::saved(&doc.saved_at);
             ui.label(ago).on_hover_text(full);
             ui.add_enabled_ui(!busy, |ui| {
@@ -1012,6 +1017,44 @@ mod tests {
     }
 
     #[test]
+    /// What the File page says of the copies, of the updates and of the properties, what the Navigation pane counts and what
+    /// the menu of a misspelled word says are in the languages that have them.
+    #[test]
+    fn what_was_left_in_english_is_translated() {
+        let said = [
+            "Recover documents",
+            "Restore opens an unsaved copy. Your original file stays unchanged.",
+            "Recovery is disabled while this document has a password.",
+            "Local recovery is unavailable or still loading.",
+            "No recovery copies.",
+            "Recovery copy",
+            "Discard…",
+            "Continue without restoring",
+            "Untitled draft",
+            "Discard the recovery copy of {name}?",
+            "This cannot be undone. Your original file stays unchanged.",
+            "Check for\nUpdates…",
+            "Checking for updates…",
+            "Could not check for updates:\n{error}",
+            "Local Writer {version} is currently the newest version available.",
+            "Possible spelling mistake",
+            "1 result",
+            "{n} results",
+            "Advanced Properties…",
+            "View and edit the document's custom properties.",
+        ];
+        for code in ["pt-br", "es", "de", "fr", "it", "nl"] {
+            let lang = crate::i18n::Lang::from_code(code).unwrap();
+            let missing: Vec<&str> = said.into_iter().filter(|s| !crate::i18n::has(lang, s)).collect();
+            assert!(missing.is_empty(), "{code}: {missing:?}");
+        }
+        crate::i18n::pseudo::set(true);
+        let (draft, file) = (super::recovery_name("Untitled draft").to_string(), super::recovery_name("Letter.docx").to_string());
+        crate::i18n::pseudo::set(false);
+        assert_eq!(crate::i18n::pseudo::unmarked(&draft), "");
+        assert_eq!(file, "Letter.docx");
+    }
+
     fn recovery_does_not_replace_an_explicitly_opened_file() {
         let (mut app, root) = recovery_fixture();
         let path = root.join("Requested.txt");

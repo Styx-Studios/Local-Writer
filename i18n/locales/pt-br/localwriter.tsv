@@ -2117,3 +2117,24 @@
 	The text is too narrow for this many columns. Choose fewer columns or make the margins smaller.	O texto é estreito demais para tantas colunas. Escolha menos colunas ou reduza as margens.
 	Choose “Whole document”, or put the cursor in the main text, outside tables.	Escolha “Documento inteiro” ou coloque o cursor no texto principal, fora de tabelas.
 	Select the text again, or choose another place to apply the columns to.	Selecione o texto de novo ou escolha outro lugar onde aplicar as colunas.
+	Recover documents	Recuperar documentos
+	Restore opens an unsaved copy. Your original file stays unchanged.	Restaurar abre uma cópia não salva. O arquivo original não é alterado.
+	Recovery is disabled while this document has a password.	A recuperação fica desativada enquanto este documento tiver senha.
+	Local recovery is unavailable or still loading.	A recuperação local não está disponível ou ainda está carregando.
+	No recovery copies.	Nenhuma cópia de recuperação.
+	Recovery copy	Cópia de recuperação
+	Discard…	Descartar…
+	Continue without restoring	Continuar sem restaurar
+	Untitled draft	Rascunho sem título
+	Discard the recovery copy of {name}?	Descartar a cópia de recuperação de {name}?
+	This cannot be undone. Your original file stays unchanged.	Isso não pode ser desfeito. O arquivo original não é alterado.
+	Check for\nUpdates…	Verificar\natualizações…
+	Check for Updates…	Verificar atualizações…
+	Checking for updates…	Verificando atualizações…
+	Could not check for updates:\n{error}	Não foi possível verificar atualizações:\n{error}
+	Local Writer {version} is currently the newest version available.	O Local Writer {version} é a versão mais recente disponível.
+	Possible spelling mistake	Possível erro de ortografia
+	1 result	1 resultado
+	{n} results	{n} resultados
+	Advanced Properties…	Propriedades avançadas…
+	View and edit the document's custom properties.	Ver e editar as propriedades personalizadas do documento.

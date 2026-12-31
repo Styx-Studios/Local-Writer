@@ -2439,3 +2439,24 @@ preview	Title	Esempio
 	The text is too narrow for this many columns. Choose fewer columns or make the margins smaller.	Il testo è troppo stretto per così tante colonne. Scegli meno colonne o riduci i margini.
 	Choose “Whole document”, or put the cursor in the main text, outside tables.	Scegli “Tutto il documento” o posiziona il cursore nel testo principale, fuori dalle tabelle.
 	Select the text again, or choose another place to apply the columns to.	Seleziona di nuovo il testo o scegli un altro punto a cui applicare le colonne.
+	Recover documents	Recupera documenti
+	Restore opens an unsaved copy. Your original file stays unchanged.	Ripristina apre una copia non salvata. Il file originale resta invariato.
+	Recovery is disabled while this document has a password.	Il recupero è disattivato finché questo documento ha una password.
+	Local recovery is unavailable or still loading.	Il recupero locale non è disponibile o è ancora in caricamento.
+	No recovery copies.	Nessuna copia di recupero.
+	Recovery copy	Copia di recupero
+	Discard…	Scarta…
+	Continue without restoring	Continua senza ripristinare
+	Untitled draft	Bozza senza titolo
+	Discard the recovery copy of {name}?	Scartare la copia di recupero di {name}?
+	This cannot be undone. Your original file stays unchanged.	L'operazione non può essere annullata. Il file originale resta invariato.
+	Check for\nUpdates…	Verifica\naggiornamenti…
+	Check for Updates…	Verifica aggiornamenti…
+	Checking for updates…	Verifica degli aggiornamenti in corso…
+	Could not check for updates:\n{error}	Impossibile verificare gli aggiornamenti:\n{error}
+	Local Writer {version} is currently the newest version available.	Local Writer {version} è la versione più recente disponibile.
+	Source: github.com/{repo}	Fonte: github.com/{repo}
+	1 result	1 risultato
+	{n} results	{n} risultati
+	Advanced Properties…	Proprietà avanzate…
+	View and edit the document's custom properties.	Visualizza e modifica le proprietà personalizzate del documento.

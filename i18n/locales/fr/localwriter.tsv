@@ -2460,3 +2460,24 @@ preview	Title	Titre
 	The text is too narrow for this many columns. Choose fewer columns or make the margins smaller.	Le texte est trop étroit pour autant de colonnes. Choisissez moins de colonnes ou réduisez les marges.
 	Choose “Whole document”, or put the cursor in the main text, outside tables.	Choisissez « Tout le document » ou placez le curseur dans le texte principal, hors des tableaux.
 	Select the text again, or choose another place to apply the columns to.	Sélectionnez à nouveau le texte ou choisissez un autre endroit où appliquer les colonnes.
+	Recover documents	Récupérer des documents
+	Restore opens an unsaved copy. Your original file stays unchanged.	Restaurer ouvre une copie non enregistrée. Votre fichier d'origine reste inchangé.
+	Recovery is disabled while this document has a password.	La récupération est désactivée tant que ce document a un mot de passe.
+	Local recovery is unavailable or still loading.	La récupération locale n'est pas disponible ou est encore en cours de chargement.
+	No recovery copies.	Aucune copie de récupération.
+	Recovery copy	Copie de récupération
+	Discard…	Supprimer…
+	Continue without restoring	Continuer sans restaurer
+	Untitled draft	Brouillon sans titre
+	Discard the recovery copy of {name}?	Supprimer la copie de récupération de {name} ?
+	This cannot be undone. Your original file stays unchanged.	Cette action est irréversible. Votre fichier d'origine reste inchangé.
+	Check for\nUpdates…	Rechercher des\nmises à jour…
+	Check for Updates…	Rechercher des mises à jour…
+	Checking for updates…	Recherche de mises à jour…
+	Could not check for updates:\n{error}	Impossible de rechercher les mises à jour :\n{error}
+	Local Writer {version} is currently the newest version available.	Local Writer {version} est la version la plus récente disponible.
+	Source: github.com/{repo}	Source : github.com/{repo}
+	1 result	1 résultat
+	{n} results	{n} résultats
+	Advanced Properties…	Propriétés avancées…
+	View and edit the document's custom properties.	Afficher et modifier les propriétés personnalisées du document.

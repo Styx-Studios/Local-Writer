@@ -2089,3 +2089,25 @@
 	The text is too narrow for this many columns. Choose fewer columns or make the margins smaller.	Der Text ist für so viele Spalten zu schmal. Wählen Sie weniger Spalten oder verkleinern Sie die Ränder.
 	Choose “Whole document”, or put the cursor in the main text, outside tables.	Wählen Sie „Gesamtes Dokument“ oder setzen Sie die Einfügemarke in den Haupttext außerhalb von Tabellen.
 	Select the text again, or choose another place to apply the columns to.	Markieren Sie den Text erneut oder wählen Sie einen anderen Bereich, auf den die Spalten angewendet werden.
+	Recover documents	Dokumente wiederherstellen
+	Restore opens an unsaved copy. Your original file stays unchanged.	Wiederherstellen öffnet eine nicht gespeicherte Kopie. Ihre Originaldatei bleibt unverändert.
+	Recovery is disabled while this document has a password.	Die Wiederherstellung ist deaktiviert, solange dieses Dokument ein Kennwort hat.
+	Local recovery is unavailable or still loading.	Die lokale Wiederherstellung ist nicht verfügbar oder wird noch geladen.
+	No recovery copies.	Keine Wiederherstellungskopien.
+	Recovery copy	Wiederherstellungskopie
+	Discard…	Verwerfen…
+	Continue without restoring	Ohne Wiederherstellen fortfahren
+	Untitled draft	Unbenannter Entwurf
+	Discard the recovery copy of {name}?	Wiederherstellungskopie von {name} verwerfen?
+	This cannot be undone. Your original file stays unchanged.	Dies kann nicht rückgängig gemacht werden. Ihre Originaldatei bleibt unverändert.
+	Check for\nUpdates…	Nach Updates\nsuchen…
+	Check for Updates…	Nach Updates suchen…
+	Checking for updates…	Es wird nach Updates gesucht…
+	Could not check for updates:\n{error}	Die Suche nach Updates ist fehlgeschlagen:\n{error}
+	Local Writer {version} is currently the newest version available.	Local Writer {version} ist die neueste verfügbare Version.
+	Source: github.com/{repo}	Quelle: github.com/{repo}
+	Possible spelling mistake	Möglicher Rechtschreibfehler
+	1 result	1 Ergebnis
+	{n} results	{n} Ergebnisse
+	Advanced Properties…	Erweiterte Eigenschaften…
+	View and edit the document's custom properties.	Benutzerdefinierte Eigenschaften des Dokuments anzeigen und bearbeiten.

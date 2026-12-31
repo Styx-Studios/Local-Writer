@@ -3170,7 +3170,7 @@ fn body(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
             .inner
         }
         Dialog::DiscardRecovery { name, .. } => {
-            ui.label(crate::i18n::fmt(tl!("Discard the recovery copy of {name}?"), &[("name", name)]));
+            ui.label(crate::i18n::fmt(tl!("Discard the recovery copy of {name}?"), &[("name", crate::backstage::recovery_name(name))]));
             ui.label(tl!("This cannot be undone. Your original file stays unchanged."));
             let answer = ui
                 .horizontal(|ui| {

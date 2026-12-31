@@ -504,7 +504,11 @@ fn nav(app: &mut WordApp, ui: &mut Ui) {
         }
         "results" => {
             let results = app.session.find.results.clone();
-            ui.label(egui::RichText::new(format!("{} results", results.len())).small().weak());
+            let count = match results.len() {
+                1 => tl!("1 result").to_string(),
+                n => crate::i18n::fmt(tl!("{n} results"), &[("n", &n.to_string())]),
+            };
+            ui.label(egui::RichText::new(count).small().weak());
             for (a, b) in results.iter().take(500) {
                 let Some(p) = app.session.doc.para_at(a) else { continue };
                 let from = p.clamp(a.off.saturating_sub(30));

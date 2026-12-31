@@ -2484,3 +2484,24 @@ preview	Title	Titel
 	The text is too narrow for this many columns. Choose fewer columns or make the margins smaller.	De tekst is te smal voor zoveel kolommen. Kies minder kolommen of maak de marges kleiner.
 	Choose “Whole document”, or put the cursor in the main text, outside tables.	Kies ‘Hele document’ of plaats de invoercursor in de hoofdtekst, buiten tabellen.
 	Select the text again, or choose another place to apply the columns to.	Selecteer de tekst opnieuw of kies een andere plaats waarop de kolommen worden toegepast.
+	Recover documents	Documenten herstellen
+	Restore opens an unsaved copy. Your original file stays unchanged.	Herstellen opent een niet-opgeslagen kopie. Het oorspronkelijke bestand blijft ongewijzigd.
+	Recovery is disabled while this document has a password.	Herstel is uitgeschakeld zolang dit document een wachtwoord heeft.
+	Local recovery is unavailable or still loading.	Lokaal herstel is niet beschikbaar of wordt nog geladen.
+	No recovery copies.	Geen herstelkopieën.
+	Recovery copy	Herstelkopie
+	Discard…	Verwijderen…
+	Continue without restoring	Doorgaan zonder te herstellen
+	Untitled draft	Naamloos concept
+	Discard the recovery copy of {name}?	De herstelkopie van {name} verwijderen?
+	This cannot be undone. Your original file stays unchanged.	Dit kan niet ongedaan worden gemaakt. Het oorspronkelijke bestand blijft ongewijzigd.
+	Check for\nUpdates…	Controleren\nop updates…
+	Check for Updates…	Controleren op updates…
+	Checking for updates…	Controleren op updates…
+	Could not check for updates:\n{error}	Kan niet controleren op updates:\n{error}
+	Local Writer {version} is currently the newest version available.	Local Writer {version} is de nieuwste beschikbare versie.
+	Source: github.com/{repo}	Bron: github.com/{repo}
+	1 result	1 resultaat
+	{n} results	{n} resultaten
+	Advanced Properties…	Geavanceerde eigenschappen…
+	View and edit the document's custom properties.	De aangepaste eigenschappen van het document bekijken en bewerken.
