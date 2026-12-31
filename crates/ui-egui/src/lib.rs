@@ -2620,6 +2620,10 @@ impl WordApp {
             }
             self.recovery_seen = true;
         }
+        // Nobody answered the notice, and its window closed: the active one says it.
+        if self.recovery_notice.is_some_and(|window| !self.windows.has(window)) {
+            self.recovery_notice = Some(self.windows.shown());
+        }
         if let Some(wait) = self.session.recovery_wait() {
             ctx.request_repaint_after(wait);
         }

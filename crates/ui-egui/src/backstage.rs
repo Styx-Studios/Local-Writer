@@ -1047,6 +1047,35 @@ mod tests {
         let _ = std::fs::remove_dir_all(root);
     }
 
+    /// The window that tells of the copies closes unanswered: the one that is left tells of them.
+    #[test]
+    fn the_notice_of_the_copies_outlives_its_window() {
+        const NOTICE: &str = "There are copies of documents that were not saved.";
+        let (app, root) = recovery_fixture();
+        let (mut h, poll) = pending_recovery_harness(app, &root);
+        // Something typed keeps the page of the copies from opening over it.
+        h.state_mut().run("text.insert", json!({"text": "Typed meanwhile"})).unwrap();
+        poll.set(true);
+        settle_recovery(&mut h);
+        h.get_by_label(NOTICE);
+        let told = h.state().windows.shown();
+        h.state_mut().run("file.new", json!({})).unwrap();
+        h.run_steps(4);
+        assert_ne!(h.state().windows.shown(), told);
+        assert!(h.query_by_label(NOTICE).is_none(), "one window says it");
+        h.state_mut().show_window(told);
+        h.state_mut().session.dirty = false;
+        h.state_mut().close_window(told);
+        h.run_steps(4);
+        assert!(!h.state().windows.has(told));
+        h.get_by_label(NOTICE);
+        h.get_by_label("Recover Unsaved Documents").click();
+        h.run_steps(4);
+        assert!(h.state().ui.backstage && h.state().ui.backstage_page == "recover");
+        drop(h);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
     #[test]
     fn recovery_page_keeps_dismissed_copies_and_confirms_discard() {
         let (app, root) = recovery_app();
