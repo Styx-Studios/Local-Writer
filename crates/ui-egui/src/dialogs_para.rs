@@ -237,7 +237,7 @@ pub fn tabs(app: &mut WordApp, ui: &mut Ui, f: &mut TabsForm) -> bool {
                                     if r.changed() {
                                         f.set_pos(i, pv * k);
                                     }
-                                    if r.has_focus() || r.dragged() {
+                                    if crate::widgets::keeps_keyboard(&r) || r.dragged() {
                                         row_active = true;
                                         if f.selected != Some(i) {
                                             pick = Some(i);

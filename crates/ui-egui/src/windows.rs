@@ -1709,6 +1709,36 @@ mod tests {
         assert!((width - 160.0 * 72.0 / 25.4).abs() < 0.01, "{width}");
     }
 
+    /// The position of a tab stop half typed as another window comes in front: the rows go back into order only when it is
+    /// finished, so the rest goes to the same stop, and the other one stays where it was.
+    #[test]
+    fn a_tab_stop_half_typed_keeps_its_row_while_the_window_is_behind() {
+        let ctx = backend();
+        ctx.enable_accesskit();
+        let mut a = app("First");
+        let root = ViewportId::ROOT;
+        a.run("file.options", json!({"units": "centimeters"})).unwrap();
+        let cm = 72.0 / 2.54;
+        a.run("para.tabs", json!({"set": [{"pos": 2.0 * cm}, {"pos": 5.0 * cm}]})).unwrap();
+        a.run("ui.dialog", json!({"name": "tabs"})).unwrap();
+        focus(root);
+        frames(&ctx, &mut a, 4);
+        let second = middle(root, "second stop", |n| n.label() == Some("Tab stop position: 2"));
+        click(&ctx, &mut a, root, second);
+        type_in(&ctx, &mut a, root, "1");
+        focus(ViewportId::from_hash_of("another program"));
+        frames(&ctx, &mut a, 3);
+        focus(root);
+        frames(&ctx, &mut a, 3);
+        type_in(&ctx, &mut a, root, "2");
+        click(&ctx, &mut a, root, button(root, "OK"));
+        frames(&ctx, &mut a, 2);
+        assert_eq!(prompt(&a), None, "the dialog is closed");
+        let stops = a.session.doc.para_at(&a.session.sel.focus).unwrap().props.tabs.clone().unwrap_or_default();
+        let at: Vec<f32> = stops.iter().map(|t| (t.pos / cm * 10.0).round() / 10.0).collect();
+        assert_eq!(at, [2.0, 12.0]);
+    }
+
     /// New Comment, by its shortcut, by the button of the pane and by the ribbon's: what is typed next is the comment.
     #[test]
     fn what_is_typed_after_new_comment_is_the_comment() {
