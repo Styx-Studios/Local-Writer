@@ -20,6 +20,7 @@ use crate::embedded::{EMBEDDED_PARTS, EmbeddedManifest, MAX_EMBEDDED_PARTS};
 use crate::graphic::Embedded;
 use crate::numbering::{AbstractNum, Num, Numbering};
 use crate::refs::{Refs, walk};
+use crate::section::SectionProps;
 use crate::styles::Style;
 use crate::{Block, Comment, Document, Part, PartKind, Revision, free_id};
 
@@ -63,6 +64,9 @@ pub struct Carried {
     comments: BTreeMap<u32, Comment>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     revisions: BTreeMap<u32, Revision>,
+    /// The drawing ids of the shapes copied: the ones connectors can stay glued to.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    shapes: BTreeSet<u32>,
 }
 
 impl Carried {
@@ -82,7 +86,7 @@ impl Carried {
             b.iter().all(|(k, v)| a.get(k).is_none_or(|x| x == v))
         }
         // Every field is listed, so a new one does not build until it is joined here too.
-        let Carried { media, passthrough, numbering, styles, parts, comments, revisions } = other;
+        let Carried { media, passthrough, numbering, styles, parts, comments, revisions, shapes } = other;
         let manifest = |c: &Carried| c.passthrough.get(EMBEDDED_PARTS).map(|m| EmbeddedManifest::parse(m)).unwrap_or_default().parts;
         let (mut ours, theirs) = (manifest(self), manifest(other));
         let mut kept = passthrough.clone();
@@ -114,6 +118,7 @@ impl Carried {
         self.parts.extend(parts.clone());
         self.comments.extend(comments.clone());
         self.revisions.extend(revisions.clone());
+        self.shapes.extend(shapes);
         true
     }
 }
@@ -260,6 +265,12 @@ impl Refs for Take<'_> {
             self.got.revisions.entry(i).or_insert_with(|| r.clone());
         }
     }
+    fn shape(&mut self, id: &mut u32, glued: bool) -> bool {
+        if *id != 0 && !glued {
+            self.got.shapes.insert(*id);
+        }
+        true
+    }
 }
 
 /// The ids of the lists and of the definitions they show.
@@ -311,6 +322,11 @@ struct Settle<'a> {
     in_story: bool,
     comments: BTreeMap<u32, u32>,
     revisions: BTreeMap<u32, u32>,
+    shapes: BTreeMap<u32, u32>,
+    next_shape: u32,
+    ranges: BTreeMap<u32, u32>,
+    /// The range ids in use here, found once a range is pasted.
+    taken_ranges: BTreeSet<u32>,
 }
 
 impl Settle<'_> {
@@ -637,6 +653,46 @@ impl Refs for Settle<'_> {
         });
         *index = new;
     }
+    /// The headers and footers stay behind, and the different first page that went with them:
+    /// the section shows those of the section before it, like one from a file.
+    fn section(&mut self, section: &mut SectionProps) {
+        if !self.here {
+            section.headers = Default::default();
+            section.footers = Default::default();
+            section.title_page = false;
+        }
+    }
+    fn shape(&mut self, id: &mut u32, glued: bool) -> bool {
+        if self.here || *id == 0 {
+            return true;
+        }
+        if glued && !self.from.shapes.contains(id) {
+            return false;
+        }
+        if self.next_shape == 0 {
+            self.next_shape = self.doc.next_shape_id();
+        }
+        *id = *self.shapes.entry(*id).or_insert_with(|| {
+            let new = self.next_shape;
+            self.next_shape = new.saturating_add(1);
+            new
+        });
+        true
+    }
+    fn editable_range(&mut self, id: &mut u32) {
+        if self.here {
+            return;
+        }
+        if self.ranges.is_empty() {
+            self.taken_ranges = self.doc.range_ids();
+        }
+        let taken = &mut self.taken_ranges;
+        *id = *self.ranges.entry(*id).or_insert_with(|| {
+            let new = free_id(taken.last().copied(), taken.iter().copied(), 0).unwrap_or(*id);
+            taken.insert(new);
+            new
+        });
+    }
 }
 
 impl Document {
@@ -721,6 +777,10 @@ impl Document {
             in_story: false,
             comments: BTreeMap::new(),
             revisions: BTreeMap::new(),
+            shapes: BTreeMap::new(),
+            next_shape: 0,
+            ranges: BTreeMap::new(),
+            taken_ranges: BTreeSet::new(),
         };
         settle.blocks(frag.blocks.iter_mut());
         settle.blocks(frag.parts.values_mut().flat_map(|p| &mut p.blocks).map(Arc::make_mut));
@@ -761,6 +821,20 @@ impl Document {
         frag.blocks.iter_mut().filter(|b| draws(b)).for_each(|b| walk(b, &mut blank));
         frag.parts.values_mut().flat_map(|p| &mut p.blocks).filter(|b| draws(b)).for_each(|b| walk(Arc::make_mut(b), &mut blank));
         blank.1
+    }
+
+    /// The ids the editable ranges use, in every story.
+    fn range_ids(&self) -> BTreeSet<u32> {
+        let mut out = BTreeSet::new();
+        for b in self.body.iter().chain(self.parts.values().flat_map(|p| &p.blocks)) {
+            crate::edit::each_para(b, 0, &mut |p| {
+                out.extend(p.objects.iter().filter_map(|o| match o {
+                    crate::InlineObject::PermStart { id, .. } | crate::InlineObject::PermEnd { id } => Some(*id),
+                    _ => None,
+                }));
+            });
+        }
+        out
     }
 }
 

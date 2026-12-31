@@ -6,11 +6,12 @@ use std::collections::BTreeMap;
 use std::io::Read as _;
 use std::sync::Arc;
 
-use localwriter_doc::connector::ShapeExtra;
+use localwriter_doc::connector::{ConnEnd, ShapeExtra};
 use localwriter_doc::graphic::{Embedded, EmbeddedRef, Graphic, GraphicItem};
 use localwriter_doc::numbering::ListKind;
 use localwriter_doc::para::{GroupChild, NoteKind, ShapeKind};
 use localwriter_doc::props::{CharProps, NumChange, NumRef, ParaProps, PropChange};
+use localwriter_doc::section::{HeaderSet, SectionProps};
 use localwriter_doc::styles::{Style, StyleKind};
 use localwriter_doc::{Block, Comment, Document, InlineObject, Paragraph, PartKind, Pos, Revision, RevisionKind, StoryRef, Table, para_block};
 use serde_json::{Value, json};
@@ -805,4 +806,65 @@ fn a_tracked_paste_keeps_who_deleted_the_text() {
     let who = |r: Option<u32>| r.and_then(|r| s.doc.revisions.get(r as usize)).map(|r| r.author.clone());
     assert_eq!(who(p.runs.last().unwrap().props.del).as_deref(), Some("Ann"));
     assert_eq!(who(p.runs.first().unwrap().props.ins), Some(s.author.clone()));
+}
+
+// ---- what else names something of its document ----
+
+#[test]
+fn a_section_break_never_shows_a_story_that_is_not_a_header() {
+    let mut a = Document::new();
+    let id = a.add_part(PartKind::Header, vec![para_block(plain("header of A"))]);
+    let mut p = plain("first");
+    p.section =
+        Some(Box::new(SectionProps { headers: HeaderSet { default: Some(id), ..Default::default() }, margin_left: 99.0, ..Default::default() }));
+    a.body = vec![para_block(plain("before")), para_block(p), para_block(plain("second"))];
+    let mut b = note_doc(NoteKind::Footnote, "a note of B");
+    b.body.push(para_block(plain("")));
+    let s = paste_into(a, b);
+    let sect = paras(&s.doc).into_iter().find_map(|p| p.section).expect("the break is pasted");
+    assert_eq!(sect.margin_left, 99.0);
+    assert_eq!(sect.headers, HeaderSet::default(), "it follows the section before, as text from a file does");
+}
+
+#[test]
+fn a_connector_stays_glued_to_the_shapes_copied_with_it() {
+    let glued = |tail: &str| {
+        let shape_id = |id| ShapeExtra { id, ..Default::default() };
+        let end = |id| Some(ConnEnd { id, site: 0 });
+        let mut p = with_object(tail, shape(None, shape_id(7)), "");
+        let line = ShapeExtra { start: end(7), end: end(9), ..Default::default() };
+        p.insert_object(p.len(), group(shape(None, line)), &CharProps::default()).unwrap();
+        doc_of(vec![Block::Para(p)])
+    };
+    let s = paste_into(glued("a"), glued("b"));
+    let ids: Vec<(u32, Option<u32>, Option<u32>)> = objects(&s.doc, StoryRef::Body)
+        .iter()
+        .filter_map(|o| match o {
+            InlineObject::Shape { extra, .. } => Some((extra.id, extra.start.map(|e| e.id), extra.end.map(|e| e.id))),
+            _ => None,
+        })
+        .collect();
+    let new = ids[2].0;
+    assert_ne!(new, 7, "the shape of the other document keeps its number");
+    // 9 is no shape that was copied: that end is loose.
+    assert_eq!(ids, vec![(7, None, None), (0, Some(7), Some(9)), (new, None, None), (0, Some(new), None)]);
+}
+
+#[test]
+fn an_editable_range_does_not_join_one_of_the_other_document() {
+    let ranged = |text: &str| {
+        let mut p = with_object("", InlineObject::PermStart { id: 1, group: "everyone".into(), editor: String::new() }, text);
+        p.insert_object(p.len(), InlineObject::PermEnd { id: 1 }, &CharProps::default()).unwrap();
+        doc_of(vec![Block::Para(p)])
+    };
+    let s = paste_into(ranged("a"), ranged("b"));
+    let ids: Vec<u32> = objects(&s.doc, StoryRef::Body)
+        .iter()
+        .filter_map(|o| match o {
+            InlineObject::PermStart { id, .. } | InlineObject::PermEnd { id } => Some(*id),
+            _ => None,
+        })
+        .collect();
+    assert_eq!((ids[0], ids[1]), (1, 1));
+    assert!(ids[2] == ids[3] && ids[2] != 1, "{ids:?}");
 }
