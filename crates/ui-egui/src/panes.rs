@@ -842,6 +842,8 @@ pub(crate) struct CommentDrafts {
     document: u64,
     edits: BTreeMap<u32, String>,
     replies: BTreeMap<u32, String>,
+    /// The comment whose reply is still being typed though its field let go of the keyboard, for a save: that save goes without it.
+    replying: Option<u32>,
 }
 
 impl CommentDrafts {
@@ -850,6 +852,7 @@ impl CommentDrafts {
         if self.document != document {
             self.edits.clear();
             self.replies.clear();
+            self.replying = None;
             self.document = document;
         }
         self
@@ -895,6 +898,13 @@ pub(crate) fn take_back_comments(app: &mut WordApp, unsent: UnsentComments) {
 pub(crate) fn comment_draft(app: &WordApp, id: u32) -> Option<String> {
     let d = &app.comment_drafts;
     if d.document == app.session.document_id() { d.edits.get(&id).cloned() } else { None }
+}
+
+/// The reply being typed under comment `id` of the open document, if any.
+#[cfg(test)]
+pub(crate) fn reply_draft(app: &WordApp, id: u32) -> Option<String> {
+    let d = &app.comment_drafts;
+    if d.document == app.session.document_id() { d.replies.get(&id).cloned() } else { None }
 }
 
 /// Types `text` in the field of comment `id` of the open document.
@@ -1003,7 +1013,7 @@ fn thread_root(app: &WordApp, id: u32) -> u32 {
 
 /// A field for replying to a comment. When it loses focus a non-empty reply is posted with
 /// `review.reply`; returns true when the field is done (posted or left empty). A refused reply
-/// keeps the field open with its text.
+/// keeps the field open with its text, and so does a save by its shortcut: half a reply isn't one.
 pub(crate) fn reply_editor(app: &mut WordApp, ui: &mut Ui, id: u32, font: Option<egui::FontId>, focus: bool) -> bool {
     let mut text = drafts(app).replies.get(&id).cloned().unwrap_or_default();
     let editable = crate::widgets::enabled(app, "review.reply");
@@ -1029,6 +1039,14 @@ pub(crate) fn reply_editor(app: &mut WordApp, ui: &mut Ui, id: u32, font: Option
         drafts(app).replies.remove(&id);
         return true;
     }
+    if r.lost_focus() && app.lets_go_to_save() {
+        drafts(app).replying = Some(id);
+        return false;
+    }
+    // The first save of a document is still asking where, with the keyboard back here.
+    if crate::widgets::keeps_keyboard(&r) && !app.file_dialog_open() {
+        drafts(app).replying = None;
+    }
     r.lost_focus() && commit_reply(app, id).is_ok()
 }
 
@@ -1048,9 +1066,15 @@ pub(crate) fn commit_reply(app: &mut WordApp, id: u32) -> Result<(), String> {
 /// New or Open sees them as unsaved changes (#1348). Every draft is tried; the first refusal is
 /// returned (and is on the status line), and refused drafts stay.
 pub(crate) fn flush_comment_drafts(app: &mut WordApp) -> Result<(), String> {
+    drafts(app).replying = None;
+    flush_for_a_save(app)
+}
+
+/// [`flush_comment_drafts`] for a save, which goes without the reply that is still being typed.
+pub(crate) fn flush_for_a_save(app: &mut WordApp) -> Result<(), String> {
     let (edits, replies): (Vec<u32>, Vec<u32>) = {
         let d = drafts(app);
-        (d.edits.keys().copied().collect(), d.replies.keys().copied().collect())
+        (d.edits.keys().copied().collect(), d.replies.keys().copied().filter(|id| Some(*id) != d.replying).collect())
     };
     let mut first = Ok(());
     for id in edits {

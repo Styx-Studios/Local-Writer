@@ -314,8 +314,10 @@ impl WordApp {
                 let result = picked.map(|path| self.run("file.save", json!({"path": path})));
                 let saved = matches!(&result, Some(Ok(v)) if v.get("saved").and_then(Value::as_bool) == Some(true) || v.get("downloaded").is_some());
                 if saved {
+                    // A field that the save was asked from goes on having the keyboard.
+                    let in_a_field = self.begun.field && !self.ui.backstage;
                     self.ui.backstage = false;
-                    self.canvas.want_focus = true;
+                    self.canvas.want_focus = !in_a_field;
                     self.clear_save_as_error();
                 }
                 match after {

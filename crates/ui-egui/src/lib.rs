@@ -1082,8 +1082,15 @@ impl WordApp {
         // Comment text still being typed is written first, so a save or export has it and a
         // close, New or Open counts it as a change (#1348). A draft the document refuses is not
         // part of it: saving and exporting go on without it (the refusal stays on the status
-        // line), and replacing the document asks Save / Don't Save / Cancel about it.
-        let refused = if flushes_comment_drafts(id, &params) { panes::flush_comment_drafts(self).err() } else { None };
+        // line), and replacing the document asks Save / Don't Save / Cancel about it. Nor is a reply
+        // still being typed part of a save by its shortcut.
+        let refused = if closing::saves(id) {
+            panes::flush_for_a_save(self).err()
+        } else if flushes_comment_drafts(id, &params) {
+            panes::flush_comment_drafts(self).err()
+        } else {
+            None
+        };
         if id == "file.recover" && params.as_object().is_none_or(|p| p.is_empty()) {
             self.ui.backstage = true;
             self.ui.backstage_page = "recover".into();
@@ -3456,14 +3463,12 @@ pub(crate) fn works_without_document(id: &str) -> bool {
     ) || id.starts_with("help.")
 }
 
-/// Commands that save, export, print, send or replace the document: comment text still being
-/// typed is written before them (#1348).
+/// Commands that export, print, send or replace the document: comment text still being typed is
+/// written before them (#1348), as before a save ([`closing::saves`]).
 fn flushes_comment_drafts(id: &str, params: &Value) -> bool {
     matches!(
         id,
-        "file.save"
-            | "file.saveAs"
-            | "file.saveTemplate"
+        "file.saveTemplate"
             | "file.open"
             | "file.exportPdf"
             | "file.exportPng"

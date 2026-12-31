@@ -934,6 +934,134 @@ fn ctrl_s_in_the_box_of_find_leaves_the_keyboard_there() {
     assert_eq!(body(&h), text);
 }
 
+fn comments(session: &Session) -> Vec<String> {
+    session.doc.comments.values().map(|c| session.doc.plain_text(StoryRef::Part(c.part))).collect()
+}
+
+fn opened(path: &std::path::Path) -> Session {
+    let mut saved = Session::new(Document::new());
+    saved.run("file.open", &json!({"path": path.to_string_lossy()})).unwrap();
+    saved
+}
+
+/// The document of `h` with a comment, and `Half` typed in the reply to it: in the Comments pane, or in the balloon.
+fn a_reply_half_typed(h: &mut App, pane: bool) -> u32 {
+    run(h, "select.all", json!({}));
+    run(h, "review.newComment", json!({"text": "First"}));
+    let id = *h.state().session.doc.comments.keys().next().unwrap();
+    h.state_mut().session.view.comments_pane = pane;
+    h.run_steps(3);
+    if !pane {
+        crate::canvas::select_balloon(h.state_mut(), id);
+        h.run_steps(3);
+    }
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "Reply").click();
+    h.run_steps(3);
+    typed(h, Key::H, "Half");
+    h.run_steps(2);
+    assert_eq!(crate::panes::reply_draft(h.state(), id).as_deref(), Some("Half"), "pane {pane}");
+    id
+}
+
+/// Ctrl+S in the middle of a reply saves the document without it: half a reply is not sent. It is still in its field, which
+/// has the keyboard, and in the recovery copy, and it is sent whole when the person leaves it.
+#[test]
+fn ctrl_s_in_a_reply_does_not_send_it() {
+    for pane in [true, false] {
+        let folder = Folder::new();
+        let (mut h, path, _) = changed(&folder);
+        let id = a_reply_half_typed(&mut h, pane);
+        // Twice: the second save finds the keyboard back in the field.
+        for _ in 0..2 {
+            h.key_press_modifiers(Modifiers::COMMAND, Key::S);
+            h.run_steps(4);
+            assert_eq!(comments(&h.state().session), ["First"], "pane {pane}: half of it was sent");
+        }
+        assert!(!h.state().session.dirty, "pane {pane}: it did not save");
+        assert_eq!(comments(&opened(&path)), ["First"], "pane {pane}: the file has what nobody sent");
+        let unsent = h.state().unsent_comments();
+        assert!(unsent.iter().any(|u| u.replies.get(&id).is_some_and(|r| r == "Half")), "pane {pane}: {unsent:?}");
+        assert_eq!(h.query_all_by_label("Not sent").count(), 0, "pane {pane}: it is still being typed");
+        typed(&mut h, Key::O, " of it");
+        h.run_steps(2);
+        press(&mut h, Key::Tab);
+        assert_eq!(comments(&h.state().session), ["First", "Half of it"], "pane {pane}");
+    }
+}
+
+/// A document saved from the middle of a reply is not one with nothing to lose: its close asks, with the reply in it.
+#[test]
+fn a_reply_left_out_of_a_save_is_asked_about() {
+    for quit in [false, true] {
+        let folder = Folder::new();
+        let (mut h, _, _) = changed(&folder);
+        a_reply_half_typed(&mut h, true);
+        h.key_press_modifiers(Modifiers::COMMAND, Key::S);
+        h.run_steps(4);
+        assert!(!h.state().session.dirty);
+        if quit {
+            assert!(!h.state_mut().close_requested(), "it closed without a word");
+        } else {
+            h.key_press_modifiers(Modifiers::COMMAND, Key::W);
+        }
+        h.run_steps(4);
+        assert_eq!(dialog(&h), Some("saveChanges"), "quit {quit}");
+        assert_eq!(comments(&h.state().session), ["First", "Half"], "quit {quit}");
+    }
+}
+
+/// The first save asks where, and saves when that is answered: that one goes without the half reply too, and the rest of the
+/// reply goes after it, not to the page.
+#[test]
+fn the_first_save_from_a_reply_does_not_send_it() {
+    let folder = Folder::new();
+    let path = folder.0.join("letter.docx");
+    let asked = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let host = asked.clone();
+    let services = Services {
+        file_dialog: Some(Box::new(move |_| {
+            let (tx, rx) = channel();
+            host.borrow_mut().push(tx);
+            rx
+        })),
+        ..Default::default()
+    };
+    let mut h = harness_with("As it was.", services);
+    let id = a_reply_half_typed(&mut h, true);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::S);
+    h.run_steps(4);
+    assert!(h.state().file_dialog_open(), "nothing asked where to save");
+    asked.borrow_mut().pop().unwrap().send(Ok(vec![path.to_string_lossy().to_string()])).unwrap();
+    h.run_steps(4);
+    assert_eq!(comments(&opened(&path)), ["First"]);
+    assert_eq!(crate::panes::reply_draft(h.state(), id).as_deref(), Some("Half"));
+    let text = body(&h);
+    typed(&mut h, Key::O, " of it");
+    h.run_steps(2);
+    press(&mut h, Key::Tab);
+    assert_eq!(comments(&h.state().session), ["First", "Half of it"]);
+    assert_eq!(body(&h), text, "it went to the page");
+}
+
+/// Ctrl+S in the middle of a comment: the file has it as it is, as from any field, and the rest goes on in the same comment.
+#[test]
+fn ctrl_s_in_a_comment_goes_on_with_it() {
+    let folder = Folder::new();
+    let (mut h, path, _) = changed(&folder);
+    run(&mut h, "select.all", json!({}));
+    run(&mut h, "review.newComment", json!({}));
+    h.run_steps(4);
+    typed(&mut h, Key::H, "Half");
+    h.run_steps(2);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::S);
+    h.run_steps(4);
+    assert_eq!(comments(&opened(&path)), ["Half"]);
+    typed(&mut h, Key::O, " of it");
+    h.run_steps(2);
+    press(&mut h, Key::Tab);
+    assert_eq!(comments(&h.state().session), ["Half of it"]);
+}
+
 /// Ctrl+W with the keyboard in a field closes, as anywhere else: the question comes, about a document that has the text.
 #[test]
 fn ctrl_w_in_a_field_asks_about_what_is_in_it() {

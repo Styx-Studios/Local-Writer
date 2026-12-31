@@ -220,6 +220,11 @@ struct Shortcut {
     let_go: bool,
 }
 
+/// Whether `command` saves the document, and does nothing else with it.
+pub(crate) fn saves(command: &str) -> bool {
+    matches!(command, "file.save" | "file.saveAs")
+}
+
 struct Again {
     what: Close,
     window: u64,
@@ -398,6 +403,12 @@ impl WordApp {
             self.canvas.want_focus = false;
             ctx.request_repaint();
         }
+    }
+
+    /// Whether the field in use lets go of the keyboard in this pass only for a save, and has it back right after: nobody left it.
+    pub(crate) fn lets_go_to_save(&self) -> bool {
+        let shown = self.windows.shown();
+        self.closing.shortcut.as_ref().is_some_and(|s| s.let_go && s.window == shown && saves(s.command))
     }
 
     /// As the drawn window's pass ends.
