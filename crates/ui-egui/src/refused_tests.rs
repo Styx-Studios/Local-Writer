@@ -251,7 +251,9 @@ fn a_refused_text_in_one_of_two_windows() {
             frames(&ctx, &mut a, 4);
             assert_eq!((a.window_count(), prompt(&a)), (1, None));
             let said = a.status_msg.clone().unwrap().0;
-            assert!(said.contains("A box"), "{said}");
+            // The bar has room for the first sentences alone: they say which text, and the reason comes once, after them.
+            assert!(said.starts_with("The document did not accept this text, and it was not kept: ") && said.contains("“A box”"), "{said}");
+            assert_eq!(said.matches("only its editable regions can change").count(), 1, "{said}");
             assert!(!a.has_unsaved_documents());
         }
         std::fs::remove_dir_all(path.parent().unwrap()).unwrap();

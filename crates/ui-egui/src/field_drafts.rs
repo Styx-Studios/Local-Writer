@@ -403,14 +403,17 @@ impl WordApp {
     }
 
     /// As a window's pass ends: the status bar says what became of the texts that were not taken, along with what the command
-    /// that made them go said after it.
+    /// that made them go said after it. What is lost comes first, as the bar has room for the first sentences alone, and its
+    /// reason, which it ends with, is not said again before it.
     pub(crate) fn say_about_fields(&mut self, ctx: &egui::Context) {
         let said = std::mem::take(&mut self.field_drafts.said);
         let Some(first) = said.first().map(|s| s.at) else { return };
-        let mut all: Vec<String> = self.status_msg.iter().filter(|(_, at)| *at >= first).map(|(text, _)| text.clone()).collect();
-        for one in said {
-            if !all.contains(&one.text) {
-                all.push(one.text);
+        let after = self.status_msg.iter().filter(|(_, at)| *at >= first).map(|(text, _)| text.clone());
+        let (lost, refused) = said.into_iter().partition::<Vec<_>, _>(|s| s.lost);
+        let mut all: Vec<String> = Vec::new();
+        for text in lost.into_iter().map(|s| s.text).chain(after).chain(refused.into_iter().map(|s| s.text)) {
+            if !all.iter().any(|told| told.contains(&text)) {
+                all.push(text);
             }
         }
         self.status(all.join(" "));
