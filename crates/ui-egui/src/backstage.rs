@@ -1042,6 +1042,8 @@ mod tests {
             "{n} results",
             "Advanced Properties…",
             "View and edit the document's custom properties.",
+            "The clipboard is empty.",
+            "This document is protected with a password.",
         ];
         for code in ["pt-br", "es", "de", "fr", "it", "nl"] {
             let lang = crate::i18n::Lang::from_code(code).unwrap();
@@ -1053,6 +1055,11 @@ mod tests {
         crate::i18n::pseudo::set(false);
         assert_eq!(crate::i18n::pseudo::unmarked(&draft), "");
         assert_eq!(file, "Letter.docx");
+        crate::i18n::pseudo::set(true);
+        let [empty, locked, other] = ["the clipboard is empty", "this document is protected with a password", "no such file"].map(crate::said);
+        crate::i18n::pseudo::set(false);
+        assert_eq!([&empty, &locked].map(|s| crate::i18n::pseudo::unmarked(s)), ["", ""]);
+        assert_eq!(other, "no such file");
     }
 
     #[test]

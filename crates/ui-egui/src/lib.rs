@@ -1348,7 +1348,7 @@ impl WordApp {
         }
         self.after_command(id);
         if let Err(e) = &r {
-            self.status(e.clone());
+            self.status(said(e));
         }
         r
     }
@@ -3027,9 +3027,16 @@ impl WordApp {
                 if moved(self) {
                     return;
                 }
+                let in_field = ctx.text_edit_focused();
                 ribbon::show(self, ui);
                 if moved(self) {
                     return;
+                }
+                // Enter in a number of the ribbon goes back to the text, as in Word. Not over an object, which the next letter
+                // would take the place of.
+                let left = in_field && ctx.memory(|m| m.focused().is_none()) && ctx.input(|i| i.key_pressed(egui::Key::Enter));
+                if left && localwriter_engine::cmd::objects::selected(&self.session).is_none() {
+                    self.canvas.want_focus = true;
                 }
                 chrome::recovery_notice(self, ui);
                 chrome::status_bar(self, ui);
@@ -3461,6 +3468,18 @@ pub(crate) fn works_without_document(id: &str) -> bool {
             | "ui.startScreen"
             | "ui.checkForUpdates"
     ) || id.starts_with("help.")
+}
+
+/// An error of a command as the status bar says it: the ones a person meets every day, in the language of the interface.
+/// Scripts and agents get the engine's words.
+pub(crate) fn said(e: &str) -> String {
+    if e == "the clipboard is empty" {
+        tl!("The clipboard is empty.").to_string()
+    } else if localwriter_engine::io::needs_password(e) {
+        tl!("This document is protected with a password.").to_string()
+    } else {
+        e.to_string()
+    }
 }
 
 /// Commands that export, print, send or replace the document: comment text still being typed is

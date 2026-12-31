@@ -979,6 +979,14 @@ fn combo_impl(
         if !tip.is_empty() {
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, ui.is_enabled(), tip));
         }
+        // The click that gives it the keyboard selects what it has, to type another over, as in Word. The caret follows the
+        // pointer until the button comes up.
+        let taken = te_id.with("taken by the pointer");
+        if resp.gained_focus() && ui.input(|i| i.pointer.any_down()) {
+            ui.data_mut(|d| d.insert_temp(taken, true));
+        } else if ui.input(|i| i.pointer.any_released()) && ui.data_mut(|d| d.remove_temp::<bool>(taken)).is_some() && resp.clicked() {
+            crate::dialogs::select_all(ui.ctx(), te_id);
+        }
         keytip_badge(ui, resp.rect, "combo", id);
         focused = keeps_keyboard(&resp);
         let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
