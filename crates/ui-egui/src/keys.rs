@@ -1843,8 +1843,11 @@ mod tests {
             let mut a = picture_app();
             mods_frame(&ctx, &mut a, modifiers, vec![key_event(key, false, modifiers)]);
             assert_eq!(pictures(&mut a), 0, "{key:?} {modifiers:?}: the release alone");
-            mods_frame(&ctx, &mut a, modifiers, vec![key_event(key, true, modifiers), key_event(key, false, modifiers)]);
-            assert_eq!(pictures(&mut a), pasted, "{key:?} {modifiers:?}");
+            mods_frame(&ctx, &mut a, modifiers, vec![key_event(key, true, modifiers)]);
+            let held = egui::Event::Key { key, physical_key: Some(key), pressed: true, repeat: true, modifiers };
+            mods_frame(&ctx, &mut a, modifiers, vec![held, key_event(key, false, modifiers)]);
+            // Pasted again, it would replace the first one, selected as it is.
+            assert_eq!((pictures(&mut a), a.session.undo_depth()), (pasted, pasted), "{key:?} {modifiers:?}");
         }
     }
 
@@ -1991,6 +1994,25 @@ mod tests {
             }
         }
         std::fs::remove_file(&file).unwrap();
+    }
+
+    /// A picture is a shortcut like the text of a paste: it puts an open menu away and goes to the page, and what an input method
+    /// writes after it is not taken for the rest of what it interrupted.
+    #[test]
+    fn a_picture_that_comes_with_mod_v_is_a_shortcut() {
+        let image = || egui::Event::PasteImage(std::sync::Arc::new(egui::ColorImage::filled([2, 2], egui::Color32::RED)));
+        let ctx = egui::Context::default();
+        let mut a = picture_app();
+        a.canvas.context_menu_open = true;
+        let mut kept = true;
+        ctx.run_ui(egui::RawInput { events: vec![image()], ..Default::default() }, |ui| kept = menu_keeps_keys(&mut a, ui.ctx()))
+            .drop_without_applying_deltas();
+        assert_eq!((a.canvas.context_menu_open, kept), (false, false));
+
+        let mut a = picture_app();
+        a.canvas.ime_interrupted_preedit = true;
+        mods_frame(&ctx, &mut a, Modifiers::NONE, vec![image(), egui::Event::Ime(egui::ImeEvent::Commit("é".into()))]);
+        assert!(a.session.doc.plain_text(localwriter_doc::StoryRef::Body).contains('é'));
     }
 
     /// Ctrl+Alt+V opens Paste Special on the press, and its release does not open it again.

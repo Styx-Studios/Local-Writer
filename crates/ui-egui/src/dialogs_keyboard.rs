@@ -321,6 +321,21 @@ fn capture(ui: &mut Ui, f: &mut KeyboardForm) -> bool {
 
 #[cfg(test)]
 mod tests {
+    /// Ctrl+V in the box of a new shortcut is Ctrl+V, whatever the clipboard has: a text, a picture or nothing.
+    #[test]
+    fn a_new_shortcut_can_be_ctrl_v() {
+        let modifiers = egui::Modifiers { ctrl: true, command: true, ..Default::default() };
+        let image = std::sync::Arc::new(egui::ColorImage::filled([2, 2], egui::Color32::RED));
+        let key = egui::Event::Key { key: egui::Key::V, physical_key: None, pressed: true, repeat: false, modifiers };
+        for event in [egui::Event::Paste("text".into()), egui::Event::PasteImage(image), key] {
+            let ctx = egui::Context::default();
+            let mut seen = None;
+            let events = vec![egui::Event::ModifiersChanged(modifiers), event.clone()];
+            ctx.run_ui(egui::RawInput { events, ..Default::default() }, |ui| seen = super::pressed_key(ui)).drop_without_applying_deltas();
+            assert_eq!(seen.as_deref(), Some("Mod+V"), "{event:?}");
+        }
+    }
+
     use localwriter_engine::Session;
     use serde_json::json;
 

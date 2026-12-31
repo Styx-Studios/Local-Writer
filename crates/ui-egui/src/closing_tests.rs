@@ -890,12 +890,13 @@ fn the_reason_of_a_held_close_is_whole_in_the_narrowest_window() {
 #[test]
 fn a_text_not_kept_is_read_in_the_narrowest_window() {
     for code in ["en", "pt-br", "es", "de", "fr", "it", "nl"] {
-        for typed in ["A red box", "A red box on a table, seen from the left, with its lid open and nothing in it"] {
+        let long = "A red box on a table, seen from the left, with its lid open and nothing in it";
+        for (typed, read) in [("A red box", "A red box"), (long, "A red box on a table, seen from the left")] {
             let drawn = foot_of_the_narrowest_window(code, |a| {
                 let line = crate::not_kept_line(tl!("Alt text"), typed);
                 a.status(format!("{line} {}", tl!("The document is protected: only its editable regions can change.")));
             });
-            assert!(drawn.iter().any(|t| t.contains("A red box")), "{code}: {drawn:?}");
+            assert!(drawn.iter().any(|t| t.contains(read)), "{code}: {drawn:?}");
         }
     }
 }

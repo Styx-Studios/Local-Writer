@@ -206,6 +206,19 @@ mod tests {
         assert_eq!(ids, ["html", "text"]);
     }
 
+    /// Files copied with a formatted text beside them, and no plain one: the text goes in.
+    #[test]
+    fn formatted_text_beside_copied_files_is_pasted() {
+        let services = Services {
+            clipboard_picture: Some(Box::new(|| Some(ClipboardPicture::Files(vec!["notes.txt".into()])))),
+            clipboard_html: Some(Box::new(|| Some("<p>plain <b>strong</b></p>".into()))),
+            ..Default::default()
+        };
+        let mut a = app(services);
+        a.run("edit.paste", json!({})).unwrap();
+        assert_eq!(first_para(&a), "plain strong");
+    }
+
     /// RTF is used where the clipboard has no HTML; oversized payloads are dropped, not pasted.
     #[test]
     fn rtf_and_oversized_clipboard_payloads() {

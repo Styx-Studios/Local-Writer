@@ -278,12 +278,15 @@ fn a_refused_text_in_one_of_two_windows() {
             assert!(a.quit_requested);
         } else {
             a.status("Before");
+            // Another text of the same picture, refused for the same reason.
+            let (picture, _) = localwriter_engine::cmd::objects::selected(&a.session).unwrap();
+            a.type_first_window_for_test(Place::PictureWidth(picture), "3");
             INFOS.with(|i| i.borrow_mut().entry(WINDOW).or_default().events.push(ViewportEvent::Close));
             frames(&ctx, &mut a, 4);
             assert_eq!((a.window_count(), prompt(&a)), (1, None));
             let said = a.status_msg.clone().unwrap().0;
             // The bar has room for a few words alone: they say which text, and the reason comes once, after them.
-            assert_eq!(said, "Not kept: “A box” (Alt text). The document is protected: only its editable regions can change.");
+            assert_eq!(said, "Not kept: “A box” (Alt text). Not kept: “3” (Width). The document is protected: only its editable regions can change.");
             assert!(!a.has_unsaved_documents());
         }
         std::fs::remove_dir_all(path.parent().unwrap()).unwrap();

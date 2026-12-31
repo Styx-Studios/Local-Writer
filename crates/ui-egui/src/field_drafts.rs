@@ -505,6 +505,15 @@ impl WordApp {
         });
     }
 
+    /// The same, in a field of the window that has the first of the texts begun.
+    #[cfg(test)]
+    pub(crate) fn type_first_window_for_test(&mut self, place: Place, text: &str) {
+        self.type_for_test(place, text);
+        if let [first, .., last] = self.field_drafts.texts.as_mut_slice() {
+            last.window = first.window;
+        }
+    }
+
     /// The person stopped typing long ago.
     #[cfg(test)]
     pub(crate) fn pause_typing(&mut self) {

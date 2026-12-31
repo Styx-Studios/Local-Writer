@@ -2068,6 +2068,48 @@ mod tests {
         assert_eq!((prompt(&a), text(&a).as_str()), (Some("saveChanges"), "Second"));
         assert!(sent(child, &ViewportCommand::Minimized(false)), "the question stays in the taskbar");
         assert!(!sent(ViewportId::ROOT, &ViewportCommand::Minimized(false)));
+
+        // It is in the first window, in the taskbar too, and Exit in the second one.
+        let ctx = backend();
+        ctx.enable_accesskit();
+        let mut a = app("First");
+        a.run("text.insert", json!({"text": "Changed "})).unwrap();
+        frames(&ctx, &mut a, 2);
+        a.run("file.new", json!({})).unwrap();
+        frames(&ctx, &mut a, 2);
+        let child = a.active_viewport();
+        assert_ne!(child, ViewportId::ROOT);
+        focus(child);
+        a.ui.backstage = true;
+        frames(&ctx, &mut a, 3);
+        minimize(&[ViewportId::ROOT], true);
+        let exit = button(child, "Exit");
+        COMMANDS.with(|c| c.borrow_mut().clear());
+        click(&ctx, &mut a, child, exit);
+        frames(&ctx, &mut a, 3);
+        assert_eq!((prompt(&a), a.active_viewport()), (Some("saveChanges"), ViewportId::ROOT));
+        assert!(sent(ViewportId::ROOT, &ViewportCommand::Minimized(false)), "the question stays in the taskbar");
+        assert!(!sent(child, &ViewportCommand::Minimized(false)));
+    }
+
+    /// A window that was not drawn yet asks: it is not in the taskbar, and the first one, which is, stays there.
+    #[test]
+    fn a_window_not_drawn_yet_brings_no_other_back() {
+        let ctx = backend();
+        let mut a = app("First");
+        frames(&ctx, &mut a, 2);
+        a.run("view.newWindow", json!({})).unwrap();
+        frames(&ctx, &mut a, 2);
+        focus(a.active_viewport());
+        minimize(&[ViewportId::ROOT], true);
+        frames(&ctx, &mut a, 2);
+        COMMANDS.with(|c| c.borrow_mut().clear());
+        a.run("file.new", json!({})).unwrap();
+        a.run("text.insert", json!({"text": "Second"})).unwrap();
+        a.run("file.close", json!({})).unwrap();
+        frames(&ctx, &mut a, 2);
+        assert_eq!((prompt(&a), text(&a).as_str()), (Some("saveChanges"), "Second"));
+        assert!(!sent(ViewportId::ROOT, &ViewportCommand::Minimized(false)));
     }
 
     /// Nothing to ask: the window goes, and none comes out of the taskbar.
