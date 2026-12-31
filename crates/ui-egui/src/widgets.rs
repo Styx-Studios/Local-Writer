@@ -545,10 +545,23 @@ fn collapsed_group(
             open = false;
         }
     }
+    // A field gives its text to the document as it is drawn without the keyboard: closed at once, the drop-down would take
+    // what was typed with it.
+    let field_id = open_id.with("field");
+    let field = ui.data_mut(|d| {
+        let field = d.get_temp::<egui::Id>(field_id);
+        d.remove::<egui::Id>(field_id);
+        field
+    });
+    let last = was_open && !open && field.is_some();
+    if let Some(field) = field.filter(|_| last) {
+        ui.memory_mut(|m| m.surrender_focus(field));
+        ui.ctx().request_repaint();
+    }
     // Esc closes an open list inside first, then the drop-down.
     let child_open = egui::Popup::is_any_open(ui.ctx());
-    let mut shown = open;
-    if open {
+    let mut shown = open || last;
+    if shown {
         // This popup isn't counted by `Popup::is_any_open`, so keep the same Esc from also leaving
         // full screen.
         app.escape_free = false;
@@ -566,6 +579,12 @@ fn collapsed_group(
         });
         if !shown && child_open && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             shown = true;
+        }
+        shown &= !last;
+        let drop_down = egui::LayerId::new(egui::Order::Foreground, egui::Popup::default_response_id(&resp));
+        let focused = ui.memory(|m| m.focused()).filter(|_| shown && ui.ctx().text_edit_focused());
+        if let Some(field) = focused.filter(|&id| ui.ctx().read_response(id).is_some_and(|r| r.layer_id == drop_down)) {
+            ui.data_mut(|d| d.insert_temp(field_id, field));
         }
     }
     ui.data_mut(|d| d.insert_temp(open_id, shown));

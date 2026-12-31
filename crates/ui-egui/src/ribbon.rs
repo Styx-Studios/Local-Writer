@@ -3778,6 +3778,74 @@ mod tests {
         assert_eq!(size(h.state()), Some((15.0, 7.5)), "Esc cancels the typing");
     }
 
+    /// In a narrow window the Size group is a drop-down: what is typed in it stays as the drop-down closes, with any button of
+    /// the mouse, anywhere, and as the document closes. Escape throws it away.
+    #[test]
+    fn a_folded_group_keeps_what_was_typed_in_it() {
+        use egui::PointerButton::{Middle, Primary, Secondary};
+        use egui::accesskit::Role;
+        use egui_kittest::kittest::Queryable;
+        enum Way {
+            Click(egui::PointerButton),
+            /// On the button that opened it.
+            Again,
+            CloseDocument,
+            Escape,
+        }
+        let size = |a: &crate::WordApp| localwriter_engine::cmd::objects::selected(&a.session).and_then(|(_, o)| o.frame().map(|(w, h, _)| (w, h)));
+        for (name, way) in [
+            ("left", Way::Click(Primary)),
+            ("right", Way::Click(Secondary)),
+            ("middle", Way::Click(Middle)),
+            ("its button", Way::Again),
+            ("Ctrl+W", Way::CloseDocument),
+            ("Escape", Way::Escape),
+        ] {
+            let mut a = crate::WordApp::new(Session::new(localwriter_doc::Document::new()), crate::Services::default());
+            a.run("insert.picture", json!({"data": png_data()})).unwrap();
+            a.run("ui.tab", json!({"tab": "Picture Format"})).unwrap();
+            let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(760.0, 700.0)).build_ui_state(
+                |ui, app: &mut crate::WordApp| {
+                    let ctx = ui.ctx().clone();
+                    app.logic(&ctx);
+                    app.ui(ui);
+                },
+                a,
+            );
+            h.run_steps(4);
+            h.get_by_role_and_label(Role::Button, "Size").click();
+            h.run_steps(3);
+            h.get_by_role_and_label(Role::SpinButton, "W:").click();
+            h.run_steps(2);
+            h.get_by_role_and_label(Role::SpinButton, "W:").type_text("300 px");
+            h.run_steps(2);
+            assert_eq!(size(h.state()), Some((15.0, 7.5)), "{name}: nothing applies while typing");
+            match way {
+                Way::Click(button) => {
+                    // The status bar, where a click does nothing of its own.
+                    let pos = egui::pos2(380.0, 690.0);
+                    let click = |pressed| egui::Event::PointerButton { pos, button, pressed, modifiers: egui::Modifiers::NONE };
+                    h.event(egui::Event::PointerMoved(pos));
+                    h.step();
+                    h.event(click(true));
+                    h.step();
+                    h.event(click(false));
+                }
+                Way::Again => h.get_by_role_and_label(Role::Button, "Size").click(),
+                Way::CloseDocument => {
+                    h.state_mut().session.dirty = false;
+                    h.state_mut().run("file.close", json!({})).unwrap();
+                }
+                Way::Escape => h.key_press(egui::Key::Escape),
+            }
+            h.run_steps(4);
+            assert!(h.query_by_role_and_label(Role::SpinButton, "W:").is_none(), "{name}: the drop-down closed");
+            let (w, ht) = size(h.state()).unwrap();
+            let wanted = if matches!(way, Way::Escape) { (15.0, 7.5) } else { (225.0, 112.5) };
+            assert!((w - wanted.0).abs() < 0.01 && (ht - wanted.1).abs() < 0.01, "{name}: {w}×{ht}");
+        }
+    }
+
     /// #2573 review: showing Picture Format never resizes a picture whose size is outside the
     /// fields' range (a 1×1 px spacer is 0.75 pt): egui clamps such a value by default and reports
     /// it as a change.
