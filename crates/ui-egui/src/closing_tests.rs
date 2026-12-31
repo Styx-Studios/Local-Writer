@@ -434,7 +434,7 @@ fn a_changed_dialog_holds_the_close_and_says_so() {
         h.run_steps(2);
         assert!(matches!(&h.state().dialog, Some(Dialog::Bookmark { name, .. }) if name.ends_with("Chapter")), "unsaved {unsaved}");
         assert!(!h.state().quit_requested);
-        assert!(h.query_all_by_label(HELD).count() > 0, "over the page and on the status bar");
+        assert!(h.query_all_by_label(HELD).count() > 1, "over the page and on the status bar");
 
         // Cancelled, nothing holds the close any more.
         h.state_mut().dialog = None;
@@ -609,7 +609,7 @@ fn no_way_to_close_a_document_takes_a_changed_dialog_with_it() {
             );
             assert!(h.state().has_document() && h.state().session.is_open(document), "{way}, unsaved {unsaved}: closed");
             // Over the page and on the status bar.
-            assert!(h.query_all_by_label(HELD).count() > 0, "{way}, unsaved {unsaved}: it does not say why");
+            assert!(h.query_all_by_label(HELD).count() > 1, "{way}, unsaved {unsaved}: it does not say why");
         }
         let mut h = harness_with_dialog("bookmark");
         h.state_mut().session.dirty = true;
