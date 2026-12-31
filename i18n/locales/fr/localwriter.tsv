@@ -2489,3 +2489,4 @@ preview	Title	Titre
 	The document is protected and cannot be changed.	Le document est protégé et ne peut pas être modifié.
 	The document is protected: only comments can be added.	Le document est protégé : seuls des commentaires peuvent être ajoutés.
 	{field}: “{text}”. {why}	{field} : « {text} ». {why}
+	Nothing on the clipboard can be pasted here. It holds: {formats}	Rien dans le Presse-papiers ne peut être collé ici. Il contient : {formats}

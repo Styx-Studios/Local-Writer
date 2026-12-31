@@ -2119,3 +2119,4 @@
 	The document is protected and cannot be changed.	Das Dokument ist geschützt und kann nicht geändert werden.
 	The document is protected: only comments can be added.	Das Dokument ist geschützt: Es können nur Kommentare hinzugefügt werden.
 	{field}: “{text}”. {why}	{field}: „{text}“. {why}
+	Nothing on the clipboard can be pasted here. It holds: {formats}	Nichts in der Zwischenablage kann hier eingefügt werden. Sie enthält: {formats}

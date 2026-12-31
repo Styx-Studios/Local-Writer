@@ -2468,3 +2468,4 @@ preview	Title	Esempio
 	The document is protected and cannot be changed.	Il documento è protetto e non può essere modificato.
 	The document is protected: only comments can be added.	Il documento è protetto: si possono aggiungere solo commenti.
 	{field}: “{text}”. {why}	{field}: “{text}”. {why}
+	Nothing on the clipboard can be pasted here. It holds: {formats}	Nulla di ciò che è negli Appunti può essere incollato qui. Contengono: {formats}

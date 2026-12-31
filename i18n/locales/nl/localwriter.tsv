@@ -2513,3 +2513,4 @@ preview	Title	Titel
 	The document is protected and cannot be changed.	Het document is beveiligd en kan niet worden gewijzigd.
 	The document is protected: only comments can be added.	Het document is beveiligd: er kunnen alleen opmerkingen worden toegevoegd.
 	{field}: “{text}”. {why}	{field}: ‘{text}’. {why}
+	Nothing on the clipboard can be pasted here. It holds: {formats}	Niets op het klembord kan hier worden geplakt. Het bevat: {formats}

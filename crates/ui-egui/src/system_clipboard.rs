@@ -101,9 +101,17 @@ fn shown(name: &str) -> bool {
         && !n.starts_with("application/x-qt-")
 }
 
+/// A paste that found nothing it can use.
+pub(crate) struct Nothing {
+    /// The command's error, for scripts and agents.
+    pub(crate) error: String,
+    /// The same for the person, in the language of the interface. The formats keep their names.
+    pub(crate) said: String,
+}
+
 /// What to say when a paste found nothing it can use: the formats on the clipboard when the
 /// host lists them (#833), else that it is empty.
-pub(crate) fn nothing_to_paste(app: &WordApp) -> String {
+pub(crate) fn nothing_to_paste(app: &WordApp) -> Nothing {
     let names: Vec<String> = app.services.clipboard_formats.as_ref().map(|f| f()).unwrap_or_default();
     let mut shown_names: Vec<String> = Vec::new();
     for n in names.iter().filter(|n| shown(n)) {
@@ -113,24 +121,31 @@ pub(crate) fn nothing_to_paste(app: &WordApp) -> String {
         }
     }
     if shown_names.is_empty() {
-        return "the clipboard is empty".into();
+        let error = "the clipboard is empty".to_string();
+        return Nothing { said: crate::said(&error), error };
     }
     let more = shown_names.len().saturating_sub(MAX_NAMES);
     shown_names.truncate(MAX_NAMES);
-    let mut list = shown_names.join(", ");
-    if more > 0 {
-        list.push_str(&format!(" and {more} more"));
+    let names = shown_names.join(", ");
+    let (list, listed) = if more > 0 {
+        let more = more.to_string();
+        (format!("{names} and {more} more"), crate::i18n::fmt(tl!("{names} and {n} more"), &[("names", &names), ("n", &more)]))
+    } else {
+        (names.clone(), names)
+    };
+    Nothing {
+        error: format!("nothing on the clipboard can be pasted here (it holds {list})"),
+        said: crate::i18n::fmt(tl!("Nothing on the clipboard can be pasted here. It holds: {formats}"), &[("formats", &listed)]),
     }
-    format!("nothing on the clipboard can be pasted here (it holds {list})")
 }
 
 /// A paste that found the clipboard empty, explained (#833): the status bar says what is there.
 pub(crate) fn explain(app: &mut WordApp, id: &str, r: Result<Value, String>) -> Result<Value, String> {
     match r {
         Err(e) if is_paste(id) && e == "the clipboard is empty" => {
-            let e = nothing_to_paste(app);
-            app.status(crate::said(&e));
-            Err(e)
+            let nothing = nothing_to_paste(app);
+            app.status(nothing.said);
+            Err(nothing.error)
         }
         r => r,
     }
@@ -140,6 +155,7 @@ pub(crate) fn explain(app: &mut WordApp, id: &str, r: Result<Value, String>) -> 
 mod tests {
     use super::*;
     use crate::Services;
+    use crate::dialogs::Dialog;
     use crate::paste_picture::ClipboardPicture;
     use localwriter_engine::Session;
     use serde_json::json;
@@ -236,7 +252,8 @@ mod tests {
         assert_eq!(e, "nothing on the clipboard can be pasted here (it holds image/x-unknown, text/x-moz-url)");
         assert_eq!(a.run("edit.pasteMerge", json!({})).unwrap_err(), e);
         let many = Services { clipboard_formats: Some(Box::new(|| (0..20).map(|i| format!("f{i}")).collect())), ..Default::default() };
-        assert!(nothing_to_paste(&app(many)).ends_with("f5 and 14 more)"));
+        let many = nothing_to_paste(&app(many));
+        assert!(many.error.ends_with("f5 and 14 more)") && many.said.ends_with("f5 and 14 more"), "{} {}", many.error, many.said);
         let mut a = app(Services::default());
         assert_eq!(a.run("edit.paste", json!({})).unwrap_err(), "the clipboard is empty");
         let unreadable = Services {
@@ -245,6 +262,35 @@ mod tests {
         };
         let e = app(unreadable).run("edit.paste", json!({})).unwrap_err();
         assert!(e.contains("couldn't be read") && e.contains("isn't supported"), "{e}");
+    }
+
+    /// The person reads it in the language of the interface, on the status bar and in Paste Special; a script gets the same
+    /// English as ever.
+    #[test]
+    fn nothing_to_paste_is_said_in_the_language_of_the_interface() {
+        if !crate::i18n::catalogs_embedded() {
+            return;
+        }
+        let formats = || vec!["CF_HDROP".to_string(), "CF_LOCALE".to_string()];
+        for (lang, says) in [
+            ("en", "Nothing on the clipboard can be pasted here. It holds:"),
+            ("pt-br", "Nada na área de transferência pode ser colado aqui. Ela contém:"),
+            ("es", "Nada de lo que hay en el portapapeles se puede pegar aquí. Contiene:"),
+            ("de", "Nichts in der Zwischenablage kann hier eingefügt werden. Sie enthält:"),
+            ("fr", "Rien dans le Presse-papiers ne peut être collé ici. Il contient :"),
+            ("it", "Nulla di ciò che è negli Appunti può essere incollato qui. Contengono:"),
+            ("nl", "Niets op het klembord kan hier worden geplakt. Het bevat:"),
+        ] {
+            crate::i18n::set_current(crate::i18n::Lang::from_pref(lang));
+            let mut a = app(Services { clipboard_formats: Some(Box::new(formats)), ..Default::default() });
+            let e = a.run("edit.paste", json!({})).unwrap_err();
+            let said = a.status_msg.clone().map(|(s, _)| s);
+            let Dialog::PasteSpecial { note, .. } = Dialog::paste_special(&a, &json!({})) else { panic!("{lang}") };
+            crate::i18n::set_current(crate::i18n::Lang::EN);
+            assert_eq!(e, "nothing on the clipboard can be pasted here (it holds CF_HDROP, CF_LOCALE)");
+            assert_eq!(said, Some(format!("{says} CF_HDROP, CF_LOCALE")), "{lang}");
+            assert_eq!(note, format!("{says} CF_HDROP, CF_LOCALE"), "{lang}");
+        }
     }
 
     #[test]

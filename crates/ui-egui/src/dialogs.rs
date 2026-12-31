@@ -1490,7 +1490,7 @@ impl Dialog {
                 kept[k] = json!(t);
             }
         }
-        let note = if formats.is_empty() { crate::system_clipboard::nothing_to_paste(app) } else { String::new() };
+        let note = if formats.is_empty() { crate::system_clipboard::nothing_to_paste(app).said } else { String::new() };
         Dialog::PasteSpecial { formats, choice: 0, payload: kept, note }
     }
 
@@ -3137,13 +3137,7 @@ fn body(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         Dialog::PasteSpecial { formats, choice, payload, note } => {
             ui.label(egui::RichText::new(tl!("Paste as:")).font(semibold(12.5)));
             if formats.is_empty() {
-                // The engine's wording, sentence-cased; the format names in it aren't translated.
-                let text = if note.is_empty() || note == "the clipboard is empty" {
-                    tl!("The clipboard is empty.").to_string()
-                } else {
-                    let mut c = note.chars();
-                    c.next().map(|f| f.to_uppercase().chain(c).collect::<String>() + ".").unwrap_or_default()
-                };
+                let text = if note.is_empty() { tl!("The clipboard is empty.") } else { note.as_str() };
                 ui.label(egui::RichText::new(text).weak());
             }
             for (i, f) in formats.iter().enumerate() {
