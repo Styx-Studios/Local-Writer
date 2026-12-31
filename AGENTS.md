@@ -141,6 +141,9 @@ changing anything:** the rules below are the summary, not the whole.
 - **Files with a password opened together are asked about one after the other** (`locked_files`), one at a time in the whole app,
   whichever window asks. A file leaves the queue when it is answered (`password_answered`): "Save changes?", another dialog or the
   end of the window that asked only delay its question.
+- **`Ctrl+V` comes one way or the other, never both** (the egui fork's S5): as `Event::Paste` (text) or `Event::PasteImage` (pixels) when
+  the clipboard has them, else as the key, which runs `edit.paste` from the keymap: copied files, and a picture or a shape copied here, whose
+  copy leaves the clipboard's text empty. Nothing pastes on the release of the key, and nothing reads the clipboard again for a picture that came.
 - **A held shortcut runs once**, but for what `keys::repeats` lists: moving, erasing, undo and redo, size and zoom.
 
 ## Saving as Markdown (`crates/engine/src/io/pictures.rs`)
@@ -159,7 +162,9 @@ changing anything:** the rules below are the summary, not the whole.
   is what was typed or chosen (`content`), not the tab shown nor what is on the clipboard, nor a number that only had the keyboard: a
   `DragValue` left with the text it came up with keeps its value, not the two decimals it shows. `hold_close` says why over the page, not on
   the status bar alone. With every window
-  minimized no UI runs: `close_while_hidden` answers from the logic and brings back the window that asks.
+  minimized no UI runs: `close_while_hidden` answers from the logic and brings back the window that asks. As the windows draw, their list
+  and their viewports are lent to the driver: `Windows::viewport` answers from what it kept (`root`), or `bring_back` would act on the
+  root's window for the one that asks.
 - **An update** closes through the normal path, whose question covers documents alone, so it waits while
   `open_work` gives a reason, which the update card shows (`show_unless`): an unsaved document (a comment being typed included); in any window, the question about saving, a dialog
   with something typed or chosen (`holds` is an exhaustive match: a new dialog has to be placed), a colour being mixed, the
