@@ -255,6 +255,11 @@ pub fn sect(s: &Session) -> SectionProps {
 /// The last block of each section of the selection.
 fn selected_section_ends(s: &Session) -> Vec<usize> {
     let (a, b) = s.sel.ordered();
+    section_ends_between(s, &a, &b)
+}
+
+/// The last block of each section from `a` to `b`.
+fn section_ends_between(s: &Session, a: &Pos, b: &Pos) -> Vec<usize> {
     let ends: Vec<usize> = s.doc.sections().iter().map(|(e, _)| *e).collect();
     if a.story != localwriter_doc::StoryRef::Body || b.story != localwriter_doc::StoryRef::Body {
         let i = section_index_of_focus(s);
@@ -636,6 +641,30 @@ pub fn selection_sectionable(s: &Session) -> bool {
     !s.sel.is_collapsed() && [a, b].iter().all(|p| p.story == StoryRef::Body && p.path.depth() == 0)
 }
 
+/// Whether every section `layout.columns` would write on, with this `apply`, has the columns of the caret's: applied again,
+/// they would change nothing. Of one column, its spacing and its line are of no account.
+pub fn columns_everywhere(s: &Session, apply: &str) -> bool {
+    let of = sect(s).columns;
+    let (a, b) = s.sel.ordered();
+    let reached: Vec<usize> = match apply {
+        "document" => s.doc.sections().iter().map(|(e, _)| *e).collect(),
+        "selection" => section_ends_between(s, &a, &before_break(s, &a, &b)),
+        _ => selected_section_ends(s),
+    };
+    s.doc.sections().iter().filter(|(e, _)| reached.contains(e)).all(|(_, x)| x.columns == of || (x.columns.count <= 1 && of.count <= 1))
+}
+
+/// The end `b` of a selection from `a`: one that took a section break with it ends before that break.
+fn before_break(s: &Session, a: &Pos, b: &Pos) -> Pos {
+    let block = |p: &Pos| p.path.0.first().copied().unwrap_or(0) as usize;
+    let after_break = |i: usize| i.checked_sub(1).is_some_and(|j| s.doc.sections().iter().any(|(e, _)| *e == j));
+    if b.off == 0 && block(b) > block(a) && after_break(block(b)) {
+        let last = Pos { path: localwriter_doc::Path::top(block(b) - 1), off: 0, ..b.clone() };
+        return Pos { off: s.doc.para_at(&last).map_or(0, |q| q.len()), ..last };
+    }
+    b.clone()
+}
+
 /// Columns for the selected text (#2024), as Word does it: a continuous section break where the
 /// selection starts and one where it ends, splitting paragraphs there, unless that end already
 /// meets a section boundary (the document's start or end, or a section break). The selection keeps
@@ -645,16 +674,12 @@ fn selection_to_sections(s: &mut Session) -> Result<(), CmdError> {
         return Err(CmdError::Params("selected text in the main text, outside tables, is needed".into()));
     }
     let old = s.sel.clone();
-    let (a, mut b) = old.ordered();
+    let (a, b) = old.ordered();
+    let b = before_break(s, &a, &b);
     let block = |p: &Pos| p.path.0.first().copied().unwrap_or(0) as usize;
     let len = |s: &Session, p: &Pos| s.doc.para_at(p).map(|q| q.len()).unwrap_or(0);
     let ends: Vec<usize> = s.doc.sections().iter().map(|(e, _)| *e).collect();
     let after_break = |i: usize| i.checked_sub(1).is_some_and(|j| ends.contains(&j));
-    // A selection that took a section break with it ends before that break.
-    if b.off == 0 && block(&b) > block(&a) && after_break(block(&b)) {
-        let prev = Pos { path: localwriter_doc::Path::top(block(&b) - 1), off: 0, ..b.clone() };
-        b = Pos { off: len(s, &prev), ..prev };
-    }
     let last_block = s.doc.body.len().saturating_sub(1);
     let end_break = !(b.off == len(s, &b) && (ends.contains(&block(&b)) || block(&b) == last_block));
     let start_break = !(a.off == 0 && (block(&a) == 0 || after_break(block(&a))));

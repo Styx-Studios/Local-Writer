@@ -405,32 +405,40 @@ impl ColumnsForm {
         }
     }
 
-    /// OK: true when the dialog is done. With nothing changed there is nothing to apply; what is refused stays open, with why.
+    /// OK: true when the dialog is done. With nothing changed, here or in any other section it goes to, there is nothing to
+    /// apply. What is refused stays open as it was filled in, with why.
     fn confirm(&mut self, app: &mut WordApp) -> bool {
         self.message.clear();
         let now = ColumnsForm::read(app);
         self.text_width = now.text_width;
-        if *self == now {
+        if *self == now && localwriter_engine::cmd::page::columns_everywhere(&app.session, &self.apply) {
             return true;
         }
-        self.fit();
-        match app.run("layout.columns", self.params()) {
-            Ok(_) => true,
+        let mut fitted = self.clone();
+        fitted.fit();
+        match app.run("layout.columns", fitted.params()) {
+            Ok(_) => {
+                *self = fitted;
+                true
+            }
             Err(why) => {
-                self.message = self.refusal(&why).to_string();
+                self.message = fitted.refusal(app, &why).to_string();
                 false
             }
         }
     }
 
     /// What to do about `why`, the engine's words for agents, in the language of the interface.
-    fn refusal<'a>(&self, why: &'a str) -> &'a str {
+    fn refusal<'a>(&self, app: &WordApp, why: &'a str) -> &'a str {
         let total: f32 = self.cols.iter().map(|(w, sp)| w + sp).sum();
         if !self.equal && total > self.text_width + 1.0 / Self::k() {
             return tl!("The text is too narrow for this many columns. Choose fewer columns or make the margins smaller.");
         }
         match self.apply.as_str() {
-            "forward" | "selection" => tl!("Choose “Whole document”, or put the cursor in the main text, outside tables."),
+            "selection" if !localwriter_engine::cmd::page::selection_sectionable(&app.session) => {
+                tl!("Select the text again, or choose another place to apply the columns to.")
+            }
+            "forward" => tl!("Choose “Whole document”, or put the cursor in the main text, outside tables."),
             _ => tl!(why),
         }
     }
@@ -1623,6 +1631,46 @@ mod tests {
         assert_eq!(counts(&a), [2, 2]);
     }
 
+    /// Text selected across two sections, with the caret in the one that has the columns: OK with nothing changed gives them to
+    /// the other, and then there is nothing more to do. A selection that ends where the other begins doesn't reach it.
+    #[test]
+    fn ok_gives_the_columns_to_every_section_of_the_selection() {
+        use localwriter_doc::Pos;
+        let mut a = app();
+        a.run("select.paragraph", json!({})).unwrap();
+        a.run("layout.columns", json!({"count": 2, "apply": "selection"})).unwrap();
+        let counts = |a: &WordApp| -> Vec<u32> { a.session.doc.sections().iter().map(|(_, x)| x.columns.count).collect() };
+        assert_eq!(counts(&a), [2, 1]);
+        let second = a.session.doc.sections()[0].0 + 1;
+        let end = Pos::body(a.session.doc.body.len() - 1, "two".len());
+        let undo = a.session.undo_depth();
+        for (anchor, columns, steps) in [(Pos::body(second, 0), [2, 1], 0), (end.clone(), [2, 2], 1), (end, [2, 2], 1)] {
+            a.session.sel = localwriter_engine::Selection { anchor, focus: Pos::body(0, 0) };
+            let mut f = ColumnsForm::read(&a);
+            assert_eq!((f.apply.as_str(), f.count), ("selection", 2));
+            assert!(f.confirm(&mut a), "{}", f.message);
+            assert_eq!((counts(&a), a.session.undo_depth()), (columns.to_vec(), undo + steps));
+        }
+    }
+
+    /// What was filled in stays so after a refusal: with fewer columns, they are as far apart as they were.
+    #[test]
+    fn a_refusal_leaves_the_spacing_of_the_columns() {
+        let mut a = app();
+        let twelve = vec![[30.0, 6.0]; 12];
+        a.run("layout.columns", json!({"widths": twelve})).unwrap();
+        let page = localwriter_engine::cmd::page::sect(&a.session).page_w;
+        a.run("layout.margins", json!({"left": (page - 180.0) / 2.0, "right": (page - 180.0) / 2.0})).unwrap();
+        let mut f = ColumnsForm::read(&a);
+        f.separator = true;
+        assert!(!f.confirm(&mut a), "twelve columns in 180 points");
+        f.set_count(3);
+        assert!(f.confirm(&mut a), "{}", f.message);
+        let set = localwriter_engine::cmd::page::sect(&a.session).columns;
+        let spaces: Vec<f32> = set.widths.iter().map(|w| w.1).collect();
+        assert!(spaces.len() == 3 && spaces.iter().zip([6.0, 6.0, 0.0]).all(|(a, b)| (a - b).abs() < 0.02), "{spaces:?}");
+    }
+
     /// Why OK was refused is said in the language of the interface, and the dialog stays.
     #[test]
     fn a_refusal_of_the_columns_is_translated() {
@@ -1631,12 +1679,15 @@ mod tests {
         let mut from_a_table = ColumnsForm::read(&a);
         from_a_table.set_count(2);
         from_a_table.apply = "forward".into();
+        // The text was selected as the dialog opened, and is not any more.
+        let mut from_no_text = from_a_table.clone();
+        from_no_text.apply = "selection".into();
         let mut too_many = ColumnsForm::read(&a);
         too_many.set_count(12);
         too_many.equal = false;
         a.run("layout.margins", json!({"left": 216.0, "right": 216.0})).unwrap();
         let narrow = a.session.doc.clone();
-        for (form, says) in [(&mut too_many, "too narrow"), (&mut from_a_table, "outside tables")] {
+        for (form, says) in [(&mut too_many, "too narrow"), (&mut from_a_table, "outside tables"), (&mut from_no_text, "Select the text again")] {
             assert!(!form.confirm(&mut a), "{says}");
             assert!(form.message.contains(says), "{}", form.message);
             assert!(a.session.doc == narrow, "{says}: the document is another");
