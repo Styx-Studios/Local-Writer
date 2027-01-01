@@ -158,8 +158,11 @@ changing anything:** the rules below are the summary, not the whole.
   Never build a `Fragment` from blocks of a document by hand: without what it carries, its names are taken for the ones where it lands.
 - **Which document a copy is from is `Document::identity`**, not a file name: clones (Undo, a second window, a save under way) are the same
   document, and one that starts its own life gets its own (`Session::set_document`, `DocState::new`). In its own document a copy brings
-  nothing: the same list, the same note; only what is gone since comes back.
-- A picture whose bytes are nowhere is left out, and the status bar says so. Headers and footers don't come with a section break, and
+  nothing: the same list, the same note; only what is gone since comes back. Whether something is still there is asked about the
+  document as it was before the paste (`Ids::had`), and a comment or a tracked change is the same one only with the same author and date: Undo
+  frees numbers, and the next thing takes them.
+- A picture whose bytes are nowhere is left out, and the status bar says so; with nothing else to paste, the selection stays. A comment
+  goes to another document only when all the text it is on does (both of its marks). Headers and footers don't come with a section break, and
   bookmarks go by name. Text alone is `text_in`: `copy_range` looks for all that the text uses.
 
 ## Saving as Markdown (`crates/engine/src/io/pictures.rs`)
