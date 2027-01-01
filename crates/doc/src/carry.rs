@@ -76,9 +76,10 @@ impl Carried {
         *self == Carried::default()
     }
 
-    /// Bytes this keeps in memory once the document it came from is gone.
-    pub fn bytes(&self) -> usize {
-        self.media.values().chain(self.passthrough.values()).fold(0, |n, b| n.saturating_add(b.len()))
+    /// The bytes this keeps in memory once the document it came from is gone. Copies share them:
+    /// the same bytes are the same `Arc`.
+    pub fn blobs(&self) -> impl Iterator<Item = &Arc<Vec<u8>>> {
+        self.media.values().chain(self.passthrough.values())
     }
 
     /// Take in what `other`, copied from the same document, carries. `false`, taking nothing, when

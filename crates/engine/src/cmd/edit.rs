@@ -1,5 +1,8 @@
 //! Undo, clipboard, find & replace, Go To, Format Painter.
 
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
 use localwriter_doc::edit::Fragment;
 use localwriter_doc::{Pos, StoryRef};
 use serde_json::{Value, json};
@@ -273,7 +276,8 @@ pub const CLIP_MAX_ITEMS: usize = 24;
 const CLIP_ITEM_BYTES: usize = 4 << 20;
 /// All collected items together stay under this; the oldest go first.
 const CLIP_TOTAL_BYTES: usize = 24 << 20;
-/// So do the pictures and embedded objects the items carry, each item's counted in full.
+/// So do the pictures and embedded objects the items carry, each counted once. Only items that
+/// carry some make room for them.
 const CLIP_CARRIED_BYTES: usize = 256 << 20;
 /// Characters of preview per item.
 const CLIP_PREVIEW_CHARS: usize = 120;
@@ -344,13 +348,23 @@ impl ClipHistory {
         }
         self.items.insert(0, ClipItem { fragment: f.clone(), text: text.to_string(), bytes });
         self.items.truncate(CLIP_MAX_ITEMS);
-        let over = |items: &[ClipItem]| {
-            items.iter().map(|i| i.bytes).sum::<usize>() > CLIP_TOTAL_BYTES
-                || items.iter().fold(0usize, |n, i| n.saturating_add(i.fragment.carried.bytes())) > CLIP_CARRIED_BYTES
-        };
-        while self.items.len() > 1 && over(&self.items) {
+        while self.items.len() > 1 && self.items.iter().map(|i| i.bytes).sum::<usize>() > CLIP_TOTAL_BYTES {
             self.items.pop();
         }
+        while self.carried_bytes() > CLIP_CARRIED_BYTES {
+            // The oldest that holds something the newest doesn't: the others free nothing.
+            let newest: BTreeSet<_> = self.items.iter().take(1).flat_map(|i| i.fragment.carried.blobs()).map(Arc::as_ptr).collect();
+            let frees = |i: &ClipItem| i.fragment.carried.blobs().any(|b| !newest.contains(&Arc::as_ptr(b)));
+            let Some(i) = self.items.iter().rposition(frees) else { break };
+            self.items.remove(i);
+        }
+    }
+
+    /// The bytes of the pictures and embedded objects the items hold, shared ones once.
+    fn carried_bytes(&self) -> usize {
+        let mut seen = BTreeSet::new();
+        let blobs = self.items.iter().flat_map(|i| i.fragment.carried.blobs());
+        blobs.filter(|b| seen.insert(Arc::as_ptr(b))).fold(0, |n, b| n.saturating_add(b.len()))
     }
 
     /// The items for agents and the pane, newest first.

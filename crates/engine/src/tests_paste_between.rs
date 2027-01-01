@@ -422,18 +422,34 @@ fn only_what_is_gone_comes_back_to_the_same_document() {
     assert_eq!(s.doc.parts.values().filter(|p| p.kind == PartKind::Footnote).count(), notes_before, "the note was still there");
 }
 
-/// The Clipboard pane keeps the pictures of closed documents, so there is a limit to them.
+/// The Clipboard pane keeps the pictures of closed documents, so there is a limit to them. Only
+/// what holds pictures makes room for pictures, and a picture several items show counts once.
 #[test]
 fn the_clipboard_pane_lets_go_of_the_oldest_pictures() {
-    let mut s = Session::new(picture_doc("text", 10));
-    s.doc.media.insert(KEY.into(), Arc::new(vec![0; 100 << 20]));
+    let copy = |s: &mut Session, text: &str, picture: Option<&Arc<Vec<u8>>>| {
+        s.doc = doc_of(vec![Block::Para(plain(text))]);
+        if let Some(bytes) = picture {
+            s.doc.body.push(picture_doc("text", 10).body.remove(0));
+            s.doc.media.insert(KEY.into(), bytes.clone());
+        }
+        select_all(s);
+        run(s, "edit.copy", json!({}));
+    };
+    let kept = |s: &Session| s.clip_history.items().iter().map(|i| i.text.lines().next().unwrap().to_string()).collect::<Vec<_>>();
+    let big = |mb: usize| Arc::new(vec![0u8; mb << 20]);
+    let mut s = Session::new(Document::new());
+    let shared = big(100);
+    copy(&mut s, "a word", None);
     for text in ["one", "two", "three"] {
-        s.doc.body.push(para_block(plain(text)));
-        select_all(&mut s);
-        run(&mut s, "edit.copy", json!({}));
+        copy(&mut s, text, Some(&shared));
     }
-    let kept: Vec<bool> = s.clip_history.items().iter().map(|i| i.text.contains("three")).collect();
-    assert_eq!(kept, vec![true, false], "the newest two");
+    copy(&mut s, "a line", None);
+    assert_eq!(kept(&s), ["a line", "three", "two", "one", "a word"], "one picture");
+    copy(&mut s, "four", Some(&big(100)));
+    copy(&mut s, "five", Some(&big(100)));
+    assert_eq!(kept(&s), ["five", "four", "a line", "a word"], "the first picture goes, with all that show it");
+    copy(&mut s, "six", Some(&big(300)));
+    assert_eq!(kept(&s), ["six", "a line", "a word"], "the newest stays, whatever its size");
 }
 
 /// A picture whose bytes are nowhere isn't pasted as an empty frame; the status line says so.
