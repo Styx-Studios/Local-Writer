@@ -980,6 +980,166 @@ fn a_citation_brings_its_source() {
     assert_eq!(s.doc.sources.len(), 2, "the same source is one source");
 }
 
+// ---- back in the same document, after what the copy used is gone ----
+
+/// Copy all of `d`, empty it with `gone`, paste.
+fn gone_and_back(d: Document, gone: fn(&mut Document)) -> Document {
+    let mut s = Session::new(d);
+    select_all(&mut s);
+    run(&mut s, "edit.copy", json!({}));
+    gone(&mut s.doc);
+    s.doc.body = vec![para_block(plain(""))];
+    caret_to_end(&mut s);
+    run(&mut s, "edit.paste", json!({}));
+    s.doc.clone()
+}
+
+/// A comment of `author` on a word of its own, its text "`author` said".
+fn commented(d: &mut Document, id: u32, parent: Option<u32>, author: &str) {
+    let part = d.add_part(PartKind::Comment, vec![para_block(plain(&format!("{author} said")))]);
+    let date = format!("2026-01-01T00:00:0{}Z", author.len());
+    d.comments.insert(id, Comment { author: author.into(), date, parent, part, ..Default::default() });
+    let mut p = with_object("", InlineObject::CommentStart { id }, author);
+    p.insert_object(p.len(), InlineObject::CommentEnd { id }, &CharProps::default()).unwrap();
+    d.body.push(para_block(p));
+}
+
+/// What the comment at each mark says, and whom it answers, in the order of the text.
+fn comments_shown(d: &Document) -> Vec<(String, Option<String>)> {
+    objects(d, StoryRef::Body)
+        .iter()
+        .filter_map(|o| match o {
+            InlineObject::CommentStart { id } => d.comments.get(id),
+            _ => None,
+        })
+        .map(|c| (d.plain_text(StoryRef::Part(c.part)), c.parent.and_then(|p| d.comments.get(&p)).map(|p| p.author.clone())))
+        .collect()
+}
+
+/// Two of a kind that come back stay two, whatever their numbers: the number the first one gets
+/// here may be the one the second had.
+#[test]
+fn two_of_a_kind_come_back_as_two() {
+    let clear = |d: &mut Document| {
+        d.comments.clear();
+        d.parts.clear();
+        d.revisions.clear();
+        d.numbering = Default::default();
+        d.media.clear();
+        d.sources.clear();
+    };
+    for (x, y) in [(0, 1), (1, 0), (1, 2), (2, 1)] {
+        for (reply, same_hand) in [(false, false), (true, false), (false, true), (true, true)] {
+            let mut d = Document::new();
+            d.body.clear();
+            commented(&mut d, x, None, "Ann");
+            commented(&mut d, y, reply.then_some(x), "Robert");
+            if same_hand {
+                d.comments.values_mut().for_each(|c| (c.author, c.date) = ("Ann".into(), "2026-01-01T00:00:00Z".into()));
+            }
+            d.body.push(para_block(plain("")));
+            let back = gone_and_back(d.clone(), clear);
+            assert_eq!(comments_shown(&back), comments_shown(&d), "comments {x}, {y}, reply: {reply}, one author: {same_hand}");
+            assert_eq!(back.comments.len(), 2);
+        }
+
+        // Revisions: the first in the text is number x.
+        let mut d = Document::new();
+        d.revisions = vec![Revision::default(); 3];
+        d.revisions[x as usize] = Revision::new(RevisionKind::Delete, "Robert", "2026-01-02T00:00:00Z");
+        d.revisions[y as usize] = Revision::new(RevisionKind::Insert, "Ann", "2026-01-01T00:00:00Z");
+        let mut p = plain("");
+        p.insert_text(0, "removed", &CharProps { del: Some(x), ..Default::default() }).unwrap();
+        p.insert_text(7, "added", &CharProps { ins: Some(y), ..Default::default() }).unwrap();
+        d.body = vec![para_block(p), para_block(plain(""))];
+        let back = gone_and_back(d, clear);
+        let p = para_with(&back, "added");
+        let who = |r: Option<u32>| r.and_then(|r| back.revisions.get(r as usize)).map(|r| (r.kind, r.author.as_str()));
+        assert_eq!(who(p.runs[0].props.del), Some((RevisionKind::Delete, "Robert")), "revisions {x}, {y}");
+        assert_eq!(who(p.runs[1].props.ins), Some((RevisionKind::Insert, "Ann")), "revisions {x}, {y}");
+
+        let mut d = Document::new();
+        d.revisions = vec![Revision::new(RevisionKind::Insert, "Ann", "2026-01-01T00:00:00Z"); 2];
+        let mut p = plain("");
+        for (text, rev) in [("one", x), ("two", y)] {
+            p.insert_text(p.len(), text, &CharProps { ins: Some(rev.min(1)), bold: Some(text == "one"), ..Default::default() }).unwrap();
+        }
+        d.body = vec![para_block(p), para_block(plain(""))];
+        assert_eq!(gone_and_back(d, clear).revisions.len(), if x + y == 1 { 2 } else { 1 }, "alike, {x}, {y}");
+
+        // Notes and lists have no number 0.
+        let (x, y) = (x + 1, y + 1);
+        let mut d = Document::new();
+        d.body.clear();
+        for (id, text) in [(x, "one"), (y, "two")] {
+            let note = note_doc(NoteKind::Footnote, text);
+            d.parts.insert(id, note.parts.values().next().unwrap().clone());
+            let mark = InlineObject::NoteRef { kind: NoteKind::Footnote, id, custom: String::new() };
+            d.body.push(para_block(with_object("x", mark, "y")));
+        }
+        let back = gone_and_back(d.clone(), clear);
+        assert_eq!(notes(&back), notes(&d), "notes {x}, {y}");
+
+        let mut d = Document::new();
+        for (id, kind) in [(x, ListKind::BulletChar('★')), (y, ListKind::Numbered)] {
+            let one = list_doc("", kind).numbering;
+            d.numbering.abstracts.push(localwriter_doc::numbering::AbstractNum { id, ..one.abstracts[0].clone() });
+            d.numbering.nums.push(localwriter_doc::numbering::Num { id, abstract_id: id, ..one.nums[0].clone() });
+        }
+        d.body = vec![para_block(listed("starred", x)), para_block(listed("numbered", y)), para_block(plain(""))];
+        let back = gone_and_back(d, clear);
+        assert_eq!((label(&back, "starred").as_deref(), label(&back, "numbered").as_deref()), (Some("★"), Some("%1.")), "lists {x}, {y}");
+
+        let mut d = Document::new();
+        d.body.clear();
+        for (key, shade) in [(x, 10), (y, 90)] {
+            d.media.insert(format!("image{key}.png"), Arc::new(png(shade)));
+            d.body.push(para_block(with_object("x", picture(&format!("image{key}.png")), "y")));
+        }
+        assert_eq!(shown(&gone_and_back(d, clear)), vec![Some(10), Some(90)], "pictures {x}, {y}");
+
+        let mut d = Document::new();
+        d.body.clear();
+        for tag in [format!("Smi{x}"), format!("Smi{y}")] {
+            let instr = format!("CITATION {tag}");
+            let cite = InlineObject::Field { instr, result: String::new(), locked: false, dirty: false, code: false, form: String::new() };
+            d.body.push(para_block(with_object("x", cite, "y")));
+            d.sources.push(Source { title: format!("about {tag}"), tag, ..Default::default() });
+        }
+        assert_eq!(gone_and_back(d.clone(), clear).sources, d.sources, "sources {x}, {y}");
+    }
+}
+
+/// What was named and never there isn't found in something that came back: a picture with no
+/// bytes, the mark of a note or comment without one, a header taken out.
+#[test]
+fn what_was_never_there_is_not_found_in_what_comes_back() {
+    for blank_first in [false, true] {
+        let mut d = Document::new();
+        d.media.insert("old.png".into(), Arc::new(png(10)));
+        let note = d.add_part(PartKind::Footnote, vec![para_block(plain("a note"))]);
+        let mark = |id| InlineObject::NoteRef { kind: NoteKind::Footnote, id, custom: String::new() };
+        let mut body = vec![para_block(with_object("x", picture("old.png"), "y")), para_block(with_object("x", mark(note), "y"))];
+        // The names the two get when they come back.
+        let blank = [para_block(with_object("x", picture("image1.png"), "y")), para_block(with_object("x", mark(2), "y"))];
+        body.splice(if blank_first { 0..0 } else { body.len()..body.len() }, blank);
+        d.body = body;
+        let mut last = plain("end");
+        last.section = Some(Box::new(SectionProps { headers: HeaderSet { default: Some(2), ..Default::default() }, ..Default::default() }));
+        d.body.push(para_block(last));
+        d.body.push(para_block(plain("")));
+        let back = gone_and_back(d, |d| {
+            d.media.clear();
+            d.parts.clear();
+            d.add_part(PartKind::Footer, Vec::new());
+        });
+        assert_eq!(shown(&back), vec![Some(10)], "blank first: {blank_first}");
+        assert_eq!(notes(&back), vec![(Some(PartKind::Footnote), "a note".to_string())], "blank first: {blank_first}");
+        let headers: Vec<_> = paras(&back).iter().filter_map(|p| p.section.as_ref().and_then(|s| s.headers.default)).collect();
+        assert!(headers.is_empty(), "{headers:?}");
+    }
+}
+
 /// A document with one of each of the things above.
 fn rich_doc(name: &str, shade: u8) -> Document {
     let mut d = embedded_doc(false, name);

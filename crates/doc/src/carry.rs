@@ -288,11 +288,6 @@ impl Refs for Take<'_> {
     }
 }
 
-/// The ids of the lists and of the definitions they show.
-fn list_ids(n: &Numbering) -> (BTreeSet<u32>, BTreeSet<u32>) {
-    (n.nums.iter().map(|n| n.id).collect(), n.abstracts.iter().map(|a| a.id).collect())
-}
-
 /// `items` by id, the first of each: the one a lookup in the list finds.
 fn by_id<T>(items: &[T], id: impl Fn(&T) -> u32) -> BTreeMap<u32, &T> {
     items.iter().rev().map(|x| (id(x), x)).collect()
@@ -322,6 +317,28 @@ fn cited_tags(instr: &str) -> Vec<(usize, usize)> {
     out
 }
 
+/// The ids of one kind in this document: the ones it had before the paste, which are what the
+/// names of a fragment copied here mean, and the ones given since.
+struct Ids {
+    had: BTreeSet<u32>,
+    used: BTreeSet<u32>,
+    min: u32,
+}
+
+impl Ids {
+    fn new(had: impl Iterator<Item = u32>, min: u32) -> Ids {
+        let had: BTreeSet<u32> = had.collect();
+        Ids { used: had.clone(), had, min }
+    }
+
+    /// A free id, as [`free_id`] finds it.
+    fn fresh(&mut self) -> Option<u32> {
+        let id = free_id(self.used.last().copied(), self.used.iter().copied(), self.min)?;
+        self.used.insert(id);
+        Some(id)
+    }
+}
+
 /// Settles a fragment in `doc`: finds or adds what each name stands for, and renames.
 struct Settle<'a> {
     doc: &'a mut Document,
@@ -344,34 +361,48 @@ struct Settle<'a> {
     from_abstracts: BTreeMap<u32, &'a AbstractNum>,
     lists: BTreeMap<u32, u32>,
     abstracts: BTreeMap<u32, u32>,
-    /// The ids lists and their definitions use here.
-    taken_lists: BTreeSet<u32>,
-    taken_abstracts: BTreeSet<u32>,
+    list_ids: Ids,
+    abstract_ids: Ids,
     styles: BTreeMap<String, String>,
     added_styles: BTreeSet<String>,
     /// Styles added, whose own names are still to be settled.
     new_styles: Vec<String>,
+    /// The stories this document had before the paste.
+    had_stories: BTreeSet<u32>,
     stories: BTreeMap<u32, u32>,
     /// Stories added, whose blocks are still to be settled.
     new_stories: Vec<u32>,
     in_story: bool,
+    comment_ids: Ids,
     comments: BTreeMap<u32, u32>,
+    /// How many revisions this document had before the paste.
+    had_revisions: usize,
     revisions: BTreeMap<u32, u32>,
     shapes: BTreeMap<u32, u32>,
     next_shape: u32,
     ranges: BTreeMap<u32, u32>,
-    /// The range ids in use here, found once a range is pasted.
-    taken_ranges: BTreeSet<u32>,
+    /// Found once a range is pasted.
+    range_ids: Option<Ids>,
     sources: BTreeMap<String, String>,
 }
 
 impl Settle<'_> {
+    /// Whether story `id` of a fragment copied here is one this document still has.
+    fn had_story(&self, id: u32, kinds: &[PartKind]) -> bool {
+        self.here && self.had_stories.contains(&id) && self.doc.parts.get(&id).is_some_and(|p| kinds.contains(&p.kind))
+    }
+
+    /// The same of comment `id`.
+    fn had_comment(&self, id: u32) -> bool {
+        self.here && self.comment_ids.had.contains(&id)
+    }
+
     /// The story here for story `id` of the source.
     fn story(&mut self, id: u32, kinds: &[PartKind]) -> Option<u32> {
         if let Some(new) = self.stories.get(&id) {
             return Some(*new);
         }
-        if self.here && self.doc.parts.get(&id).is_some_and(|p| kinds.contains(&p.kind)) {
+        if self.had_story(id, kinds) {
             return Some(id);
         }
         let part = self.from.parts.get(&id).filter(|p| kinds.contains(&p.kind))?;
@@ -390,13 +421,12 @@ impl Settle<'_> {
         if let Some(new) = self.comments.get(&id) {
             return Some(*new);
         }
-        if self.here && self.doc.comments.contains_key(&id) {
+        if self.had_comment(id) {
             return Some(id);
         }
         let c = self.from.comments.get(&id)?;
         let part = self.story(c.part, &[PartKind::Comment])?;
-        let ids = &self.doc.comments;
-        let new = free_id(ids.keys().next_back().copied(), ids.keys().copied(), 1)?;
+        let new = self.comment_ids.fresh()?;
         // Its identity in the file (`w16cid:durableId`) stays with the comment it was copied from.
         self.doc.comments.insert(new, Comment { part, parent: None, durable_id: None, ..c.clone() });
         self.comments.insert(id, new);
@@ -423,8 +453,7 @@ impl Settle<'_> {
         }
         for (old, new) in &self.comments {
             let parent = self.from.comments.get(old).and_then(|c| c.parent);
-            let parent =
-                parent.and_then(|p| self.comments.get(&p).copied().or_else(|| (self.here && self.doc.comments.contains_key(&p)).then_some(p)));
+            let parent = parent.and_then(|p| self.comments.get(&p).copied().or_else(|| self.had_comment(p).then_some(p)));
             if let Some(c) = self.doc.comments.get_mut(new) {
                 c.parent = parent.filter(|p| p != new);
             }
@@ -584,10 +613,9 @@ impl Refs for Settle<'_> {
             return true;
         }
         let Some(bytes) = self.from.media.get(key) else {
-            // Copied without its bytes. Here that is how the picture was; anywhere else the key
-            // is another picture's, or nobody's.
-            self.lost += usize::from(!self.here);
-            return self.here;
+            // Copied without its bytes: the key is another picture's, or nobody's.
+            self.lost += 1;
+            return false;
         };
         if !(self.here && self.doc.media.get(key) == Some(bytes)) {
             let ext = key.rsplit_once('.').map_or("png", |(_, e)| e);
@@ -611,7 +639,7 @@ impl Refs for Settle<'_> {
         true
     }
     fn list(&mut self, num: &mut u32) {
-        if *num == 0 || (self.here && self.taken_lists.contains(num)) {
+        if *num == 0 || (self.here && self.list_ids.had.contains(num)) {
             return;
         }
         if let Some(new) = self.lists.get(num) {
@@ -619,22 +647,20 @@ impl Refs for Settle<'_> {
             return;
         }
         let ours = &mut self.doc.numbering;
-        let (nums, defs) = (&mut self.taken_lists, &mut self.taken_abstracts);
+        let (nums, defs) = (&mut self.list_ids, &mut self.abstract_ids);
         let new = self.from_lists.get(num).and_then(|n| {
             let a = self.from_abstracts.get(&n.abstract_id)?;
-            let id = free_id(nums.last().copied(), nums.iter().copied(), 1)?;
+            let id = nums.fresh()?;
             let abstract_id = match self.abstracts.get(&a.id) {
                 Some(new) => *new,
                 None => {
-                    let new = free_id(defs.last().copied(), defs.iter().copied(), 0)?;
+                    let new = defs.fresh()?;
                     ours.abstracts.push(AbstractNum { id: new, ..(*a).clone() });
-                    defs.insert(new);
                     self.abstracts.insert(a.id, new);
                     new
                 }
             };
             ours.nums.push(Num { id, abstract_id, ..(*n).clone() });
-            nums.insert(id);
             Some(id)
         });
         // A list the source didn't have either is no list, rather than one of this document's.
@@ -650,29 +676,30 @@ impl Refs for Settle<'_> {
     fn note(&mut self, id: &mut u32) -> bool {
         match self.story(*id, &[PartKind::Footnote, PartKind::Endnote]) {
             Some(new) => *id = new,
-            // A mark whose note was nowhere: here it stays as it was.
-            None => return self.here,
+            // A mark whose note was nowhere.
+            None => return false,
         }
         true
     }
     fn text_box(&mut self, id: &mut Option<u32>) {
         if self.in_story {
             *id = id.and_then(|i| self.story(i, &[PartKind::TextBox]));
-        } else if !self.here {
-            // The paste gives the box a new story from the fragment's: never one of this document.
-            *id = id.filter(|i| self.boxes.contains(i));
+        } else {
+            // The paste gives the box a new story from the fragment's: never one that came with
+            // it, nor one of this document for a box of another.
+            *id = id.filter(|i| self.boxes.contains(i) || self.had_story(*i, &[PartKind::TextBox]));
         }
     }
     fn comment(&mut self, id: &mut u32) -> bool {
         match self.comment_for(*id) {
             Some(new) => *id = new,
-            None => return self.here,
+            None => return false,
         }
         true
     }
     fn revision(&mut self, index: &mut Option<u32>) {
         let Some(i) = *index else { return };
-        if self.here && (i as usize) < self.doc.revisions.len() {
+        if self.here && (i as usize) < self.had_revisions {
             return;
         }
         if let Some(new) = self.revisions.get(&i) {
@@ -696,6 +723,12 @@ impl Refs for Settle<'_> {
             section.headers = Default::default();
             section.footers = Default::default();
             section.title_page = false;
+            return;
+        }
+        for set in [&mut section.headers, &mut section.footers] {
+            for id in [&mut set.default, &mut set.first, &mut set.even] {
+                *id = id.filter(|i| self.had_story(*i, &[PartKind::Header, PartKind::Footer]));
+            }
         }
     }
     fn shape(&mut self, id: &mut u32, glued: bool) -> bool {
@@ -719,15 +752,9 @@ impl Refs for Settle<'_> {
         if self.here {
             return;
         }
-        if self.ranges.is_empty() {
-            self.taken_ranges = self.doc.range_ids();
-        }
-        let taken = &mut self.taken_ranges;
-        *id = *self.ranges.entry(*id).or_insert_with(|| {
-            let new = free_id(taken.last().copied(), taken.iter().copied(), 0).unwrap_or(*id);
-            taken.insert(new);
-            new
-        });
+        let doc = &*self.doc;
+        let ids = self.range_ids.get_or_insert_with(|| Ids::new(doc.range_ids().into_iter(), 0));
+        *id = *self.ranges.entry(*id).or_insert_with(|| ids.fresh().unwrap_or(*id));
     }
     fn field(&mut self, instr: &mut String) {
         // Last first, so the places before a changed tag stay.
@@ -818,8 +845,12 @@ impl Document {
         if here && self.has_all(&from) {
             return (frag, 0);
         }
-        let (taken_lists, taken_abstracts) = list_ids(&self.numbering);
         let mut settle = Settle {
+            list_ids: Ids::new(self.numbering.nums.iter().map(|n| n.id), 1),
+            abstract_ids: Ids::new(self.numbering.abstracts.iter().map(|a| a.id), 0),
+            had_stories: self.parts.keys().copied().collect(),
+            comment_ids: Ids::new(self.comments.keys().copied(), 1),
+            had_revisions: self.revisions.len(),
             doc: self,
             from: &from,
             boxes: frag.parts.keys().copied().collect(),
@@ -834,8 +865,6 @@ impl Document {
             from_abstracts: by_id(&from.numbering.abstracts, |a| a.id),
             lists: BTreeMap::new(),
             abstracts: BTreeMap::new(),
-            taken_lists,
-            taken_abstracts,
             styles: BTreeMap::new(),
             added_styles: BTreeSet::new(),
             new_styles: Vec::new(),
@@ -847,7 +876,7 @@ impl Document {
             shapes: BTreeMap::new(),
             next_shape: 0,
             ranges: BTreeMap::new(),
-            taken_ranges: BTreeSet::new(),
+            range_ids: None,
             sources: BTreeMap::new(),
         };
         settle.blocks(frag.blocks.iter_mut());
@@ -859,7 +888,7 @@ impl Document {
 
     /// Whether everything a fragment copied here carries is still here.
     fn has_all(&self, c: &Carried) -> bool {
-        let (lists, _) = list_ids(&self.numbering);
+        let lists: BTreeSet<u32> = self.numbering.nums.iter().map(|n| n.id).collect();
         c.media.iter().all(|(k, b)| self.media.get(k) == Some(b))
             && c.passthrough.iter().all(|(k, b)| k == EMBEDDED_PARTS || self.passthrough.get(k) == Some(b))
             && c.numbering.nums.iter().all(|n| lists.contains(&n.id))
