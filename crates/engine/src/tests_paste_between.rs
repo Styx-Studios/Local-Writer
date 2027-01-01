@@ -1137,7 +1137,11 @@ fn what_was_never_there_is_not_found_in_what_comes_back() {
         let mark = |id| InlineObject::NoteRef { kind: NoteKind::Footnote, id, custom: String::new() };
         let mut body = vec![para_block(with_object("x", picture("old.png"), "y")), para_block(with_object("x", mark(note), "y"))];
         // The names the two get when they come back.
-        let blank = [para_block(with_object("x", picture("image1.png"), "y")), para_block(with_object("x", mark(2), "y"))];
+        let mut nobody = with_object("", InlineObject::CommentStart { id: 1 }, "nobody's");
+        nobody.insert_object(nobody.len(), InlineObject::CommentEnd { id: 1 }, &CharProps::default()).unwrap();
+        let blank = [para_block(with_object("x", picture("image1.png"), "y")), para_block(with_object("x", mark(2), "y")), para_block(nobody)];
+        commented(&mut d, 5, None, "Ann");
+        body.append(&mut d.body);
         body.splice(if blank_first { 0..0 } else { body.len()..body.len() }, blank);
         d.body = body;
         let mut last = plain("end");
@@ -1147,8 +1151,10 @@ fn what_was_never_there_is_not_found_in_what_comes_back() {
         let back = gone_and_back(d, |d| {
             d.media.clear();
             d.parts.clear();
+            d.comments.clear();
             d.add_part(PartKind::Footer, Vec::new());
         });
+        assert_eq!(comments_shown(&back), vec![("Ann said".to_string(), None)], "blank first: {blank_first}");
         assert_eq!(shown(&back), vec![Some(10)], "blank first: {blank_first}");
         assert_eq!(notes(&back), vec![(Some(PartKind::Footnote), "a note".to_string())], "blank first: {blank_first}");
         let headers: Vec<_> = paras(&back).iter().filter_map(|p| p.section.as_ref().and_then(|s| s.headers.default)).collect();

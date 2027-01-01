@@ -469,10 +469,11 @@ impl Settle<'_> {
     /// The story of something that is brought, never one this document has: its number may be
     /// another's by now, and two comments don't share one.
     fn bring_story(&mut self, id: u32, kinds: &[PartKind]) -> Option<u32> {
+        // First, so the mark of a note doesn't find the comment that came under that number.
+        let part = self.from.parts.get(&id).filter(|p| kinds.contains(&p.kind))?;
         if let Some(new) = self.stories.get(&id) {
             return Some(*new);
         }
-        let part = self.from.parts.get(&id).filter(|p| kinds.contains(&p.kind))?;
         let new = self.story_ids.fresh()?;
         // As a pasted text box: its direction and alignment, not the box it runs on in.
         let body = crate::TextBody { next: None, ..part.body };
