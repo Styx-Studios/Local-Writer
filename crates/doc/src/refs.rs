@@ -34,8 +34,9 @@ pub(crate) trait Refs {
     }
     /// The `Document::parts` id of a text box's story.
     fn text_box(&mut self, _id: &mut Option<u32>) {}
-    /// A `Document::comments` id.
-    fn comment(&mut self, _id: &mut u32) -> bool {
+    /// A `Document::comments` id, on the mark where the commented text starts or on the one where
+    /// it ends.
+    fn comment(&mut self, _id: &mut u32, _start: bool) -> bool {
         true
     }
     /// An index in `Document::revisions`.
@@ -149,7 +150,8 @@ fn object(o: &mut InlineObject, r: &mut dyn Refs, depth: usize) -> bool {
             !had || !children.is_empty() || canvas.is_some()
         }
         InlineObject::NoteRef { id, .. } => r.note(id),
-        InlineObject::CommentStart { id } | InlineObject::CommentEnd { id } => r.comment(id),
+        InlineObject::CommentStart { id } => r.comment(id, true),
+        InlineObject::CommentEnd { id } => r.comment(id, false),
         InlineObject::PermStart { id, .. } | InlineObject::PermEnd { id } => {
             r.editable_range(id);
             true

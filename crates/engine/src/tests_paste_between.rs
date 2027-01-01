@@ -1266,6 +1266,58 @@ fn a_source_is_brought_once() {
     }
 }
 
+/// Part of the text a comment is on: in another document the comment stays behind, with what was
+/// said in it. In the same one its mark goes on naming it.
+#[test]
+fn part_of_a_comment_does_not_take_it_along() {
+    let marks = |d: &Document| {
+        objects(d, StoryRef::Body).iter().filter(|o| matches!(o, InlineObject::CommentStart { .. } | InlineObject::CommentEnd { .. })).count()
+    };
+    let mut a = Document::new();
+    a.body.clear();
+    commented(&mut a, 1, None, "Ann");
+    let len = OBJ.len_utf8();
+    let (start, end) = (Pos::body(0, 0), a.end_of(StoryRef::Body));
+    let first_half = (start.clone(), Pos::body(0, len + 1));
+    let second_half = (Pos::body(0, len + 1), end.clone());
+    type Step = fn(&mut Session);
+    let ports: [(&str, Step, Step); 3] = [
+        ("Paste", |s| drop(run(s, "edit.copy", json!({}))), |s| drop(run(s, "edit.paste", json!({})))),
+        ("Clipboard pane", |s| drop(run(s, "edit.copy", json!({}))), |s| drop(run(s, "edit.pasteClipboardItem", json!({"index": 0})))),
+        ("AutoText", |s| drop(run(s, "insert.autoText", json!({"save": "p"}))), |s| drop(run(s, "insert.autoText", json!({"insert": "p"})))),
+    ];
+    for (port, take, put) in ports {
+        for (half, text) in [(&first_half, "A"), (&second_half, "nn")] {
+            let mut s = Session::new(a.clone());
+            s.sel = Selection { anchor: half.0.clone(), focus: half.1.clone() };
+            take(&mut s);
+            let kept = s.clipboard.iter().chain(s.building_blocks.values()).map(|f| serde_json::to_string(f).unwrap()).collect::<String>();
+            assert!(kept.contains(text) && !kept.contains("Ann said"), "{port}: what was said isn't kept with the copy");
+            caret_to_end(&mut s);
+            let before = s.doc.clone();
+            put(&mut s);
+            assert_eq!((marks(&s.doc), &s.doc.comments), (3, &before.comments), "{port}: the same document");
+            s.set_document(doc_of(vec![Block::Para(plain("B"))]));
+            caret_to_end(&mut s);
+            put(&mut s);
+            assert_eq!(s.doc.plain_text(StoryRef::Body), format!("B{text}"), "{port}");
+            assert!(marks(&s.doc) == 0 && s.doc.comments.is_empty() && s.doc.parts.is_empty(), "{port}, {text}");
+        }
+    }
+
+    // The Spike with the whole and a half: the whole goes.
+    let mut s = Session::new(a);
+    for (from, to) in [(start, end), first_half] {
+        s.undo();
+        s.sel = Selection { anchor: from, focus: to };
+        run(&mut s, "edit.spike", json!({}));
+    }
+    s.set_document(doc_of(vec![Block::Para(plain("B"))]));
+    caret_to_end(&mut s);
+    run(&mut s, "edit.insertSpike", json!({}));
+    assert_eq!((marks(&s.doc), comments_shown(&s.doc)), (2, vec![("Ann said".to_string(), None)]));
+}
+
 /// A document with one of each of the things above.
 fn rich_doc(name: &str, shade: u8) -> Document {
     let mut d = embedded_doc(false, name);

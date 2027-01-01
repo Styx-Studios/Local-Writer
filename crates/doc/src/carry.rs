@@ -129,6 +129,28 @@ impl Carried {
     }
 }
 
+/// Pairs the marks where comments start and end, in the order [`walk`] shows them.
+#[derive(Default)]
+struct Marks {
+    /// Whether each mark has its other end.
+    paired: Vec<bool>,
+    open: BTreeMap<u32, usize>,
+}
+
+impl Refs for Marks {
+    fn comment(&mut self, id: &mut u32, start: bool) -> bool {
+        let at = self.paired.len();
+        let other = if start { None } else { self.open.remove(id) };
+        self.paired.push(other.is_some());
+        if start {
+            self.open.insert(*id, at);
+        } else if let Some(m) = other.and_then(|o| self.paired.get_mut(o)) {
+            *m = true;
+        }
+        true
+    }
+}
+
 /// Reads what blocks name and takes it from the document.
 struct Take<'a> {
     doc: &'a Document,
@@ -139,6 +161,8 @@ struct Take<'a> {
     abstracts: BTreeSet<u32>,
     styles: Vec<String>,
     seen_styles: BTreeSet<String>,
+    /// The comments whose text has started and not ended yet.
+    open_comments: BTreeSet<u32>,
     /// The answers to each comment.
     answers: Option<BTreeMap<u32, Vec<u32>>>,
     /// Stories taken whose blocks are still to be read.
@@ -239,8 +263,16 @@ impl Refs for Take<'_> {
             self.story(*id, &[PartKind::TextBox]);
         }
     }
-    /// A comment comes with its thread: what it answers and what answers it.
-    fn comment(&mut self, id: &mut u32) -> bool {
+    /// A comment comes when all the text it is on does, with its thread: what it answers and what
+    /// answers it. Copying a word of that text is not copying what was said about it.
+    fn comment(&mut self, id: &mut u32, start: bool) -> bool {
+        if start {
+            self.open_comments.insert(*id);
+            return true;
+        }
+        if !self.open_comments.remove(id) {
+            return true;
+        }
         let doc = self.doc;
         let mut todo = vec![*id];
         while let Some(id) = todo.pop() {
@@ -387,6 +419,9 @@ struct Settle<'a> {
     in_story: bool,
     comment_ids: Ids,
     comments: BTreeMap<u32, u32>,
+    /// The marks of comments still to be seen in the blocks being settled: whether each has its
+    /// other end there.
+    marks: std::vec::IntoIter<bool>,
     /// How many revisions this document had before the paste.
     had_revisions: usize,
     revisions: BTreeMap<u32, u32>,
@@ -580,6 +615,10 @@ impl Settle<'_> {
     }
 
     fn blocks<'b>(&mut self, blocks: impl Iterator<Item = &'b mut Block>) {
+        let mut blocks: Vec<&mut Block> = blocks.collect();
+        let mut marks = Marks::default();
+        blocks.iter_mut().for_each(|b| walk(b, &mut marks));
+        self.marks = marks.paired.into_iter();
         for b in blocks {
             walk(b, self);
             // Whoever caches by revision may know the paragraph from the source, as it was there.
@@ -709,7 +748,12 @@ impl Refs for Settle<'_> {
             *id = id.filter(|i| self.boxes.contains(i) || self.had_story(*i, &[PartKind::TextBox]));
         }
     }
-    fn comment(&mut self, id: &mut u32) -> bool {
+    fn comment(&mut self, id: &mut u32, _start: bool) -> bool {
+        // From another document only a whole comment comes: not a mark without its other end, nor
+        // one the Spike took with part of a text it also has whole.
+        if !self.marks.next().unwrap_or(false) && !self.here {
+            return false;
+        }
         match self.comment_for(*id) {
             Some(new) => *id = new,
             None => return false,
@@ -843,6 +887,7 @@ impl Document {
             abstracts: BTreeSet::new(),
             styles: Vec::new(),
             seen_styles: BTreeSet::new(),
+            open_comments: BTreeSet::new(),
             answers: None,
             stories: Vec::new(),
             in_story: false,
@@ -897,6 +942,7 @@ impl Document {
             new_stories: Vec::new(),
             in_story: false,
             comments: BTreeMap::new(),
+            marks: Vec::new().into_iter(),
             revisions: BTreeMap::new(),
             shapes: BTreeMap::new(),
             next_shape: 0,
@@ -1154,7 +1200,8 @@ mod tests {
         let mut a = Document::new();
         let note = a.add_part(PartKind::Footnote, Vec::new());
         let mark = || InlineObject::NoteRef { kind: crate::para::NoteKind::Footnote, id: note, custom: String::new() };
-        a.parts.get_mut(&note).unwrap().blocks = vec![para_block(holding(vec![mark(), InlineObject::CommentStart { id: 1 }]))];
+        a.parts.get_mut(&note).unwrap().blocks =
+            vec![para_block(holding(vec![mark(), InlineObject::CommentStart { id: 1 }, InlineObject::CommentEnd { id: 1 }]))];
         for (id, parent) in [(1, 2), (2, 1)] {
             let part = a.add_part(PartKind::Comment, vec![para_block(Paragraph::new())]);
             a.comments.insert(id, Comment { parent: Some(parent), part, ..Default::default() });
@@ -1171,7 +1218,10 @@ mod tests {
         // The note's own mark names the note here.
         let mut own = Vec::new();
         crate::edit::each_para(&b.parts[&2].blocks[0], 0, &mut |p| own.extend(p.objects.iter().cloned()));
-        assert!(matches!(own[..], [InlineObject::NoteRef { id: 2, .. }, InlineObject::CommentStart { id: 1 }]), "{own:?}");
+        assert!(
+            matches!(own[..], [InlineObject::NoteRef { id: 2, .. }, InlineObject::CommentStart { id: 1 }, InlineObject::CommentEnd { id: 1 }]),
+            "{own:?}"
+        );
         assert_eq!(b.comments.values().map(|c| c.parent).collect::<Vec<_>>(), [Some(2), Some(1)]);
     }
 
