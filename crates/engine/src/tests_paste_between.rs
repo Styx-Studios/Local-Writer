@@ -1233,6 +1233,39 @@ fn a_number_used_again_is_not_the_one_copied() {
     assert_eq!(back.plain_text(StoryRef::Part(shown.unwrap())), "in the note");
 }
 
+/// A source that had to take another tag is found again by the next paste.
+#[test]
+fn a_source_is_brought_once() {
+    let cited = |tag: &str, title: &str| {
+        let instr = format!("CITATION {tag}");
+        let cite = InlineObject::Field { instr, result: String::new(), locked: false, dirty: false, code: false, form: String::new() };
+        let mut d = doc_of(vec![Block::Para(with_object("x", cite, "y"))]);
+        d.sources.push(Source { tag: tag.into(), title: title.into(), ..Default::default() });
+        d
+    };
+    // (the tag here, its title) → the tags afterwards.
+    for (theirs, title, want) in [("Smi20", "B", vec!["Smi20", "Smi201"]), ("Jon19", "A", vec!["Jon19"])] {
+        let mut s = Session::new(cited("Smi20", "A"));
+        select_all(&mut s);
+        run(&mut s, "edit.copy", json!({}));
+        s.set_document(cited(theirs, title));
+        for _ in 0..3 {
+            caret_to_end(&mut s);
+            run(&mut s, "edit.paste", json!({}));
+        }
+        assert_eq!(s.doc.sources.iter().map(|s| s.tag.as_str()).collect::<Vec<_>>(), want);
+        let last = format!("CITATION {}", want.last().unwrap());
+        let codes: Vec<String> = objects(&s.doc, StoryRef::Body)
+            .into_iter()
+            .filter_map(|o| match o {
+                InlineObject::Field { instr, .. } => Some(instr),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(codes[1..], [last.clone(), last.clone(), last], "{theirs}");
+    }
+}
+
 /// A document with one of each of the things above.
 fn rich_doc(name: &str, shade: u8) -> Document {
     let mut d = embedded_doc(false, name);

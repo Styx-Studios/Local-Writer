@@ -788,18 +788,23 @@ impl Refs for Settle<'_> {
 }
 
 impl Settle<'_> {
-    /// The tag here for a source the text cites: the same, unless it is another source's.
+    /// The tag here for a source the text cites: the same, unless it is another source's. A source
+    /// that is here under another tag (an earlier paste gave it one) is that one.
     fn source_for(&mut self, tag: &str) -> Option<String> {
         if let Some(new) = self.sources.get(tag) {
             return Some(new.clone());
         }
         let s = self.from.sources.iter().find(|s| s.tag == tag)?;
         let ours = &mut self.doc.sources;
+        let same = |x: &&Source| Source { tag: s.tag.clone(), ..(*x).clone() } == *s;
         let new = match ours.iter().find(|x| x.tag == tag) {
             Some(x) if self.here || x == s => tag.to_string(),
-            // As Manage Sources makes a tag that is taken: Smi20, Smi201…
-            Some(_) => (1u32..).map(|n| format!("{tag}{n}")).find(|t| ours.iter().all(|x| x.tag != *t))?,
-            None => tag.to_string(),
+            taken => match ours.iter().find(same) {
+                Some(x) => x.tag.clone(),
+                None if taken.is_none() => tag.to_string(),
+                // As Manage Sources makes a tag that is taken: Smi20, Smi201…
+                None => (1u32..).map(|n| format!("{tag}{n}")).find(|t| ours.iter().all(|x| x.tag != *t))?,
+            },
         };
         if ours.iter().all(|x| x.tag != new) {
             ours.push(Source { tag: new.clone(), ..s.clone() });
