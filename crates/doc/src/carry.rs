@@ -22,7 +22,7 @@ use crate::numbering::{AbstractNum, Num, Numbering};
 use crate::refs::{Refs, walk};
 use crate::section::SectionProps;
 use crate::styles::Style;
-use crate::{Block, Comment, Document, Part, PartKind, Revision, Source, free_id};
+use crate::{Block, Comment, Document, Part, PartKind, Revision, Source};
 
 /// Which document this is, for as long as the program runs. Clones keep it: an undo step and a
 /// saved version are the same document at another time. It is not part of the content: never
@@ -365,21 +365,35 @@ fn same_change(a: &Revision, b: &Revision) -> bool {
 /// names of a fragment copied here mean, and the ones given since.
 struct Ids {
     had: BTreeSet<u32>,
-    used: BTreeSet<u32>,
-    min: u32,
+    /// The next one after the largest, until `u32::MAX` (a file can use any id).
+    next: Option<u32>,
+    /// From then on, where to go on looking for a gap between those it had.
+    gap: u32,
 }
 
 impl Ids {
     fn new(had: impl Iterator<Item = u32>, min: u32) -> Ids {
         let had: BTreeSet<u32> = had.collect();
-        Ids { used: had.clone(), had, min }
+        let next = had.last().map_or(Some(min), |l| l.checked_add(1)).map(|n| n.max(min));
+        Ids { had, next, gap: min }
     }
 
-    /// A free id, as [`free_id`] finds it.
+    /// A free id: the ones [`crate::free_id`] finds, one after the other. That one looks at every id in
+    /// use each time once the numbers have run out.
     fn fresh(&mut self) -> Option<u32> {
-        let id = free_id(self.used.last().copied(), self.used.iter().copied(), self.min)?;
-        self.used.insert(id);
-        Some(id)
+        if let Some(id) = self.next {
+            self.next = id.checked_add(1);
+            return Some(id);
+        }
+        // Past the largest it had, all are given.
+        while self.had.last().is_some_and(|l| self.gap < *l) {
+            let id = self.gap;
+            self.gap = id.saturating_add(1);
+            if !self.had.contains(&id) {
+                return Some(id);
+            }
+        }
+        None
     }
 }
 
@@ -411,8 +425,7 @@ struct Settle<'a> {
     added_styles: BTreeSet<String>,
     /// Styles added, whose own names are still to be settled.
     new_styles: Vec<String>,
-    /// The stories this document had before the paste.
-    had_stories: BTreeSet<u32>,
+    story_ids: Ids,
     stories: BTreeMap<u32, u32>,
     /// Stories added, whose blocks are still to be settled.
     new_stories: Vec<u32>,
@@ -436,7 +449,7 @@ struct Settle<'a> {
 impl Settle<'_> {
     /// Whether story `id` of a fragment copied here is one this document still has.
     fn had_story(&self, id: u32, kinds: &[PartKind]) -> bool {
-        self.here && self.had_stories.contains(&id) && self.doc.parts.get(&id).is_some_and(|p| kinds.contains(&p.kind))
+        self.here && self.story_ids.had.contains(&id) && self.doc.parts.get(&id).is_some_and(|p| kinds.contains(&p.kind))
     }
 
     /// The same of comment `id`.
@@ -460,11 +473,14 @@ impl Settle<'_> {
             return Some(*new);
         }
         let part = self.from.parts.get(&id).filter(|p| kinds.contains(&p.kind))?;
-        let new = self.doc.try_add_part(part.kind, part.blocks.clone()).ok()?;
-        if let Some(p) = self.doc.parts.get_mut(&new) {
-            // As a pasted text box: its direction and alignment, not the box it runs on in.
-            p.body = crate::TextBody { next: None, ..part.body };
+        let new = self.story_ids.fresh()?;
+        // As a pasted text box: its direction and alignment, not the box it runs on in.
+        let body = crate::TextBody { next: None, ..part.body };
+        let mut part = Part { body, ..part.clone() };
+        if part.blocks.is_empty() {
+            part.blocks.push(crate::para_block(crate::Paragraph::new()));
         }
+        self.doc.parts.insert(new, part);
         self.stories.insert(id, new);
         self.new_stories.push(new);
         Some(new)
@@ -918,7 +934,7 @@ impl Document {
         let mut settle = Settle {
             list_ids: Ids::new(self.numbering.nums.iter().map(|n| n.id), 1),
             abstract_ids: Ids::new(self.numbering.abstracts.iter().map(|a| a.id), 0),
-            had_stories: self.parts.keys().copied().collect(),
+            story_ids: Ids::new(self.parts.keys().copied(), 1),
             comment_ids: Ids::new(self.comments.keys().copied(), 1),
             had_revisions: self.revisions.len(),
             doc: self,
@@ -1154,6 +1170,26 @@ mod tests {
         let mut b = Document::new();
         b.insert_fragment(&Pos::body(0, 0), &a.body_fragment()).unwrap();
         assert!(Arc::ptr_eq(&a.media["a.png"], b.media.values().next().unwrap()));
+    }
+
+    /// The ids a paste gives are the ones asking for each would, and none is given twice.
+    #[test]
+    fn ids_go_on_where_the_numbers_run_out() {
+        const MAX: u32 = u32::MAX;
+        for min in [0, 1] {
+            for had in [vec![], vec![0], vec![3, 7], vec![MAX], vec![0, 1, 3, MAX], vec![2, MAX - 2], vec![2, 4, MAX - 1]] {
+                let mut ids = Ids::new(had.iter().copied(), min);
+                let mut used = had.clone();
+                for _ in 0..6 {
+                    let want = crate::free_id(used.iter().copied().max(), used.iter().copied(), min);
+                    assert_eq!(ids.fresh(), want, "{had:?} and {used:?}, from {min}");
+                    used.extend(want);
+                }
+            }
+        }
+        let mut full = Ids::new([1, 2, MAX].into_iter(), 1);
+        full.gap = MAX;
+        assert_eq!(full.fresh(), None);
     }
 
     /// A clone is the same document until it becomes one of its own.
