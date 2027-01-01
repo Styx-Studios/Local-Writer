@@ -1318,6 +1318,49 @@ fn part_of_a_comment_does_not_take_it_along() {
     assert_eq!((marks(&s.doc), comments_shown(&s.doc)), (2, vec![("Ann said".to_string(), None)]));
 }
 
+/// Only pictures without bytes: nothing goes in, and what was selected stays.
+#[test]
+fn a_paste_with_nothing_left_keeps_the_selection() {
+    type Step = fn(&mut Session);
+    let copy: Step = |s| drop(run(s, "edit.copy", json!({})));
+    let ports: [(&str, Step, Step); 4] = [
+        ("Paste", copy, |s| drop(run(s, "edit.paste", json!({})))),
+        ("Merge Formatting", copy, |s| drop(run(s, "edit.pasteMerge", json!({})))),
+        ("Paste Special", copy, |s| drop(run(s, "edit.pasteSpecial", json!({"as": "formatted"})))),
+        ("AutoText", |s| drop(run(s, "insert.autoText", json!({"save": "p"}))), |s| drop(run(s, "insert.autoText", json!({"insert": "p"})))),
+    ];
+    for (port, take, put) in ports {
+        for text in ["", "a word"] {
+            let mut a = doc_of(vec![Block::Para(with_object(text, picture(KEY), ""))]);
+            a.media.clear();
+            let mut s = Session::new(a);
+            select_all(&mut s);
+            take(&mut s);
+            s.set_document(doc_of(vec![Block::Para(plain("keep this"))]));
+            select_all(&mut s);
+            let (before, undo) = (s.doc.clone(), s.undo_depth());
+            put(&mut s);
+            assert_eq!(s.status, "A picture was not pasted: the copy does not have its image.", "{port}");
+            if text.is_empty() {
+                assert!(s.doc == before && s.undo_depth() == undo && !s.sel.is_collapsed(), "{port}");
+            } else {
+                assert_eq!(s.doc.plain_text(StoryRef::Body), text, "{port}: the rest takes the selection's place");
+            }
+        }
+    }
+
+    // Text from File.
+    let mut a = doc_of(vec![Block::Para(with_object("", picture(KEY), ""))]);
+    a.media.clear();
+    let path = std::env::temp_dir().join(format!("localwriter-nothing-left-{}.json", std::process::id()));
+    std::fs::write(&path, crate::io::save_bytes("x.json", &a).unwrap()).unwrap();
+    let mut s = Session::new(doc_of(vec![Block::Para(plain("keep this"))]));
+    select_all(&mut s);
+    run(&mut s, "insert.textFromFile", json!({"path": path.to_string_lossy()}));
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(s.doc.plain_text(StoryRef::Body), "keep this");
+}
+
 /// A document with one of each of the things above.
 fn rich_doc(name: &str, shade: u8) -> Document {
     let mut d = embedded_doc(false, name);

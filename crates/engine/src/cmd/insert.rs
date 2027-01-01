@@ -120,6 +120,9 @@ pub fn specs() -> Vec<CommandSpec> {
             let path = p::req_str(v, "path")?;
             let doc = crate::io::open_path(std::path::Path::new(path)).map_err(CmdError::Failed)?;
             let frag = super::paste::settle(s, doc.body_fragment());
+            if frag.blocks.is_empty() {
+                return sel_result(s);
+            }
             let at = delete_selection(s)?;
             let end = s.doc.insert_fragment(&at, &frag)?;
             s.sel = Selection::caret(end);

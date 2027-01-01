@@ -424,18 +424,26 @@ pub(crate) const PICTURE_LEFT_OUT: &str = "A picture was not pasted: the copy do
 
 /// Settle `frag` in the session's document, bringing what it uses from the one it was copied in
 /// (`Document::localize`). Before this document's own formatting is put on it: from here on its
-/// list numbers, style ids and revisions are this document's.
+/// list numbers, style ids and revisions are this document's. With nothing left but the empty
+/// paragraphs of pictures left out, the fragment comes back empty.
 pub(crate) fn settle(s: &mut Session, frag: Fragment) -> Fragment {
-    let (frag, lost) = s.doc.localize(frag);
+    let (mut frag, lost) = s.doc.localize(frag);
     if lost > 0 {
         s.status = PICTURE_LEFT_OUT.into();
+        if frag.blocks.iter().all(|b| matches!(b, Block::Para(p) if p.is_empty())) {
+            frag.blocks.clear();
+        }
     }
     frag
 }
 
-/// Replace the selection with `frag`, marking it as an insertion under Track Changes.
+/// Replace the selection with `frag`, marking it as an insertion under Track Changes. With an
+/// empty one the selection stays.
 pub fn insert(s: &mut Session, frag: Fragment) -> Result<(), CmdError> {
     let mut frag = settle(s, frag);
+    if frag.blocks.is_empty() {
+        return Ok(());
+    }
     super::controls::prepare_edit(s)?;
     let at = delete_selection(s)?;
     let track = s.doc.settings.track_changes;

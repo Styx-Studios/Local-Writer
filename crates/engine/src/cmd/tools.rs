@@ -1961,9 +1961,11 @@ fn quick_parts(s: &mut Session, v: &Value, gallery: &str) -> CmdResult {
             }
         };
         let frag = super::paste::settle(s, frag);
-        let at = delete_selection(s)?;
-        let end = s.doc.insert_fragment(&at, &frag)?;
-        s.sel = Selection::caret(end);
+        if !frag.blocks.is_empty() {
+            let at = delete_selection(s)?;
+            let end = s.doc.insert_fragment(&at, &frag)?;
+            s.sel = Selection::caret(end);
+        }
     }
     let document: Vec<&str> = s.doc.glossary.iter().filter(|e| e.gallery == gallery).map(|e| e.name.as_str()).collect();
     let mut parts: Vec<&str> = s.building_blocks.keys().map(String::as_str).collect();
