@@ -1140,6 +1140,83 @@ fn what_was_never_there_is_not_found_in_what_comes_back() {
     }
 }
 
+/// Undone after the copy, and its number used for something else: the paste brings its own. What
+/// was only edited since is still the same.
+#[test]
+fn a_number_used_again_is_not_the_one_copied() {
+    let mut d = Document::new();
+    d.body.clear();
+    commented(&mut d, 1, None, "Ann");
+    d.revisions.push(Revision::new(RevisionKind::Insert, "Ann", "2026-01-01T00:00:00Z"));
+    if let Block::Para(p) = Arc::make_mut(&mut d.body[0]) {
+        p.runs.iter_mut().for_each(|r| r.props.ins = Some(0));
+    }
+    d.body.push(para_block(plain("")));
+
+    // Edited: a word more in the comment, the change now one end of a move.
+    let mut s = Session::new(d);
+    select_all(&mut s);
+    run(&mut s, "edit.copy", json!({}));
+    let part = s.doc.comments[&1].part;
+    s.doc.parts.get_mut(&part).unwrap().blocks = vec![para_block(plain("Ann thought again"))];
+    s.doc.revisions[0].move_name = Some("move1".into());
+    caret_to_end(&mut s);
+    run(&mut s, "edit.paste", json!({}));
+    assert_eq!((s.doc.comments.len(), s.doc.revisions.len()), (1, 1));
+    assert_eq!(comments_shown(&s.doc), vec![("Ann thought again".to_string(), None); 2]);
+
+    // The number of a comment used again, and of a change: each on its own.
+    let first = s.doc.comments[&1].date.clone();
+    for (author, date) in [("Bob", first.as_str()), ("Ann", "2026-01-01T00:00:09Z")] {
+        let mut s = Session::new(s.doc.clone());
+        s.doc.body.truncate(1);
+        s.doc.body.push(para_block(plain("")));
+        select_all(&mut s);
+        run(&mut s, "edit.copy", json!({}));
+        let c = s.doc.comments.get_mut(&1).unwrap();
+        (c.author, c.date) = (author.into(), date.into());
+        let part = c.part;
+        s.doc.parts.get_mut(&part).unwrap().blocks = vec![para_block(plain("another"))];
+        caret_to_end(&mut s);
+        run(&mut s, "edit.paste", json!({}));
+        let said: Vec<String> = comments_shown(&s.doc).into_iter().map(|c| c.0).collect();
+        assert_eq!(said, ["another", "Ann thought again"], "{author} {date}");
+    }
+    for (kind, author, date) in [
+        (RevisionKind::Delete, "Ann", "2026-01-01T00:00:00Z"),
+        (RevisionKind::Insert, "Bob", "2026-01-01T00:00:00Z"),
+        (RevisionKind::Insert, "Ann", "2026-01-01T00:00:09Z"),
+    ] {
+        let mut s = Session::new(s.doc.clone());
+        s.doc.body.truncate(1);
+        s.doc.body.push(para_block(plain("")));
+        select_all(&mut s);
+        run(&mut s, "edit.copy", json!({}));
+        s.doc.revisions[0] = Revision::new(kind, author, date);
+        caret_to_end(&mut s);
+        run(&mut s, "edit.paste", json!({}));
+        let pasted = paras(&s.doc).into_iter().rfind(|p| p.text.contains("Ann")).unwrap();
+        let change = &s.doc.revisions[pasted.runs[0].props.ins.unwrap() as usize];
+        assert_eq!((change.kind, change.author.as_str(), change.date.as_str()), (RevisionKind::Insert, "Ann", "2026-01-01T00:00:00Z"));
+    }
+
+    // A note that comes back, and the text box in it, whose number is another box's by now.
+    let boxed = |text: &str| vec![para_block(plain(text))];
+    let mut d = Document::new();
+    let story = d.add_part(PartKind::TextBox, boxed("in the note"));
+    let note = d.add_part(PartKind::Footnote, vec![para_block(with_object("x", shape(Some(story), Default::default()), "y"))]);
+    d.body = vec![para_block(with_object("x", InlineObject::NoteRef { kind: NoteKind::Footnote, id: note, custom: String::new() }, "y"))];
+    let back = gone_and_back(d, |d| {
+        d.parts.pop_last();
+        d.parts.values_mut().for_each(|p| p.blocks = vec![para_block(plain("another"))]);
+    });
+    let shown = objects(&back, StoryRef::Body).iter().find_map(|o| match o {
+        InlineObject::Shape { story, .. } => *story,
+        _ => None,
+    });
+    assert_eq!(back.plain_text(StoryRef::Part(shown.unwrap())), "in the note");
+}
+
 /// A document with one of each of the things above.
 fn rich_doc(name: &str, shade: u8) -> Document {
     let mut d = embedded_doc(false, name);

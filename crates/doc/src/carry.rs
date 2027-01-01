@@ -317,6 +317,17 @@ fn cited_tags(instr: &str) -> Vec<(usize, usize)> {
     out
 }
 
+/// Whether a comment here is still the one that was copied, edited or not. Undo frees its number,
+/// and the next comment takes it.
+fn same_comment(a: &Comment, b: &Comment) -> bool {
+    (&a.author, &a.date) == (&b.author, &b.date)
+}
+
+/// The same of a tracked change, which may have become one end of a move since.
+fn same_change(a: &Revision, b: &Revision) -> bool {
+    (a.kind, &a.author, &a.date) == (b.kind, &b.author, &b.date)
+}
+
 /// The ids of one kind in this document: the ones it had before the paste, which are what the
 /// names of a fragment copied here mean, and the ones given since.
 struct Ids {
@@ -394,16 +405,23 @@ impl Settle<'_> {
 
     /// The same of comment `id`.
     fn had_comment(&self, id: u32) -> bool {
-        self.here && self.comment_ids.had.contains(&id)
+        let same = |c: &Comment| self.from.comments.get(&id).is_none_or(|from| same_comment(c, from));
+        self.here && self.comment_ids.had.contains(&id) && self.doc.comments.get(&id).is_some_and(same)
     }
 
     /// The story here for story `id` of the source.
     fn story(&mut self, id: u32, kinds: &[PartKind]) -> Option<u32> {
+        if self.stories.contains_key(&id) || !self.had_story(id, kinds) {
+            return self.bring_story(id, kinds);
+        }
+        Some(id)
+    }
+
+    /// The story of something that is brought, never one this document has: its number may be
+    /// another's by now, and two comments don't share one.
+    fn bring_story(&mut self, id: u32, kinds: &[PartKind]) -> Option<u32> {
         if let Some(new) = self.stories.get(&id) {
             return Some(*new);
-        }
-        if self.had_story(id, kinds) {
-            return Some(id);
         }
         let part = self.from.parts.get(&id).filter(|p| kinds.contains(&p.kind))?;
         let new = self.doc.try_add_part(part.kind, part.blocks.clone()).ok()?;
@@ -425,7 +443,7 @@ impl Settle<'_> {
             return Some(id);
         }
         let c = self.from.comments.get(&id)?;
-        let part = self.story(c.part, &[PartKind::Comment])?;
+        let part = self.bring_story(c.part, &[PartKind::Comment])?;
         let new = self.comment_ids.fresh()?;
         // Its identity in the file (`w16cid:durableId`) stays with the comment it was copied from.
         self.doc.comments.insert(new, Comment { part, parent: None, durable_id: None, ..c.clone() });
@@ -683,7 +701,7 @@ impl Refs for Settle<'_> {
     }
     fn text_box(&mut self, id: &mut Option<u32>) {
         if self.in_story {
-            *id = id.and_then(|i| self.story(i, &[PartKind::TextBox]));
+            *id = id.and_then(|i| self.bring_story(i, &[PartKind::TextBox]));
         } else {
             // The paste gives the box a new story from the fragment's: never one that came with
             // it, nor one of this document for a box of another.
@@ -699,7 +717,8 @@ impl Refs for Settle<'_> {
     }
     fn revision(&mut self, index: &mut Option<u32>) {
         let Some(i) = *index else { return };
-        if self.here && (i as usize) < self.had_revisions {
+        let same = |r: &Revision| self.from.revisions.get(&i).is_some_and(|from| same_change(r, from));
+        if self.here && (i as usize) < self.had_revisions && self.doc.revisions.get(i as usize).is_some_and(same) {
             return;
         }
         if let Some(new) = self.revisions.get(&i) {
@@ -894,8 +913,8 @@ impl Document {
             && c.numbering.nums.iter().all(|n| lists.contains(&n.id))
             && c.styles.keys().all(|id| self.styles.get(id).is_some())
             && c.parts.iter().all(|(id, p)| self.parts.get(id).is_some_and(|x| x.kind == p.kind))
-            && c.comments.keys().all(|id| self.comments.contains_key(id))
-            && c.revisions.keys().all(|i| (*i as usize) < self.revisions.len())
+            && c.comments.iter().all(|(id, c)| self.comments.get(id).is_some_and(|x| same_comment(x, c)))
+            && c.revisions.iter().all(|(i, r)| self.revisions.get(*i as usize).is_some_and(|x| same_change(x, r)))
             && c.sources.iter().all(|s| self.sources.iter().any(|x| x.tag == s.tag))
     }
 
