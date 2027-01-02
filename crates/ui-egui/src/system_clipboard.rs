@@ -86,10 +86,13 @@ pub(crate) fn put(app: &WordApp, ctx: &egui::Context, text: &str, html: &str, ma
     ctx.copy_text(text.to_string());
 }
 
-/// Put what Copy or Cut returned on the system clipboard (see [`put`]).
+/// Put what Copy or Cut took on the system clipboard (see [`put`]): `r`, which it returned, has the
+/// text, and the session the HTML with the pictures.
 pub(crate) fn put_result(app: &WordApp, ctx: &egui::Context, r: &Value) {
     let s = |k: &str| r.get(k).and_then(Value::as_str).unwrap_or("");
-    put(app, ctx, s("text"), s("html"), s("mathml"));
+    // Nothing was copied when the command returns no HTML: the session's is of the copy before.
+    let html = if r.get("html").is_some() { app.session.clipboard_html.as_str() } else { "" };
+    put(app, ctx, s("text"), html, s("mathml"));
 }
 
 /// Format names worth showing: not the clipboard protocol's own bookkeeping targets.

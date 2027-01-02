@@ -479,19 +479,57 @@ fn a_picture_without_its_bytes_is_left_out_and_said() {
     assert_eq!(s.status, "A picture was not pasted: the copy does not have its image.");
 }
 
-/// The HTML of a copy, which other programs read, has the pictures in it.
+/// What Copy or Cut (`command`) returns as HTML, which an agent reads, and the HTML for the system
+/// clipboard, which other programs read.
+fn copied_html(s: &mut Session, command: &str) -> (String, String) {
+    let r = run(s, command, json!({}));
+    (r["html"].as_str().unwrap().to_string(), s.clipboard_html.clone())
+}
+
+/// The HTML of a copy for other programs has the pictures in it; what the command returns does not.
 #[test]
 fn the_html_of_a_copy_has_its_pictures() {
     for place in ["text", "cell"] {
         let mut s = Session::new(picture_doc(place, 10));
         select_all(&mut s);
-        let html = run(&mut s, "edit.copy", json!({}))["html"].as_str().unwrap().to_string();
+        let (told, html) = copied_html(&mut s, "edit.copy");
         assert!(html.contains("src=\"data:image/png;base64,"), "{place}: {html}");
+        assert!(told.contains('x') && !told.contains("data:"), "{place}: {told}");
         s.set_document(doc_of(vec![Block::Para(plain("B"))]));
         caret_to_end(&mut s);
         run(&mut s, "edit.pasteSpecial", json!({"as": "html", "html": html}));
         assert_eq!(shown(&s.doc), vec![Some(10)], "{place}");
     }
+    let mut s = Session::new(picture_doc("text", 10));
+    select_all(&mut s);
+    let (told, html) = copied_html(&mut s, "edit.cut");
+    assert!(html.contains("data:") && !told.contains("data:"), "{told}");
+}
+
+/// What was cropped away stays here.
+#[test]
+fn the_html_of_a_copy_has_what_a_cropped_picture_shows() {
+    let of = |bytes: Vec<u8>| {
+        let mut o = picture(KEY);
+        if let InlineObject::Image { alt, crop, .. } = &mut o {
+            (*alt, *crop) = ("half".into(), [0.5, 0.0, 0.0, 0.0]);
+        }
+        let mut d = doc_of(vec![Block::Para(with_object("x", o, "y"))]);
+        d.media.insert(KEY.into(), Arc::new(bytes));
+        let mut s = Session::new(d);
+        select_all(&mut s);
+        copied_html(&mut s, "edit.copy").1
+    };
+    let mut two = std::io::Cursor::new(Vec::new());
+    let halves = image::RgbImage::from_fn(2, 1, |x, _| image::Rgb([if x == 0 { 10 } else { 200 }, 0, 0]));
+    image::DynamicImage::ImageRgb8(halves).write_to(&mut two, image::ImageFormat::Png).unwrap();
+    let mut s = Session::new(Document::new());
+    run(&mut s, "edit.pasteSpecial", json!({"as": "html", "html": of(two.into_inner())}));
+    let pasted = image::load_from_memory(s.doc.media.values().next().unwrap()).unwrap().into_rgb8();
+    assert_eq!((pasted.dimensions(), pasted.into_raw()), ((1, 1), vec![200, 0, 0]));
+    // One that can't be read to be cut goes as its description.
+    let html = of(b"not a picture".to_vec());
+    assert!(!html.contains("data:") && html.contains("half"), "{html}");
 }
 
 /// Pictures too big for the clipboard leave their description there: each place one is shown
@@ -509,8 +547,9 @@ fn the_html_of_a_copy_has_a_limit() {
     d.media.insert("twice".into(), Arc::new(vec![1; 300]));
     d.media.insert("small".into(), Arc::new(vec![2; 300]));
     let f = d.body_fragment();
+    let bare = localwriter_formats::html::export_fragment(&f.to_document());
     let html = |pictures, most| {
-        let html = crate::cmd::edit::copy_html(&f, pictures, most);
+        let html = crate::cmd::edit::copy_html(&f, &bare, pictures, most);
         (html.matches("src=\"data:").count(), html.matches("about ").count())
     };
     assert_eq!(html(900, usize::MAX), (3, 3));
@@ -522,7 +561,7 @@ fn the_html_of_a_copy_has_a_limit() {
     d.media.insert("twice".into(), Arc::new(vec![1; 5 << 20]));
     let mut s = Session::new(d);
     select_all(&mut s);
-    let html = run(&mut s, "edit.copy", json!({}))["html"].as_str().unwrap().to_string();
+    let (_, html) = copied_html(&mut s, "edit.copy");
     assert!(html.len() < 2000 && html.matches("src=\"data:").count() == 1, "{} bytes", html.len());
 }
 

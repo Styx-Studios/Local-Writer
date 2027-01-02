@@ -189,23 +189,30 @@ fn copy(s: &mut Session, _: &Value) -> CmdResult {
 const MAX_COPIED_PICTURES: usize = 8 << 20;
 
 /// A copy as HTML, with its pictures up to `pictures` bytes. A picture past that is its description,
-/// and all of them are when the HTML would be over `most`: a paste would take none of it.
-pub(crate) fn copy_html(f: &Fragment, pictures: usize, most: usize) -> String {
-    let html = localwriter_formats::html::export_fragment(&f.to_document_with_pictures(pictures));
-    if html.len() <= most { html } else { localwriter_formats::html::export_fragment(&f.to_document()) }
+/// and all of them are (`bare`, the copy without any) when the HTML would be over `most`: a paste
+/// would take none of it.
+pub(crate) fn copy_html(f: &Fragment, bare: &str, pictures: usize, most: usize) -> String {
+    let d = f.to_document_with_pictures(pictures);
+    if d.media.is_empty() {
+        return bare.to_string();
+    }
+    let html = localwriter_formats::html::export_fragment(&d);
+    if html.len() <= most { html } else { bare.to_string() }
 }
 
 /// What Copy and Cut return: the clipboard's text, and the copy as HTML (equations as MathML,
-/// #816) for the host to put on the system clipboard too, so other programs keep the formatting;
-/// and for a copy of one equation alone, its MathML (#1297).
+/// #816), its pictures only by their descriptions: an agent reads this, and has no use for megabytes of
+/// base64. The HTML for the system clipboard, with the pictures, is [`Session::clipboard_html`].
+/// For a copy of one equation alone, also its MathML (#1297).
 pub(crate) fn copy_result(s: &mut Session) -> Value {
+    let bare = s.clipboard.as_ref().map(|f| localwriter_formats::html::export_fragment(&f.to_document())).unwrap_or_default();
     s.clipboard_html = match &s.clipboard {
-        Some(f) => copy_html(f, MAX_COPIED_PICTURES, super::paste::MAX_PASTE_BYTES),
+        Some(f) => copy_html(f, &bare, MAX_COPIED_PICTURES, super::paste::MAX_PASTE_BYTES),
         None => String::new(),
     };
     let mut r = json!({"text": s.clipboard_text});
     if !s.clipboard_html.is_empty() {
-        r["html"] = json!(s.clipboard_html);
+        r["html"] = json!(bare);
     }
     // A copy of one equation alone, as MathML for the clipboard formats equation editors read
     // ("MathML" on Windows, `public.mathml.presentation` on macOS; #1297). Word looks for them
