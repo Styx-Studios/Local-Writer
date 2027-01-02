@@ -162,6 +162,41 @@ struct Piece<'p> {
     items: Vec<Item<'p>>,
 }
 
+impl Piece<'_> {
+    /// Which characters of it are deleted already; nothing when none is.
+    fn state(&self) -> String {
+        let deleted = || self.items.iter().filter(|i| i.mark.is_none()).map(|i| i.props.del.is_some());
+        if deleted().any(|d| d) { deleted().map(|d| if d { '1' } else { '0' }).collect() } else { String::new() }
+    }
+}
+
+/// [`lcs_ops`] of some pieces by their keys, where some are deleted already (their states): what
+/// is in the same state in both documents is matched first, and what is left between. A word that
+/// is there twice, deleted and not, is the one that is still there.
+fn live_ops(old: (&[String], &[String]), new: (&[String], &[String]), budget: &mut u64) -> Vec<Op> {
+    if old.1.iter().chain(new.1).all(String::is_empty) {
+        return lcs_ops(old.0, new.0, budget);
+    }
+    fn stated<'k>((keys, states): (&'k [String], &'k [String])) -> Vec<(&'k String, &'k String)> {
+        keys.iter().zip(states).collect()
+    }
+    let ops = lcs_ops(&stated(old), &stated(new), budget);
+    let (mut i, mut j) = (0, 0);
+    let mut out = Vec::with_capacity(ops.len());
+    for stretch in ops.chunk_by(|a, b| (*a == Op::Same) == (*b == Op::Same)) {
+        let dels = stretch.iter().filter(|op| **op != Op::Ins).count();
+        let inss = stretch.iter().filter(|op| **op != Op::Del).count();
+        if stretch.first() == Some(&Op::Same) {
+            out.extend_from_slice(stretch);
+        } else {
+            let (x, y) = (old.0.get(i..i + dels).unwrap_or_default(), new.0.get(j..j + inss).unwrap_or_default());
+            out.extend(lcs_ops(x, y, budget));
+        }
+        (i, j) = (i + dels, j + inss);
+    }
+    out
+}
+
 /// The paragraph being put together.
 #[derive(Default)]
 struct Line<'p> {
@@ -296,7 +331,12 @@ impl Merge<'_> {
     fn ops(&mut self, old: &[Arc<Block>], new: &[Arc<Block>]) -> Vec<Op> {
         let a: Vec<String> = old.iter().map(|b| self.block_key(b, 0)).collect();
         let b: Vec<String> = new.iter().map(|b| self.block_key(b, 0)).collect();
-        lcs_ops(&a, &b, &mut self.budget)
+        // Which are there as deleted only.
+        let states = |blocks: &[Arc<Block>]| -> Vec<String> {
+            let gone = |p: &Paragraph| p.runs.iter().all(|r| r.props.del.is_some()) && (!p.runs.is_empty() || p.mark.del.is_some());
+            blocks.iter().map(|b| if b.as_para().is_some_and(gone) { "1".into() } else { String::new() }).collect()
+        };
+        live_ops((&a, &states(old)), (&b, &states(new)), &mut self.budget)
     }
 
     /// What a block says, formatting aside; of a table also its shape.
@@ -610,7 +650,8 @@ impl Merge<'_> {
             let characters = self.opts.characters && length(&xs).max(length(&ys)) <= MAX_CHAR_DIFF;
             let ((xs, ours), (ys, theirs)) = (self.pieces(xs, characters), self.pieces(ys, characters));
             let keys = |pieces: &[Piece]| pieces.iter().map(|p| p.key.clone()).collect::<Vec<_>>();
-            let ops = lcs_ops(&keys(&xs), &keys(&ys), &mut self.budget);
+            let states = |pieces: &[Piece]| pieces.iter().map(Piece::state).collect::<Vec<_>>();
+            let ops = live_ops((&keys(&xs), &states(&xs)), (&keys(&ys), &states(&ys)), &mut self.budget);
             // Only at character granularity: a matched whole word almost never happens by
             // coincidence, but a matched single character very often does (digits, punctuation),
             // so only there does a short interior match need folding back into its surrounding edit.

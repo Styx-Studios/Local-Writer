@@ -510,6 +510,23 @@ fn changes_that_were_there_already_are_respected() {
     assert_same(&a, &b, "a pending change of formatting");
 }
 
+/// Text that is there twice, deleted and not: the one that is still there is the revised one's.
+#[test]
+fn a_text_still_there_is_not_the_deleted_one() {
+    let gone = CharProps { del: Some(0), ..Default::default() };
+    let deleted = |mut d: Document| {
+        d.revisions.push(Revision::new(RevisionKind::Delete, "Ann", ""));
+        d
+    };
+    let mut p = plain("see foo end");
+    p.insert_text(4, "foo ", &gone).unwrap();
+    assert_same(&deleted(doc_of(vec![Block::Para(p)])), &doc_of(vec![Block::Para(plain("see foo end"))]), "a word");
+    let mut p = Paragraph::with_text("same", gone.clone());
+    p.mark.del = Some(0);
+    let a = deleted(doc_of(vec![Block::Para(p), Block::Para(plain("same")), Block::Para(plain("end"))]));
+    assert_same(&a, &doc_of(vec![Block::Para(plain("same")), Block::Para(plain("end"))]), "a paragraph");
+}
+
 /// A protected document refuses the comparison and keeps nothing of it. A guard: it was so before
 /// these comparisons worked in a draft, and has to stay so.
 #[test]
