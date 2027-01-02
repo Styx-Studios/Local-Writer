@@ -360,6 +360,13 @@ impl Writer<'_> {
             }
             match piece {
                 Piece::Obj(o, _) => {
+                    // What moves with the text is inside the range of the move, as the text is: outside
+                    // it, it would read as a plain insertion or deletion. A drawing that may hold
+                    // text is left out: the paragraphs in it would end the range.
+                    if (props.ins.is_some() || props.del.is_some()) && !matches!(o, InlineObject::Shape { .. } | InlineObject::Group { .. }) {
+                        let moves = self.moves_of(props);
+                        self.move_ranges(w, &moves);
+                    }
                     // The end of a bookmark or a comment that comes or goes with a change says so,
                     // as text does: resolved after opening the file, it leaves nothing behind.
                     let tracked = o.is_range_mark();

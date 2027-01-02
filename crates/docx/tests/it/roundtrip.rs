@@ -983,6 +983,39 @@ fn tracked_changes_round_trip() {
     assert!(r.settings.track_changes);
 }
 
+/// A moved paragraph that starts with something other than text (a heading's `_Toc` bookmark, a
+/// field) is all one move in the file: nothing of it reads as a plain insertion or deletion.
+#[test]
+fn a_moved_paragraph_that_starts_with_an_object_is_all_moved() {
+    let bookmark = |n: u32| [InlineObject::BookmarkStart { name: format!("_Toc{n}") }, InlineObject::BookmarkEnd { name: format!("_Toc{n}") }];
+    let field = |_: u32| [InlineObject::FieldStart { instr: "QUOTE".into(), locked: false, dirty: false }, InlineObject::FieldEnd];
+    let cases: [(&str, &dyn Fn(u32) -> [InlineObject; 2]); 2] = [("bookmark", &bookmark), ("field", &field)];
+    for (what, ends) in cases {
+        let moved = |n: u32, props: CharProps| {
+            let mut p = Paragraph::with_text("Title", props.clone()).styled("Heading1");
+            let [start, end] = ends(n);
+            p.insert_object(0, start, &props).unwrap();
+            p.insert_object(p.len(), end, &props).unwrap();
+            p.mark = props;
+            p
+        };
+        let to = moved(1, CharProps { ins: Some(0), ..Default::default() });
+        let from = moved(2, CharProps { del: Some(1), ..Default::default() });
+        let plain = |t: &str| Paragraph::with_text(t, CharProps::default());
+        let mut d = doc_with(vec![to, plain("Stays."), from, plain("End.")]);
+        d.revisions = [RevisionKind::Insert, RevisionKind::Delete]
+            .map(|kind| Revision { kind, author: "Ana".into(), date: "2026-10-03T00:00:00Z".into(), move_name: Some("move1".into()) })
+            .to_vec();
+        let r = rt(&d);
+        assert_eq!(r.revisions, d.revisions, "{what}");
+        let p = paras(&r);
+        for (i, want) in [(0, (Some(0), None)), (1, (None, None)), (2, (None, Some(1))), (3, (None, None))] {
+            assert!(p[i].runs.iter().all(|r| (r.props.ins, r.props.del) == want), "{what}: {:?}", p[i].runs);
+            assert_eq!((p[i].mark.ins, p[i].mark.del), want, "{what}");
+        }
+    }
+}
+
 #[test]
 fn tracked_paragraph_marks_round_trip() {
     // Issue #229: an inserted / deleted paragraph mark is `w:ins` / `w:del` in the mark's
