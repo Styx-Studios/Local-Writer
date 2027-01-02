@@ -1,9 +1,12 @@
 //! Review tab: comments, track changes, word count, spelling (via the proofing hook).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use localwriter_doc::para::InlineObject;
-use localwriter_doc::{Comment, Document, Paragraph, PartKind, Pos, StoryRef, para_block};
+use localwriter_doc::props::CharProps;
+use localwriter_doc::table::MAX_TABLE_DEPTH;
+use localwriter_doc::{Block, Blocks, Comment, Document, Paragraph, PartKind, Pos, StoryRef, para_block};
 use serde_json::{Value, json};
 
 use super::{fmt_revisions, now_iso, pos_json, sel_result};
@@ -582,7 +585,54 @@ fn resolve_loose_blocks(blocks: &mut localwriter_doc::Blocks, accept: bool) -> R
     Ok(())
 }
 
+/// Whether all of a block goes when every change is accepted (or rejected): each text and each
+/// paragraph mark in it is a deletion (an insertion). The last mark of a cell is one only when the
+/// whole table is, as Compare leaves one that a document lacks.
+fn goes(b: &Block, accept: bool, depth: usize) -> bool {
+    let marked = |c: &CharProps| if accept { c.del.is_some() } else { c.ins.is_some() };
+    match b {
+        Block::Para(p) => p.section.is_none() && marked(&p.mark) && p.runs.iter().all(|r| marked(&r.props)),
+        Block::Table(t) => {
+            let mut blocks = t.rows.iter().flat_map(|r| &r.cells).flat_map(|c| &c.blocks).peekable();
+            depth <= MAX_TABLE_DEPTH && blocks.peek().is_some() && blocks.all(|b| goes(b, accept, depth + 1))
+        }
+    }
+}
+
+/// Take out the tables that go whole, and the paragraphs that do right before a table: the mark of
+/// those has no paragraph after it to join.
+fn remove_whole(blocks: &mut Blocks, accept: bool, depth: usize) {
+    if depth > MAX_TABLE_DEPTH {
+        return;
+    }
+    let mut kept: Blocks = Vec::with_capacity(blocks.len());
+    for mut b in std::mem::take(blocks).into_iter().rev() {
+        let out = match &*b {
+            Block::Table(_) => true,
+            Block::Para(_) => matches!(kept.last().map(|next| &**next), Some(Block::Table(_))),
+        };
+        if out && goes(&b, accept, depth) {
+            continue;
+        }
+        if matches!(*b, Block::Table(_))
+            && let Block::Table(t) = Arc::make_mut(&mut b)
+        {
+            t.rows.iter_mut().flat_map(|r| &mut r.cells).for_each(|c| remove_whole(&mut c.blocks, accept, depth + 1));
+        }
+        kept.push(b);
+    }
+    kept.reverse();
+    if kept.is_empty() {
+        kept.push(para_block(Paragraph::new()));
+    }
+    *blocks = kept;
+}
+
 fn resolve_all(s: &mut Session, accept: bool) -> CmdResult {
+    remove_whole(&mut s.doc.body, accept, 0);
+    for part in s.doc.parts.values_mut() {
+        remove_whole(&mut part.blocks, accept, 0);
+    }
     let stories: Vec<StoryRef> = std::iter::once(StoryRef::Body).chain(s.doc.parts.keys().map(|k| StoryRef::Part(*k))).collect();
     for st in stories {
         for path in s.doc.para_paths(st).into_iter().rev() {
