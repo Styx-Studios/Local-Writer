@@ -171,7 +171,15 @@ changing anything:** the rules below are the summary, not the whole.
   (`Document::draft_with`) and then bring here only what the result uses (`take_draft`). Whether two things are the same is asked of
   `same.rs`, by what they are (the bytes of a picture, the text of a note), never by name or number; what is the same stays the
   original's. Accepting all gives the revised text and rejecting all the original: rows and columns have no tracked change, so a table
-  with other ones is deleted and inserted whole, and `resolve_all` takes such a table out. Against a `text` the pictures and the formatting stay.
+  with other ones is deleted and inserted whole, and `resolve_all` takes such a table out; so is a paragraph with a section break
+  on one side only. A link's address is part of what its text says. A bookmark that both have in paragraphs that don't go together is
+  deleted in one and inserted in the other, or a `REF` would show the first. Against a `text` the pictures and the formatting stay.
+- **Changes pending before a comparison** (`in_both`): accepting all gives what it gives in the revised document, and rejecting all what it
+  gives in the original. So a deletion is the revised one's (and counts), an insertion and a tracked formatting the original's; text that the
+  original has as deleted and the revised one has back is there twice, deleted and inserted.
+- **A paragraph that goes when a change is resolved leaves the next one as it is** (`remove_empty_para`): a section break on it goes too,
+  and its headers pass to the next section. At the end of a story or cell it is the last one that stays, so Compare gives it the look of
+  the one before it (`last_mark`).
 
 ## Saving as Markdown (`crates/engine/src/io/pictures.rs`)
 - The text only has paths, so the pictures go in a folder beside it with the file's name (`notes/image1.png` for `notes.md`). Nothing

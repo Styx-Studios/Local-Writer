@@ -6,16 +6,17 @@
 //! [`Same`] tells what is the same in them, whatever it is called. What they have in common stays
 //! the original's: its blocks, pictures, notes and lists, not a second copy of them.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use localwriter_doc::para::{OBJ, Run};
-use localwriter_doc::props::CharProps;
+use localwriter_doc::props::{CharProps, ParaProps};
 use localwriter_doc::same::{Names, Same};
 use localwriter_doc::section::SectionProps;
 use localwriter_doc::table::{Cell, Row};
 use localwriter_doc::{Block, Blocks, Document, InlineObject, Paragraph, Revision, RevisionKind, Table, para_block};
 
-use super::fmt_revisions::{compare_formatting, compare_table};
+use super::fmt_revisions::{self, compare_formatting, compare_table};
 use super::paste::each_para;
 use super::tools::{CompareOptions, MAX_CHAR_DIFF, MAX_COMPARE_CELLS, Op, collapse_noise_matches, lcs_ops};
 
@@ -23,6 +24,8 @@ use super::tools::{CompareOptions, MAX_CHAR_DIFF, MAX_COMPARE_CELLS, Op, collaps
 const MAX_DEPTH: usize = 16;
 /// Column widths this close (points) are the same: each program rounds them its way.
 const SAME_WIDTH: f32 = 1.0;
+/// The bookmark where Word keeps the place of the last edit: each save has it somewhere else.
+const LAST_EDIT: &str = "_GoBack";
 
 /// What the status line says when a picture of the revised document has no bytes to bring.
 pub(crate) const PICTURE_LEFT_OUT: &str = "A picture of the revised document was left out: its file does not have the image.";
@@ -48,6 +51,8 @@ pub(super) fn compare(doc: &mut Document, revised: &Document, opts: &CompareOpti
         let mut m = Merge {
             same: Same::new(&draft),
             names: Names::default(),
+            bookmarks: shared_bookmarks(&old, &new),
+            links: BTreeMap::new(),
             opts,
             author,
             date,
@@ -71,6 +76,30 @@ pub(super) fn compare(doc: &mut Document, revised: &Document, opts: &CompareOpti
     Compared { changes, lost }
 }
 
+/// The names of the bookmarks that both have.
+fn shared_bookmarks(old: &[Arc<Block>], new: &[Arc<Block>]) -> BTreeSet<String> {
+    let (mut ours, mut theirs) = (BTreeSet::new(), BTreeSet::new());
+    bookmarks(old, 0, &mut ours);
+    bookmarks(new, 0, &mut theirs);
+    ours.intersection(&theirs).map(|name| (*name).to_string()).collect()
+}
+
+/// The names of the bookmarks in some blocks.
+fn bookmarks<'b>(blocks: &'b [Arc<Block>], depth: usize, out: &mut BTreeSet<&'b str>) {
+    for b in blocks {
+        match &**b {
+            Block::Para(p) => out.extend(p.objects.iter().filter_map(|o| match o {
+                InlineObject::BookmarkStart { name } | InlineObject::BookmarkEnd { name } => Some(name.as_str()),
+                _ => None,
+            })),
+            Block::Table(t) if depth < MAX_DEPTH => {
+                t.rows.iter().flat_map(|r| &r.cells).for_each(|c| bookmarks(&c.blocks, depth + 1, out));
+            }
+            Block::Table(_) => {}
+        }
+    }
+}
+
 /// The places (original, revised) of the blocks matched.
 fn pairs(ops: &[Op]) -> Vec<(usize, usize)> {
     let (mut i, mut j) = (0, 0);
@@ -92,10 +121,27 @@ enum How {
     Kept,
     /// In both documents, perhaps formatted differently.
     Same,
+    /// In both but for case or spaces, which aren't compared: the revised text.
+    Near,
     Del,
     Ins,
     /// An insertion out of a plain text: it takes the formatting it lands in.
     Typed,
+}
+
+/// The formatting of something in both documents, where changes were pending already. Accepting
+/// all of the comparison gives what accepting all does in the revised document, and rejecting it
+/// what rejecting all does in the original: a deletion is the revised one's, an insertion and a
+/// change of formatting the original's.
+fn in_both(was: &CharProps, now: &CharProps) -> CharProps {
+    CharProps { ins: was.ins, del: now.del.and(was.del).or(now.del), fmt_change: was.fmt_change.clone(), ..now.clone() }
+}
+
+/// Whether the revised document has back a text that the original has as deleted. It can't say
+/// so in one place: the original's stays deleted, and the revised one's is inserted.
+fn restored(x: &Piece, y: &Piece) -> bool {
+    let (ours, theirs) = (x.items.iter().filter(|i| i.mark.is_none()), y.items.iter().filter(|i| i.mark.is_none()));
+    ours.zip(theirs).any(|(x, y)| x.props.del.is_some() && y.props.del.is_none())
 }
 
 /// One character of a paragraph, or the object in its place.
@@ -173,14 +219,24 @@ impl<'p> Line<'p> {
         let mut ours = x.items.iter().filter(|i| i.mark.is_none()).filter_map(|i| i.object);
         for y in theirs {
             let object = if y.mark.is_none() && y.object.is_some() { ours.next().or(y.object) } else { y.object };
-            let props = first.filter(|_| plain).unwrap_or(y.props);
-            self.add(&Item { object, props, ..*y }, y.mark.unwrap_or(How::Kept));
+            let was = first.unwrap_or(y.props);
+            match y.mark {
+                Some(how) => self.add(y, how),
+                None if plain => self.push(&Item { object, ..*y }, was, was, How::Kept),
+                None => self.push(&Item { object, ..*y }, was, y.props, How::Near),
+            }
         }
     }
 
-    /// Whether any of it is a change.
+    /// Whether any of it is a change: a deletion the original has already is none, and one that
+    /// only the revised document has is.
     fn edited(&self) -> bool {
-        self.runs.iter().any(|(.., how)| matches!(how, How::Del | How::Ins | How::Typed))
+        self.runs.iter().any(|(_, was, now, how)| match how {
+            How::Kept => false,
+            How::Same | How::Near => was.del.is_some() != now.del.is_some(),
+            How::Del => was.del.is_none(),
+            How::Ins | How::Typed => true,
+        })
     }
 
     /// The runs, formatted as in the original and as in the revised document: the two differ only
@@ -189,7 +245,7 @@ impl<'p> Line<'p> {
         let run = |(len, was, now, how): &(usize, &CharProps, &CharProps, How)| {
             let now = match how {
                 How::Kept => (*now).clone(),
-                How::Same => CharProps { ins: was.ins, del: was.del.or(now.del), ..(*now).clone() },
+                How::Same | How::Near => in_both(was, now),
                 How::Del => CharProps { del: now.del.or(Some(del)), ..(*now).clone() },
                 How::Ins => CharProps { ins: now.ins.or(Some(ins)), ..(*now).clone() },
                 How::Typed => CharProps { ins: Some(ins), del: None, fmt_change: None, ..now.unlinked() },
@@ -217,6 +273,10 @@ struct Merge<'a> {
     same: Same<'a>,
     /// What the revised document's lists and comments are called in the original.
     names: Names,
+    /// The bookmarks in both documents, by name.
+    bookmarks: BTreeSet<String>,
+    /// The addresses of the links seen, numbered.
+    links: BTreeMap<String, usize>,
     opts: &'a CompareOptions,
     author: &'a str,
     date: &'a str,
@@ -260,10 +320,18 @@ impl Merge<'_> {
         }
     }
 
-    /// What some text says as it is compared: an object is what it shows.
+    /// What some text says as it is compared: an object is what it shows, and a link says where it
+    /// leads (by number: an address isn't compared as text is, without case or spaces).
     fn key(&mut self, items: &[Item]) -> String {
         let mut out = String::new();
+        let mut link: Option<&String> = None;
         for i in items.iter().filter(|i| i.mark.is_none()) {
+            if !self.plain && i.props.link.as_ref() != link {
+                link = i.props.link.as_ref();
+                let next = self.links.len().saturating_add(1);
+                let n = link.map_or(0, |l| *self.links.entry(l.clone()).or_insert(next));
+                out.push_str(&format!("\u{1}{n}\u{1}"));
+            }
             match i.object {
                 None => out.push(i.c),
                 Some(o) if self.plain => out.push_str(o.plain_text()),
@@ -352,11 +420,17 @@ impl Merge<'_> {
                 let (a, b) = (if x < dels { old.get(i + x) } else { None }, if x < inss { new.get(j + x) } else { None });
                 match (a, b) {
                     (Some(a), Some(b)) => self.pair(a, b, depth, &mut out),
-                    (a, b) => {
-                        out.extend(a.map(|a| self.whole(a, How::Del)));
-                        out.extend(b.map(|b| self.whole(b, How::Ins)));
+                    (Some(a), None) => {
+                        let (block, how) = self.whole(a, How::Del);
+                        // One that the original has as deleted already is no news.
+                        self.changes += usize::from(block != *a);
+                        out.push((block, how));
+                    }
+                    (None, Some(b)) => {
+                        out.push(self.whole(b, How::Ins));
                         self.changes += 1;
                     }
+                    (None, None) => {}
                 }
             }
             (i, j, k) = (i + dels, j + inss, k + run);
@@ -372,7 +446,8 @@ impl Merge<'_> {
             return;
         }
         match (&**a, &**b) {
-            (Block::Para(x), Block::Para(y)) => {
+            // A section break has no tracked change: with one on one side only, they are two.
+            (Block::Para(x), Block::Para(y)) if self.plain || x.section.is_some() == y.section.is_some() => {
                 let p = self.para(x, y);
                 out.push((p.map_or_else(|| a.clone(), para_block), How::Same));
             }
@@ -407,33 +482,45 @@ impl Merge<'_> {
 
     /// The last paragraph of a list has no mark that can go. Blocks there that are all deleted (or
     /// inserted) end where the paragraph before them does, so the change is that one's mark.
-    fn last_mark(&self, out: &mut [(Arc<Block>, How)]) {
-        let Some(how) = out.last().map(|(_, h)| *h).filter(|h| *h != How::Same) else { return };
-        if out.last().is_none_or(|(b, _)| b.as_para().is_none()) {
-            return;
-        }
+    fn last_mark(&mut self, out: &mut [(Arc<Block>, How)]) {
+        let Some(how) = out.last().filter(|(b, _)| b.as_para().is_some()).map(|(_, h)| *h).filter(|h| *h != How::Same) else { return };
         let n = out.iter().rev().take_while(|(_, h)| *h == how).count();
         let Some(at) = out.len().checked_sub(n + 1) else { return };
-        let Some((before, How::Same)) = out.get_mut(at) else { return };
-        if before.as_para().is_none_or(|p| p.section.is_some() || p.mark.ins.is_some() || p.mark.del.is_some()) {
-            return;
-        }
-        if let Block::Para(p) = Arc::make_mut(before) {
-            match how {
-                How::Del => p.mark.del = Some(self.del),
-                _ => p.mark.ins = Some(self.ins),
-            }
-            p.touch();
-        }
-        if let Some((last, _)) = out.last_mut()
-            && let Block::Para(p) = Arc::make_mut(last)
+        let Some(before) = out.get(at).and_then(|(b, _)| b.as_para()).filter(|p| p.section.is_none()) else { return };
+        let deleted = how == How::Del;
+        let goes = |c: &CharProps| if deleted { c.del.is_some() } else { c.ins.is_some() };
+        // When nothing stays in that paragraph, it goes and the last one is left in its place,
+        // which then has to look like it.
+        let end = before.runs.iter().all(|r| goes(&r.props)).then(|| {
+            let mut end = Paragraph { props: before.props.clone(), mark: before.mark.clone(), ..Paragraph::new() };
+            fmt_revisions::resolve_para(&mut end.props, deleted);
+            fmt_revisions::resolve_char(&mut end.mark, deleted);
+            end
+        });
+        if let Some((b, _)) = out.get_mut(at)
+            && let Block::Para(p) = Arc::make_mut(b)
         {
-            match how {
-                How::Del => p.mark.del = None,
-                _ => p.mark.ins = None,
-            }
+            let mark = if deleted { &mut p.mark.del } else { &mut p.mark.ins };
+            *mark = mark.or(Some(if deleted { self.del } else { self.ins }));
             p.touch();
         }
+        let Some((b, _)) = out.last_mut() else { return };
+        let Block::Para(last) = Arc::make_mut(b) else { return };
+        *(if deleted { &mut last.mark.del } else { &mut last.mark.ins }) = None;
+        if let Some(end) = end {
+            let old = if deleted {
+                let own = Paragraph { props: last.props.clone(), mark: last.mark.clone(), ..Paragraph::new() };
+                last.props = end.props;
+                last.mark = CharProps { ins: last.mark.ins, del: last.mark.del, ..end.mark };
+                own
+            } else {
+                fmt_revisions::resolve_para(&mut last.props, true);
+                fmt_revisions::resolve_char(&mut last.mark, true);
+                end
+            };
+            compare_formatting(&old, last, &mut self.revisions, self.author, self.date);
+        }
+        last.touch();
     }
 
     /// Whether two tables can be compared cell by cell. Rows, columns and their widths have no
@@ -449,13 +536,17 @@ impl Merge<'_> {
     fn table(&mut self, a: &Table, b: &Table, depth: usize) -> Table {
         let mut t = b.clone();
         t.controls = a.controls.clone();
+        // As in `in_both`.
+        t.props.fmt_change = a.props.fmt_change.clone();
         if self.opts.formatting {
             t.grid = a.grid.clone();
         }
         for (x, y) in a.rows.iter().zip(&mut t.rows) {
             y.controls = x.controls.clone();
+            y.props.fmt_change = x.props.fmt_change.clone();
             for (x, y) in x.cells.iter().zip(&mut y.cells) {
                 y.controls = x.controls.clone();
+                y.props.fmt_change = x.props.fmt_change.clone();
                 let ops = self.ops(&x.blocks, &y.blocks);
                 y.blocks = self.join(&x.blocks, &y.blocks, &ops, depth + 1);
             }
@@ -471,13 +562,14 @@ impl Merge<'_> {
     /// The comparison of two paragraphs; `None` when it is the original's as it is.
     fn para(&mut self, a: &Paragraph, b: &Paragraph) -> Option<Paragraph> {
         let (mut xs, mut ys) = (self.items(a), self.items(b));
-        self.settle_marks(a, b, &mut xs, &mut ys);
-        let (key, other) = (self.key(&xs), self.key(&ys));
+        self.settle_marks(&mut xs, &mut ys);
         let mut near = xs.first().map_or(&a.mark, |i| i.props);
         let mut line = Line::default();
-        if key == other {
-            line.same(&Piece { key, items: xs }, &Piece { key: other, items: ys }, self.plain);
+        let (x, y) = (Piece { key: self.key(&xs), items: xs }, Piece { key: self.key(&ys), items: ys });
+        if x.key == y.key && !restored(&x, &y) {
+            line.same(&x, &y, self.plain);
         } else {
+            let (xs, ys) = (x.items, y.items);
             let length = |items: &[Item]| items.iter().filter(|i| i.mark.is_none()).count();
             let characters = self.opts.characters && length(&xs).max(length(&ys)) <= MAX_CHAR_DIFF;
             let ((xs, ours), (ys, theirs)) = (self.pieces(xs, characters), self.pieces(ys, characters));
@@ -488,7 +580,7 @@ impl Merge<'_> {
             // so only there does a short interior match need folding back into its surrounding edit.
             let ops = if characters { collapse_noise_matches(&ops) } else { ops };
             let (mut i, mut j) = (0, 0);
-            for op in whole_ranges(ops, &xs, &ys) {
+            for op in whole_ranges(without_restored(ops, &xs, &ys), &xs, &ys) {
                 let (x, y) = (xs.get(i).filter(|_| op != Op::Ins), ys.get(j).filter(|_| op != Op::Del));
                 if let Some(last) = x.and_then(|x| x.items.last()) {
                     near = last.props;
@@ -505,16 +597,15 @@ impl Merge<'_> {
             }
             ours.iter().chain(&theirs).for_each(|m| line.add(m, m.mark.unwrap_or(How::Kept)));
         }
-        let edited = line.edited();
+        let mut edited = line.edited();
         let (was, now) = line.runs(self.ins, self.del);
         let (props, mark, section) = if self.plain {
             (a.props.clone(), a.mark.clone(), a.section.clone())
         } else {
-            let mark = CharProps { ins: a.mark.ins, del: a.mark.del.or(b.mark.del), ..b.mark.clone() };
-            (b.props.clone(), mark, section(a.section.as_deref(), b.section.as_deref()))
+            let props = ParaProps { num_change: a.props.num_change.clone(), fmt_change: a.props.fmt_change.clone(), ..b.props.clone() };
+            (props, in_both(&a.mark, &b.mark), section(a.section.as_deref(), b.section.as_deref()))
         };
-        // A section break has no tracked insertion.
-        let broken = a.section.is_none() && section.is_some();
+        edited |= a.mark.del.is_some() != mark.del.is_some();
         let mut before = Paragraph { text: line.text.clone(), runs: was, props: a.props.clone(), mark: a.mark.clone(), ..Paragraph::new() };
         before.section.clone_from(&a.section);
         let mut after = Paragraph { text: line.text, runs: now, props, mark, objects: line.objects, section, ..Paragraph::new() };
@@ -524,48 +615,88 @@ impl Merge<'_> {
         if self.opts.formatting && !self.plain {
             compare_formatting(&before, &mut after, &mut self.revisions, self.author, self.date);
         }
-        self.changes += usize::from(edited || broken || after != untouched);
+        self.changes += usize::from(edited || after != untouched);
         (after != *a).then_some(after)
     }
 
-    /// What becomes of the marks of two paragraphs. The original's stay, but for a comment that
-    /// the revised one lacks; of the revised one's come those the original lacks. Editable ranges
-    /// are the original's.
-    fn settle_marks<'p>(&self, a: &'p Paragraph, b: &'p Paragraph, xs: &mut [Item<'p>], ys: &mut Vec<Item<'p>>) {
+    /// What becomes of the marks of two paragraphs. The original's stay, and of the revised one's
+    /// come those it lacks. A comment that isn't on both, and a bookmark that the other document
+    /// has somewhere else, is deleted there and inserted here: two with one name, and what refers
+    /// to it would show the first. Editable ranges are the original's.
+    fn settle_marks<'p>(&self, xs: &mut [Item<'p>], ys: &mut Vec<Item<'p>>) {
         if self.plain {
             return;
         }
-        let there = |o: &InlineObject| match o {
-            InlineObject::CommentStart { id } => InlineObject::CommentStart { id: self.names.comment(*id) },
-            InlineObject::CommentEnd { id } => InlineObject::CommentEnd { id: self.names.comment(*id) },
-            o => o.clone(),
+        let marks = |items: &[Item<'p>], revised: bool| -> BTreeSet<Mark<'p>> {
+            items.iter().filter_map(|i| i.object).filter_map(|o| self.mark(o, revised)).collect()
         };
-        let is_comment = |o: &InlineObject| matches!(o, InlineObject::CommentStart { .. } | InlineObject::CommentEnd { .. });
-        let marks = |p: &Paragraph| p.objects.iter().filter(|o| self.is_mark(o)).map(there).collect::<Vec<_>>();
-        let (ours, theirs) = (a.objects.iter().filter(|o| self.is_mark(o)).cloned().collect::<Vec<_>>(), marks(b));
+        let (ours, theirs) = (marks(xs, false), marks(ys, true));
+        let tracked = |m: &Mark<'p>| m.0 >= 2 || (m.2 != LAST_EDIT && self.bookmarks.contains(m.2));
         for i in xs.iter_mut() {
-            if i.object.is_some_and(|o| is_comment(o) && !theirs.contains(o)) {
+            if i.object.and_then(|o| self.mark(o, false)).is_some_and(|m| !theirs.contains(&m) && tracked(&m)) {
                 i.mark = Some(How::Del);
             }
         }
         ys.retain_mut(|i| {
             let Some(o) = i.object.filter(|_| i.mark.is_some()) else { return true };
-            if is_comment(o) {
+            let Some(m) = self.mark(o, true).filter(|m| m.2 != LAST_EDIT && !ours.contains(m)) else { return false };
+            if tracked(&m) {
                 i.mark = Some(How::Ins);
             }
-            !matches!(o, InlineObject::PermStart { .. } | InlineObject::PermEnd { .. }) && !ours.contains(&there(o))
+            true
         });
+    }
+
+    /// Which mark `o` is, if it is a comment's or a bookmark's, as the original calls it.
+    fn mark<'p>(&self, o: &'p InlineObject, revised: bool) -> Option<Mark<'p>> {
+        let comment = |id: &u32| if revised { self.names.comment(*id) } else { *id };
+        match o {
+            InlineObject::BookmarkStart { name } => Some((0, 0, name.as_str())),
+            InlineObject::BookmarkEnd { name } => Some((1, 0, name.as_str())),
+            InlineObject::CommentStart { id } => Some((2, comment(id), "")),
+            InlineObject::CommentEnd { id } => Some((3, comment(id), "")),
+            _ => None,
+        }
     }
 }
 
-/// The section a paragraph of both documents ends: the revised one's, with the original's headers
-/// and footers (those aren't compared). A break only one of them has stays.
+/// A mark by its kind, its number (a comment) and its name (a bookmark).
+type Mark<'p> = (u8, u32, &'p str);
+
+/// The section that a paragraph of both documents ends: the revised one's, with the original's
+/// headers and footers (those aren't compared).
 fn section(a: Option<&SectionProps>, b: Option<&SectionProps>) -> Option<Box<SectionProps>> {
-    let s = match (a, b) {
-        (Some(a), Some(b)) => SectionProps { headers: a.headers, footers: a.footers, title_page: a.title_page, ..b.clone() },
-        (a, b) => a.or(b)?.clone(),
-    };
-    Some(Box::new(s))
+    let (a, b) = a.zip(b)?;
+    Some(Box::new(SectionProps { headers: a.headers, footers: a.footers, title_page: a.title_page, fmt_change: a.fmt_change.clone(), ..b.clone() }))
+}
+
+/// `ops` with the pairs that `split` picks, by their places, deleted and inserted.
+fn split_where(ops: Vec<Op>, split: impl Fn(usize, usize) -> bool) -> Vec<Op> {
+    let (mut i, mut j) = (0, 0);
+    let mut out = Vec::with_capacity(ops.len());
+    for op in ops {
+        if op == Op::Same && split(i, j) {
+            out.extend([Op::Del, Op::Ins]);
+        } else {
+            out.push(op);
+        }
+        i += usize::from(op != Op::Ins);
+        j += usize::from(op != Op::Del);
+    }
+    out
+}
+
+/// Text that is [`restored`] is deleted and inserted, all of a stretch of it at once.
+fn without_restored(ops: Vec<Op>, xs: &[Piece], ys: &[Piece]) -> Vec<Op> {
+    let back = |i: usize, j: usize| xs.get(i).zip(ys.get(j)).is_some_and(|(x, y)| restored(x, y));
+    let n = ops.len();
+    let mut ops = split_where(ops, back);
+    if ops.len() > n {
+        for stretch in ops.chunk_by_mut(|a, b| *a != Op::Same && *b != Op::Same) {
+            stretch.sort_by_key(|op| *op == Op::Ins);
+        }
+    }
+    ops
 }
 
 /// A field or a content control with other contents can start the same: its two ends are matched
@@ -575,25 +706,12 @@ fn whole_ranges(ops: Vec<Op>, xs: &[Piece], ys: &[Piece]) -> Vec<Op> {
     if ours.iter().chain(&theirs).all(Option::is_none) {
         return ops;
     }
-    let matched: std::collections::BTreeMap<usize, usize> = pairs(&ops).into_iter().collect();
-    let (mut i, mut j) = (0, 0);
-    let mut out = Vec::with_capacity(ops.len());
-    for op in ops {
-        let ends = (ours.get(i).copied().flatten(), theirs.get(j).copied().flatten());
-        let split = match ends {
-            (None, None) => false,
-            (Some(x), Some(y)) => matched.get(&x) != Some(&y),
-            _ => true,
-        };
-        if op == Op::Same && split {
-            out.extend([Op::Del, Op::Ins]);
-        } else {
-            out.push(op);
-        }
-        i += usize::from(op != Op::Ins);
-        j += usize::from(op != Op::Del);
-    }
-    out
+    let matched: BTreeMap<usize, usize> = pairs(&ops).into_iter().collect();
+    split_where(ops, |i, j| match (ours.get(i).copied().flatten(), theirs.get(j).copied().flatten()) {
+        (None, None) => false,
+        (Some(x), Some(y)) => matched.get(&x) != Some(&y),
+        _ => true,
+    })
 }
 
 /// For the start and the end of each field and control of a paragraph, the piece of the other.

@@ -7,25 +7,32 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use localwriter_doc::numbering::ListKind;
 use localwriter_doc::para::NoteKind;
-use localwriter_doc::props::CharProps;
-use localwriter_doc::{Block, Document, InlineObject, StoryRef, Table, para_block};
+use localwriter_doc::props::{CharProps, PropChange};
+use localwriter_doc::section::SectionProps;
+use localwriter_doc::{Block, Document, InlineObject, Paragraph, PartKind, Pos, Revision, RevisionKind, StoryRef, Table, para_block};
 use serde_json::{Value, json};
 
-use crate::Session;
 use crate::tests_paste_between::{
     PLACES, comment_doc, comments_shown, doc_of, embedded, embedded_doc, label, list_doc, listed, note_doc, notes, paras, picture, picture_doc,
     plain, png, reopened, rich_doc, run, shown, styled_doc, with_object,
 };
+use crate::{CmdError, Selection, Session};
 
-/// `a` compared with `b` by `command`: `b` as a file that keeps every name it has.
-fn compared_by(command: &str, a: &Document, b: &Document) -> (Session, Value) {
+/// Runs `command` on the document of `s` and `b`, as a file that keeps every name it has.
+fn compare_with(s: &mut Session, command: &str, b: &Document) -> Result<Value, CmdError> {
     static NEXT: AtomicU32 = AtomicU32::new(0);
     let name = format!("localwriter-compare-{}-{}.json", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
     let path = std::env::temp_dir().join(name);
     std::fs::write(&path, crate::io::save_bytes("x.json", b).unwrap()).unwrap();
-    let mut s = Session::new(a.clone());
-    let r = run(&mut s, command, json!({"path": path.to_string_lossy(), "author": "Reviewer"}));
+    let r = s.run(command, &json!({"path": path.to_string_lossy(), "author": "Reviewer"}));
     std::fs::remove_file(&path).unwrap();
+    r
+}
+
+/// `a` compared with `b` by `command`.
+fn compared_by(command: &str, a: &Document, b: &Document) -> (Session, Value) {
+    let mut s = Session::new(a.clone());
+    let r = compare_with(&mut s, command, b).unwrap_or_else(|e| panic!("{command}: {e}"));
     (s, r)
 }
 
@@ -234,8 +241,28 @@ fn a_picture_the_revised_document_lacks_is_said() {
     assert_eq!(s.status, "");
 }
 
+/// Each block of the body: a paragraph's text and style and whether it ends a section, or a table.
+fn shape(d: &Document) -> Vec<(String, Option<String>, bool)> {
+    let of = |b: &Arc<Block>| match &**b {
+        Block::Para(p) => (p.text.clone(), p.props.style.clone(), p.section.is_some()),
+        Block::Table(_) => ("table".into(), None, false),
+    };
+    d.body.iter().map(of).collect()
+}
+
+/// Accepting all of a comparison gives `b`, and rejecting all of it `a`.
+fn assert_both_ways(a: &Document, b: &Document) {
+    for (x, y) in [(a, b), (b, a)] {
+        let (s, r) = compared(x, y);
+        let [accepted, rejected] = both_ways(&s.doc);
+        assert_ne!(r["changes"], 0, "{:?} and {:?}", shape(x), shape(y));
+        assert_eq!(shape(&accepted), shape(y), "accepted, from {:?}", shape(x));
+        assert_eq!(shape(&rejected), shape(x), "rejected, to {:?}", shape(y));
+    }
+}
+
 /// Paragraphs and tables that only one of the documents has leave nothing behind, at the end of
-/// the text either.
+/// the text either, and the others keep the style they have.
 #[test]
 fn whole_blocks_come_and_go() {
     let table = || {
@@ -243,17 +270,187 @@ fn whole_blocks_come_and_go() {
         t.rows[0].cells[0].blocks = vec![para_block(plain("in"))];
         Block::Table(t)
     };
-    let text = |words: &[&str]| words.iter().map(|w| if *w == "table" { table() } else { Block::Para(plain(w)) }).collect::<Vec<_>>();
+    let style = |w: &str| match w {
+        "a" => "Heading1",
+        "b" => "Heading2",
+        "c" => "Heading3",
+        _ => "Quote",
+    };
+    let text = |words: &[&str]| {
+        let block = |w: &&str| if *w == "table" { table() } else { Block::Para(plain(w).styled(style(w))) };
+        doc_of(words.iter().map(block).collect())
+    };
     let long: &[&str] = &["a", "b", "c"];
     for other in [&["a"][..], &["a", "c"], &["c"], &["a", "b", "table", "c"], &["a", "b", "c", "new", "table", "d"], &["table", "a", "b", "c"]] {
-        for (x, y) in [(long, other), (other, long)] {
-            let (s, _) = compared(&doc_of(text(x)), &doc_of(text(y)));
+        assert_both_ways(&text(long), &text(other));
+    }
+}
+
+/// With an empty paragraph before what came or went, it is the last one that is left: it has
+/// the look of that empty one, not of the text that isn't there any more.
+#[test]
+fn an_empty_last_paragraph_keeps_its_style() {
+    let of = |words: &[(&str, &str)]| doc_of(words.iter().map(|(w, style)| Block::Para(plain(w).styled(style))).collect());
+    let short = of(&[("x", "Normal"), ("", "Quote")]);
+    assert_both_ways(&short, &of(&[("x", "Normal"), ("", "Quote"), ("Title", "Heading1")]));
+    assert_both_ways(&short, &of(&[("x", "Normal"), ("", "Quote"), ("Title", "Heading1"), ("more", "Heading2")]));
+}
+
+fn ending_section(mut p: Paragraph) -> Block {
+    p.section = Some(Box::default());
+    Block::Para(p)
+}
+
+/// A section break that only one of the documents has comes and goes with its paragraph, and the
+/// one after it stays as it is.
+#[test]
+fn a_section_break_comes_and_goes() {
+    let (one, two) = (|| Block::Para(plain("One")), || Block::Para(plain("Two").styled("Heading1")));
+    let broken = || ending_section(plain("Mid").styled("Quote"));
+    let a = doc_of(vec![one(), two()]);
+    assert_both_ways(&a, &doc_of(vec![one(), broken(), two()]));
+    assert_both_ways(&a, &doc_of(vec![ending_section(plain("One")), two()]));
+    let table = || Block::Table(Table::new(1, 1, 100.0));
+    assert_both_ways(&doc_of(vec![one(), table(), two()]), &doc_of(vec![one(), broken(), table(), two()]));
+}
+
+/// The same for a deletion tracked while writing, accepted at once or where the selection is:
+/// the section joins the next one, which shows the header it showed.
+#[test]
+fn a_deleted_section_break_leaves_the_next_paragraph_alone() {
+    let mut d = doc_of(vec![ending_section(plain("Gone").styled("Quote")), Block::Para(plain("Two").styled("Heading1"))]);
+    let header = d.add_part(PartKind::Header, vec![para_block(plain("header"))]);
+    d.revisions.push(Revision::new(RevisionKind::Delete, "Ann", ""));
+    if let Block::Para(p) = Arc::make_mut(&mut d.body[0]) {
+        p.runs.iter_mut().for_each(|r| r.props.del = Some(0));
+        p.mark.del = Some(0);
+        p.section = Some(Box::new(SectionProps {
+            headers: localwriter_doc::section::HeaderSet { default: Some(header), ..Default::default() },
+            ..Default::default()
+        }));
+    }
+    for command in ["review.acceptAll", "review.accept"] {
+        let mut s = Session::new(d.clone());
+        s.sel = Selection { anchor: Pos::body(0, 0), focus: Pos::body(1, 0) };
+        run(&mut s, command, json!({}));
+        assert_eq!(shape(&s.doc), vec![("Two".to_string(), Some("Heading1".to_string()), false)], "{command}");
+        assert_eq!(s.doc.last_section.headers.default, Some(header), "{command}");
+    }
+}
+
+/// The bookmark of a text that both documents have, in paragraphs that don't go together: one is
+/// left either way, where that document has it. What refers to it shows the first.
+#[test]
+fn a_bookmark_is_there_once() {
+    let marked = |text: &str, name: &str| {
+        let mut p = with_object("", InlineObject::BookmarkStart { name: name.into() }, text);
+        p.insert_object(p.len(), InlineObject::BookmarkEnd { name: name.into() }, &CharProps::default()).unwrap();
+        Block::Para(p)
+    };
+    let text = |t: &str| Block::Para(plain(t));
+    let at = |d: &Document| -> Vec<String> {
+        let has = |p: &Paragraph, end: bool| {
+            p.objects.iter().any(|o| match o {
+                InlineObject::BookmarkStart { .. } => !end,
+                InlineObject::BookmarkEnd { .. } => end,
+                _ => false,
+            })
+        };
+        paras(d).iter().filter(|p| has(p, false) && has(p, true)).map(|p| p.plain_text()).collect()
+    };
+    let a = doc_of(vec![text("Intro"), marked("Results are good", "X"), text("End")]);
+    let b = doc_of(vec![text("Intro"), text("Brand new paragraph"), marked("Results are very good", "X"), text("End")]);
+    for (x, y) in [(&a, &b), (&b, &a)] {
+        let [accepted, rejected] = both_ways(&compared(x, y).0.doc);
+        assert_eq!((at(&accepted), at(&rejected)), (at(y), at(x)));
+    }
+    assert_same(&a, &a, "a bookmark");
+    // Where the last edit was says nothing of the text.
+    let a = doc_of(vec![marked("one", "_GoBack"), text("two")]);
+    assert_same(&a, &doc_of(vec![text("one"), marked("two", "_GoBack")]), "the last edit");
+}
+
+/// The same words leading somewhere else are a change, and each way leads where it did.
+#[test]
+fn a_link_that_leads_elsewhere_is_a_change() {
+    let of = |link: Option<&str>| {
+        let mut p = plain("see ");
+        p.insert_text(4, "here", &CharProps { link: link.map(str::to_string), ..Default::default() }).unwrap();
+        p.insert_text(8, " now", &CharProps::default()).unwrap();
+        doc_of(vec![Block::Para(p)])
+    };
+    let links = |d: &Document| {
+        let p = paras(d).remove(0);
+        p.run_ranges().map(|(r, c)| (p.text[r].to_string(), c.link.clone())).collect::<Vec<_>>()
+    };
+    let (one, other, none) = (of(Some("https://example.com/a")), of(Some("https://example.com/A")), of(None));
+    for (a, b) in [(&one, &other), (&one, &none), (&none, &one)] {
+        let (s, r) = compared(a, b);
+        assert_eq!(r["changes"], 1);
+        let [accepted, rejected] = both_ways(&s.doc);
+        assert_eq!((links(&accepted), links(&rejected)), (links(b), links(a)));
+    }
+    assert_same(&one, &one, "a link");
+}
+
+/// Changes that were pending in either document: accepting all gives what accepting all gives in
+/// the revised one, rejecting all what rejecting all gives in the original, and the comparison says
+/// there are changes when it made any.
+#[test]
+fn changes_that_were_there_already_are_respected() {
+    let states = [(false, false), (true, false), (false, true), (true, true)];
+    let of = |author: &str, mark: bool, (ins, del): (bool, bool)| {
+        let mut d = doc_of(vec![Block::Para(plain("keep ")), Block::Para(plain("end"))]);
+        for kind in [RevisionKind::Insert, RevisionKind::Delete] {
+            d.revisions.push(Revision::new(kind, author, ""));
+        }
+        let state = CharProps { ins: ins.then_some(0), del: del.then_some(1), ..Default::default() };
+        if let Block::Para(p) = Arc::make_mut(&mut d.body[0]) {
+            if mark {
+                p.mark = state;
+            } else {
+                p.insert_text(5, "gone", &state).unwrap();
+            }
+        }
+        d
+    };
+    let text = |d: &Document| d.plain_text(StoryRef::Body);
+    for mark in [false, true] {
+        for (x, y) in states.into_iter().flat_map(|x| states.map(|y| (x, y))) {
+            let (a, b) = (of("Ann", mark, x), of("Bob", mark, y));
+            let (s, r) = compared(&a, &b);
+            let what = format!("mark {mark}, {x:?} and {y:?}");
             let [accepted, rejected] = both_ways(&s.doc);
-            let shape = |d: &Document| d.body.iter().map(|b| b.as_para().map_or("table".to_string(), |p| p.text.clone())).collect::<Vec<_>>();
-            assert_eq!(shape(&accepted), y, "{x:?} and {y:?}, accepted");
-            assert_eq!(shape(&rejected), x, "{x:?} and {y:?}, rejected");
+            assert_eq!(text(&accepted), text(&both_ways(&b)[0]), "{what}, accepted");
+            assert_eq!(text(&rejected), text(&both_ways(&a)[1]), "{what}, rejected");
+            assert_eq!(r["changes"] == 0, s.doc.body == Session::new(a).doc.body, "{what}: {}", r["changes"]);
         }
     }
+    // The formatting that somebody else changed to what the original has is no change.
+    let bold = CharProps { bold: Some(true), ..Default::default() };
+    let a = doc_of(vec![Block::Para(Paragraph::with_text("word", bold.clone()))]);
+    let mut b = doc_of(vec![Block::Para(Paragraph::with_text("word", CharProps { fmt_change: PropChange::boxed(0, CharProps::default()), ..bold }))]);
+    b.revisions.push(Revision::new(RevisionKind::Format, "Bob", ""));
+    assert_same(&a, &b, "a pending change of formatting");
+}
+
+/// A protected document refuses the comparison and keeps nothing of it.
+#[test]
+fn a_protected_document_is_not_compared() {
+    let mut s = Session::new(rich_doc("Ana", 10));
+    s.doc.settings.protection = Some("readOnly".into());
+    let before = s.doc.clone();
+    for command in ["review.compare", "review.combine"] {
+        assert!(compare_with(&mut s, command, &rich_doc("Bo", 200)).is_err(), "{command}");
+        assert!(s.doc == before, "{command}: no picture, list or style came either");
+    }
+}
+
+/// Saved and opened again, a document is the same one.
+#[test]
+fn a_document_is_the_same_after_a_save() {
+    let a = reopened(&rich_doc("Ana", 10));
+    assert_same(&a, &reopened(&a), "saved and opened");
 }
 
 /// A text says nothing of pictures and formatting: they stay.
