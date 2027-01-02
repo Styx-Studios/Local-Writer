@@ -628,7 +628,22 @@ fn remove_whole(blocks: &mut Blocks, accept: bool, depth: usize) {
     *blocks = kept;
 }
 
+/// Take out the section breaks of the paragraphs that go whole, so that they go like any other,
+/// also right before a table: each section joins the following one.
+fn remove_breaks(doc: &mut Document, accept: bool) {
+    let last = doc.body.len().saturating_sub(1);
+    let goes_with_its_break = |b: &Block| match b {
+        Block::Para(p) if p.section.is_some() => goes(&Block::Para(Paragraph { section: None, ..p.clone() }), accept, 0),
+        _ => false,
+    };
+    let gone: Vec<usize> = doc.body.iter().enumerate().filter(|(i, b)| *i < last && goes_with_its_break(b)).map(|(i, _)| i).collect();
+    for i in gone {
+        doc.remove_section_break(i);
+    }
+}
+
 fn resolve_all(s: &mut Session, accept: bool) -> CmdResult {
+    remove_breaks(&mut s.doc, accept);
     remove_whole(&mut s.doc.body, accept, 0);
     for part in s.doc.parts.values_mut() {
         remove_whole(&mut part.blocks, accept, 0);

@@ -234,13 +234,16 @@ pub fn join_next_para(s: &mut Session, story: StoryRef, path: &localwriter_doc::
     Ok(true)
 }
 
-/// Remove the paragraph at `path` when it is empty, carries no section break and another
-/// paragraph follows in the same container: the next paragraph keeps its own properties. Returns
-/// `false`, changing nothing, otherwise.
+/// Remove the paragraph at `path` when it is empty and another paragraph follows in the same
+/// container: the next paragraph keeps its own properties. A section break on it goes too, its
+/// section joining the following one. Returns `false`, changing nothing, otherwise.
 pub fn remove_empty_para(s: &mut Session, story: StoryRef, path: &localwriter_doc::Path) -> Result<bool, CmdError> {
-    let empty = s.doc.para(story, path).is_some_and(|p| p.is_empty() && p.section.is_none());
+    let empty = s.doc.para(story, path).is_some_and(|p| p.is_empty());
     if !empty || !has_next_para(s, story, path) {
         return Ok(false);
+    }
+    if story == StoryRef::Body && path.0.len() == 1 {
+        s.doc.remove_section_break(path.last());
     }
     s.doc.remove_block(story, path)?;
     Ok(true)
