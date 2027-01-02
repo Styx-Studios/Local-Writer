@@ -38,6 +38,9 @@ struct Recorder<'a> {
     before: &'a [Revision],
     revisions: &'a mut Vec<Revision>,
     rid: Option<u32>,
+    /// A comparison: `before` is the original, and rejecting what it shows gives what rejecting
+    /// all gives there, so the formatting before a change that it has pending stays the old one.
+    comparing: bool,
 }
 
 impl Recorder<'_> {
@@ -84,7 +87,7 @@ impl Recorder<'_> {
             // The author's own earlier change keeps the formatting before it; another author's
             // is superseded by this one.
             let own = had.as_ref().filter(|c| self.own(c.rev));
-            let old = own.map(|c| c.old.clone()).unwrap_or(fb);
+            let old = own.or(had.as_ref().filter(|_| self.comparing)).map(|c| c.old.clone()).unwrap_or(fb);
             if old == fa {
                 None
             } else {
@@ -225,7 +228,7 @@ pub(crate) fn record(s: &mut Session, id: &str, result: &Value, before: &Documen
     }
     let author = s.author.clone();
     let doc = &mut s.doc;
-    let mut r = Recorder { author, date: super::now_iso(), before: &before.revisions, revisions: &mut doc.revisions, rid: None };
+    let mut r = Recorder { author, date: super::now_iso(), before: &before.revisions, revisions: &mut doc.revisions, rid: None, comparing: false };
     r.blocks(&before.body, &mut doc.body, 0);
     for (k, pb) in &before.parts {
         if let Some(pa) = doc.parts.get_mut(k) {
@@ -237,7 +240,7 @@ pub(crate) fn record(s: &mut Session, id: &str, result: &Value, before: &Documen
 /// Compare Documents: record how paragraph `new` (the revised version, same text) is formatted
 /// differently from `old` as tracked formatting changes by `author`, its section too.
 pub(crate) fn compare_formatting(old: &Paragraph, new: &mut Paragraph, revisions: &mut Vec<Revision>, author: &str, date: &str) {
-    let mut r = Recorder { author: author.to_string(), date: date.to_string(), before: &[], revisions, rid: None };
+    let mut r = Recorder { author: author.to_string(), date: date.to_string(), before: &[], revisions, rid: None, comparing: true };
     r.para(old, new);
     if let (Some(b), Some(a)) = (old.section.as_deref(), new.section.as_deref_mut()) {
         r.section(b, a);
@@ -246,7 +249,7 @@ pub(crate) fn compare_formatting(old: &Paragraph, new: &mut Paragraph, revisions
 
 /// The same for a table, its rows and its cells, but not what is in them.
 pub(crate) fn compare_table(old: &Table, new: &mut Table, revisions: &mut Vec<Revision>, author: &str, date: &str) {
-    let mut r = Recorder { author: author.to_string(), date: date.to_string(), before: &[], revisions, rid: None };
+    let mut r = Recorder { author: author.to_string(), date: date.to_string(), before: &[], revisions, rid: None, comparing: true };
     r.table(old, new);
 }
 

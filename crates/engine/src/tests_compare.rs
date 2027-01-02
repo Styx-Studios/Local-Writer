@@ -527,6 +527,54 @@ fn a_text_still_there_is_not_the_deleted_one() {
     assert_same(&a, &doc_of(vec![Block::Para(plain("same")), Block::Para(plain("end"))]), "a paragraph");
 }
 
+/// Formatting that somebody changed in the original, and the revised document changed again: the
+/// comparison shows one change, and rejecting it gives what rejecting the first one gives.
+#[test]
+fn a_pending_change_of_formatting_keeps_what_was_before_it() {
+    // `step` 0: as it was; 1: changed once, pending; 2: changed again, by the revised document.
+    let of = |step: u8| {
+        let chr = |on: u8| CharProps { bold: Some(on > 0), italic: Some(on > 1), ..Default::default() };
+        let (size, pending) = (f32::from(step), step == 1);
+        let mut p = Paragraph::with_text("word", CharProps { fmt_change: pending.then(|| PropChange::boxed(0, chr(0))).flatten(), ..chr(step) });
+        p.mark = p.runs[0].props.clone();
+        p.props.space_after = Some(size);
+        let mut section = SectionProps { margin_left: 50.0 + size, ..Default::default() };
+        let mut t = Table::new(1, 1, 100.0);
+        t.props.indent = Some(size);
+        t.rows[0].props.height = Some(10.0 + size);
+        t.rows[0].cells[0].props.margins = Some([size; 4]);
+        if pending {
+            let old = localwriter_doc::props::ParaProps { space_after: Some(0.0), ..p.props.clone() };
+            p.props.fmt_change = PropChange::boxed(0, old);
+            section.fmt_change = PropChange::boxed(0, SectionProps { margin_left: 50.0, ..section.clone() });
+            t.props.fmt_change = PropChange::boxed(0, localwriter_doc::props::TableProps { indent: Some(0.0), ..t.props.clone() });
+            let row = &mut t.rows[0];
+            row.props.fmt_change = PropChange::boxed(0, localwriter_doc::props::RowProps { height: Some(10.0), ..row.props.clone() });
+            let cell = &mut row.cells[0].props;
+            cell.fmt_change = PropChange::boxed(0, localwriter_doc::props::CellProps { margins: Some([0.0; 4]), ..cell.clone() });
+        }
+        p.section = Some(Box::new(section));
+        let mut d = doc_of(vec![Block::Para(p), Block::Table(t), Block::Para(plain("end"))]);
+        d.revisions.extend(pending.then(|| Revision::new(RevisionKind::Format, "Ann", "")));
+        d
+    };
+    let look = |d: &Document| {
+        let Block::Para(p) = &*d.body[0] else { panic!("a paragraph") };
+        let Block::Table(t) = &*d.body[1] else { panic!("a table") };
+        let chr = |c: &CharProps| (c.bold, c.italic, c.fmt_change.is_some());
+        let margin = p.section.as_ref().map(|s| s.margin_left);
+        let row = &t.rows[0];
+        (chr(&p.runs[0].props), chr(&p.mark), p.props.space_after, margin, t.props.indent, row.props.height, row.cells[0].props.margins)
+    };
+    for (revised, changes) in [(2, 2), (0, 2)] {
+        let (s, r) = compared(&of(1), &of(revised));
+        assert_eq!(r["changes"], changes, "{revised}: the paragraph and the table");
+        let [accepted, rejected] = both_ways(&s.doc);
+        assert_eq!(look(&accepted), look(&of(revised)), "{revised}");
+        assert_eq!(look(&rejected), look(&of(0)), "{revised}");
+    }
+}
+
 /// A protected document refuses the comparison and keeps nothing of it. A guard: it was so before
 /// these comparisons worked in a draft, and has to stay so.
 #[test]

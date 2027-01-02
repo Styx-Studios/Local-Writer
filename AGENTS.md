@@ -178,9 +178,13 @@ changing anything:** the rules below are the summary, not the whole.
   deleted in one and inserted in the other, or a `REF` would show the first. Against a `text` the pictures and the formatting stay.
 - **Changes pending before a comparison** (`in_both`): accepting all gives what it gives in the revised document, and rejecting all what it
   gives in the original. So a deletion is the revised one's (and counts), an insertion and a tracked formatting the original's; text that the
-  original has as deleted and the revised one has back is there twice, deleted and inserted.
+  original has as deleted and the revised one has back is there twice, deleted and inserted; where it has the same text live too, that one
+  is matched first (`live_ops`). A formatting changed on top of a pending change is one change, from before the first (`Recorder::comparing`).
+- **Headers and footers aren't compared**: the original's stay. A section break that only the revised document has cuts one of the
+  original's sections, and the first part takes that one's (`keep_headers`), or the pages before the break would have none.
 - **A paragraph that goes when a change is resolved leaves the next one as it is** (`remove_empty_para`): a section break on it goes too,
-  and its headers pass to the next section. At the end of a story or cell it is the last one that stays, so Compare gives it the look of
+  and its headers pass to the next section. The ends of bookmarks, comments and editable ranges aren't text: the ones that a change took
+  go with it (the `.docx` has them inside `w:ins` and `w:del`, as it has text), and the others pass to the next paragraph. At the end of a story or cell it is the last one that stays, so Compare gives it the look of
   the one before it (`last_mark`).
 
 ## Saving as Markdown (`crates/engine/src/io/pictures.rs`)
