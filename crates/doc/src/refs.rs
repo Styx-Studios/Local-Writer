@@ -116,8 +116,13 @@ fn object(o: &mut InlineObject, r: &mut dyn Refs, depth: usize) -> bool {
             if ole.as_mut().is_some_and(|e| !r.embedded(e)) {
                 *ole = None;
             }
-            // An object kept from a file has more to lose than its picture.
-            r.media(media) || ole.is_some()
+            if r.media(media) {
+                return true;
+            }
+            // An object kept from a file has more to lose than its picture. It names none from
+            // then on: under the same key may be another's.
+            media.clear();
+            ole.is_some()
         }
         InlineObject::Graphic { graphic, .. } => {
             if graphic.source.is_some() || graphic.items.iter().any(|i| matches!(i, GraphicItem::Image { .. })) {

@@ -566,6 +566,18 @@ fn a_chart_or_ole_object_brings_its_own_parts() {
     }
 }
 
+/// An object whose picture the source didn't have shows none, rather than what is under that key
+/// where it is pasted.
+#[test]
+fn an_object_without_its_picture_does_not_show_another() {
+    let mut a = embedded_doc(true, "aa");
+    a.media.clear();
+    let s = paste_into(a, picture_doc("text", 200));
+    assert_eq!(shown(&s.doc), vec![Some(200), None]);
+    assert_eq!(embedded(&s.doc), vec![Some("book aa".to_string())], "the object itself is pasted");
+    assert!(crate::io::save_bytes("x.docx", &s.doc).is_ok());
+}
+
 // ---- lists ----
 
 fn listed(text: &str, num: u32) -> Paragraph {
