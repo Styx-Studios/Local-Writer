@@ -1379,6 +1379,33 @@ fn a_paste_with_nothing_left_keeps_the_selection() {
     assert_eq!(s.doc.plain_text(StoryRef::Body), "keep this");
 }
 
+/// The paragraph of a picture left out has a style and a list: with nothing pasted, they don't
+/// come either.
+#[test]
+fn a_paste_with_nothing_left_brings_nothing() {
+    let mut a = styled_doc(20.0);
+    let num = a.numbering.nums[0].id;
+    let mut p = with_object("", picture(KEY), "").styled("Mine");
+    p.props.numbering = Some(NumRef { num, level: 0 });
+    a.body = vec![para_block(p)];
+    let path = std::env::temp_dir().join(format!("localwriter-nothing-brought-{}.json", std::process::id()));
+    std::fs::write(&path, crate::io::save_bytes("x.json", &a).unwrap()).unwrap();
+    let file = json!({"path": path.to_string_lossy()});
+    for (id, v) in [("edit.paste", json!({})), ("edit.pasteSpecial", json!({"as": "formatted"})), ("insert.textFromFile", file)] {
+        let mut s = Session::new(a.clone());
+        select_all(&mut s);
+        run(&mut s, "edit.copy", json!({}));
+        s.set_document(doc_of(vec![Block::Para(plain("keep this"))]));
+        caret_to_end(&mut s);
+        let (before, undo) = (s.doc.clone(), s.undo_depth());
+        run(&mut s, id, v);
+        assert_eq!(s.status, "A picture was not pasted: the copy does not have its image.", "{id}");
+        assert!(s.doc.styles == before.styles && s.doc.numbering == before.numbering, "{id}: a style or a list of what was left out");
+        assert!(s.doc == before && s.undo_depth() == undo, "{id}");
+    }
+    std::fs::remove_file(&path).unwrap();
+}
+
 /// A document with one of each of the things above.
 fn rich_doc(name: &str, shade: u8) -> Document {
     let mut d = embedded_doc(false, name);

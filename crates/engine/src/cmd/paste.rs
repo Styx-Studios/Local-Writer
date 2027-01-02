@@ -425,13 +425,17 @@ pub(crate) const PICTURE_LEFT_OUT: &str = "A picture was not pasted: the copy do
 /// Settle `frag` in the session's document, bringing what it uses from the one it was copied in
 /// (`Document::localize`). Before this document's own formatting is put on it: from here on its
 /// list numbers, style ids and revisions are this document's. With nothing left but the empty
-/// paragraphs of pictures left out, the fragment comes back empty.
+/// paragraphs of pictures left out, the fragment comes back empty and the document as it was: the
+/// styles and lists of those paragraphs would be in it for nothing.
 pub(crate) fn settle(s: &mut Session, frag: Fragment) -> Fragment {
+    // Blocks and bytes are shared, not copied.
+    let before = s.doc.clone();
     let (mut frag, lost) = s.doc.localize(frag);
     if lost > 0 {
         s.status = PICTURE_LEFT_OUT.into();
         if frag.blocks.iter().all(|b| matches!(b, Block::Para(p) if p.is_empty())) {
             frag.blocks.clear();
+            s.doc = before;
         }
     }
     frag
