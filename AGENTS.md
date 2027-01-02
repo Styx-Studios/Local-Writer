@@ -165,8 +165,10 @@ changing anything:** the rules below are the summary, not the whole.
   goes to another document only when all the text it is on does (both of its marks, or the one mark of a comment on a point of the text). Headers and footers don't come with a section break, and
   bookmarks go by name. Text alone is `text_in`: `copy_range` looks for all that the text uses.
 - The HTML a copy gives other programs (`Session::clipboard_html`) has its pictures, up to 8 MB of them (`copy_html`); the one that
-  Copy and Cut return, which an agent reads, has only their descriptions. What a picture's crop hides goes to neither, nor to a file
-  in a format without crops (HTML, Markdown, ODT, RTF): `shown_part` in `crates/formats/src/model.rs` cuts the pixels.
+  Copy and Cut return, which an agent reads, has only their descriptions.
+- **Saving the document never destroys what can be brought back; what leaves it has only what shows.** A copy, HTML and Markdown have
+  the pixels of a cropped picture that are shown (`cut_picture` in `crates/formats/src/model.rs`), and its description when it can't be
+  decoded. ODT and RTF have the whole picture and its crop (`Keep::crops`: `fo:clip`, `\piccropl` and its kin), and both are read back.
 - **Compare and Combine mix two documents paragraph by paragraph** (`cmd/compare.rs`), so they work in a draft that has what both use
   (`Document::draft_with`) and then bring here only what the result uses (`take_draft`). Whether two things are the same is asked of
   `same.rs`, by what they are (the bytes of a picture, the text of a note), never by name or number; what is the same stays the

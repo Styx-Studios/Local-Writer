@@ -549,7 +549,7 @@ fn the_html_of_a_copy_has_a_limit() {
     let f = d.body_fragment();
     let bare = localwriter_formats::html::export_fragment(&f.to_document());
     let html = |pictures, most| {
-        let html = crate::cmd::edit::copy_html(&f, &bare, pictures, most);
+        let html = crate::cmd::edit::copy_html(&f, &bare, pictures, 0, most);
         (html.matches("src=\"data:").count(), html.matches("about ").count())
     };
     assert_eq!(html(900, usize::MAX), (3, 3));
@@ -563,6 +563,46 @@ fn the_html_of_a_copy_has_a_limit() {
     select_all(&mut s);
     let (_, html) = copied_html(&mut s, "edit.copy");
     assert!(html.len() < 2000 && html.matches("src=\"data:").count() == 1, "{} bytes", html.len());
+}
+
+/// A cropped picture counts by what is left of it, and is cut once for all the places that show it
+/// the same way. Past the pixels that a copy decodes, pictures go as their descriptions.
+#[test]
+fn the_cropped_pictures_of_a_copy_have_limits() {
+    // Noise, which no encoder makes small: the half shown takes about half the bytes.
+    let mut seed = 1u32;
+    let noise = image::RgbImage::from_fn(64, 64, |_, _| {
+        image::Rgb(std::array::from_fn(|_| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 24) as u8
+        }))
+    });
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgb8(noise).write_to(&mut bytes, image::ImageFormat::Png).unwrap();
+    let whole = bytes.into_inner();
+    let shown = |crops: &[f32]| {
+        let blocks = crops.iter().map(|left| {
+            let mut o = picture(KEY);
+            if let InlineObject::Image { alt, crop, .. } = &mut o {
+                (*alt, *crop) = ("noise".into(), [*left, 0.0, 0.0, 0.0]);
+            }
+            Block::Para(with_object("x", o, "y"))
+        });
+        let mut d = doc_of(blocks.collect());
+        d.media.insert(KEY.into(), Arc::new(whole.clone()));
+        d.body_fragment()
+    };
+    let html = |crops: &[f32], pictures, pixels| {
+        let html = crate::cmd::edit::copy_html(&shown(crops), "bare", pictures, pixels, usize::MAX);
+        html.matches("src=\"data:").count()
+    };
+    let (size, pixels) = (whole.len(), 64 * 64);
+    assert_eq!(html(&[0.0], size - 1, 0), 0);
+    assert_eq!(html(&[0.5], size - 1, pixels), 1, "what is left of it fits");
+    assert_eq!(html(&[0.5, 0.5], size / 2, pixels), 0, "twice the half does not");
+    assert_eq!(html(&[0.5, 0.5, 0.5], usize::MAX, pixels), 3, "cut once");
+    assert_eq!(html(&[0.5, 0.25, 0.0], usize::MAX, pixels), 2, "no pixels left for the second crop, none needed for the whole one");
+    assert_eq!(html(&[0.5, 0.25, 0.0], usize::MAX, 2 * pixels), 3);
 }
 
 // ---- charts and OLE objects ----

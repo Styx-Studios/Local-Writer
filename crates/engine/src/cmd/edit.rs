@@ -188,11 +188,20 @@ fn copy(s: &mut Session, _: &Value) -> CmdResult {
 /// a few photos don't make every copy move tens of megabytes to the system clipboard.
 const MAX_COPIED_PICTURES: usize = 8 << 20;
 
-/// A copy as HTML, with its pictures up to `pictures` bytes. A picture past that is its description,
-/// and all of them are (`bare`, the copy without any) when the HTML would be over `most`: a paste
-/// would take none of it.
-pub(crate) fn copy_html(f: &Fragment, bare: &str, pictures: usize, most: usize) -> String {
-    let d = f.to_document_with_pictures(pictures);
+/// Most pixels decoded to cut the cropped pictures of a copy, which waits for it: five photos of a
+/// phone. A picture past that goes as its description.
+const MAX_CUT_PIXELS: u64 = 64 << 20;
+
+/// A copy as HTML, with its pictures up to `pictures` bytes, the cropped ones cut while there are
+/// `pixels` left to decode. A picture past that is its description, and all of them are (`bare`, the
+/// copy without any) when the HTML would be over `most`: a paste would take none of it.
+pub(crate) fn copy_html(f: &Fragment, bare: &str, pictures: usize, mut pixels: u64, most: usize) -> String {
+    use localwriter_formats::model;
+    let d = f.to_document_with_pictures(pictures, &mut |bytes, crop| {
+        let (w, h) = model::image_px(bytes)?;
+        pixels = pixels.checked_sub(u64::from(w) * u64::from(h))?;
+        model::cut_picture(bytes, crop).map(|(part, _)| part)
+    });
     if d.media.is_empty() {
         return bare.to_string();
     }
@@ -207,7 +216,7 @@ pub(crate) fn copy_html(f: &Fragment, bare: &str, pictures: usize, most: usize) 
 pub(crate) fn copy_result(s: &mut Session) -> Value {
     let bare = s.clipboard.as_ref().map(|f| localwriter_formats::html::export_fragment(&f.to_document())).unwrap_or_default();
     s.clipboard_html = match &s.clipboard {
-        Some(f) => copy_html(f, &bare, MAX_COPIED_PICTURES, super::paste::MAX_PASTE_BYTES),
+        Some(f) => copy_html(f, &bare, MAX_COPIED_PICTURES, MAX_CUT_PIXELS, super::paste::MAX_PASTE_BYTES),
         None => String::new(),
     };
     let mut r = json!({"text": s.clipboard_text});

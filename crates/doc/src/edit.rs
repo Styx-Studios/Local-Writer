@@ -46,16 +46,21 @@ impl Fragment {
     }
     /// [`Self::to_document`] with the pictures in its text, as many as fit in `budget` bytes, for a
     /// format that holds them in the text itself: one shown twice is written twice, so it counts
-    /// twice. Those that don't fit stay without their bytes.
-    pub fn to_document_with_pictures(&self, budget: usize) -> Document {
-        let (mut keys, mut uses) = (Vec::new(), BTreeMap::new());
+    /// twice. Those that don't fit stay without their bytes. `cut` makes the crop of a picture in
+    /// its pixels, once for each crop it is shown with: what counts is what is left of it. `None`
+    /// leaves the picture out.
+    pub fn to_document_with_pictures(&self, budget: usize, cut: &mut dyn FnMut(&[u8], [f32; 4]) -> Option<Vec<u8>>) -> Document {
+        // A picture as it is shown: its key, and its crop by the bits (a fraction has no `Ord`).
+        type Shown = (String, [u32; 4]);
+        let (mut order, mut uses): (Vec<Shown>, BTreeMap<Shown, usize>) = Default::default();
         for b in &self.blocks {
             each_para(b, 0, &mut |p| {
                 for o in &p.objects {
-                    if let InlineObject::Image { media, .. } = o {
-                        let n = uses.entry(media.as_str()).or_insert(0usize);
+                    if let InlineObject::Image { media, crop, .. } = o {
+                        let shown = (media.clone(), crop.map(f32::to_bits));
+                        let n = uses.entry(shown.clone()).or_insert(0);
                         if *n == 0 {
-                            keys.push(media.as_str());
+                            order.push(shown);
                         }
                         *n = n.saturating_add(1);
                     }
@@ -64,12 +69,35 @@ impl Fragment {
         }
         let mut d = self.to_document();
         let mut left = budget;
-        for key in keys {
-            let (Some(bytes), Some(n)) = (self.carried.picture(key), uses.get(key)) else { continue };
+        let mut names: BTreeMap<Shown, String> = BTreeMap::new();
+        for (i, shown) in order.into_iter().enumerate() {
+            let (Some(bytes), Some(n)) = (self.carried.picture(&shown.0), uses.get(&shown)) else { continue };
+            let crop = shown.1.map(f32::from_bits);
+            let bytes = if crop.iter().any(|v| *v > 0.0) {
+                match cut(bytes, crop) {
+                    Some(part) => Arc::new(part),
+                    None => continue,
+                }
+            } else {
+                bytes.clone()
+            };
             if let Some(rest) = left.checked_sub(bytes.len().saturating_mul(*n)) {
                 left = rest;
-                d.media.insert(key.to_string(), bytes.clone());
+                // The end of the key tells the kind of a picture whose bytes don't.
+                let name = format!("{i}/{}", shown.0);
+                d.media.insert(name.clone(), bytes);
+                names.insert(shown, name);
             }
+        }
+        for b in &mut d.body {
+            each_para_mut(Arc::make_mut(b), 0, &mut |p| {
+                for o in &mut p.objects {
+                    if let InlineObject::Image { media, crop, .. } = o {
+                        *media = names.get(&(std::mem::take(media), crop.map(f32::to_bits))).cloned().unwrap_or_default();
+                        *crop = [0.0; 4];
+                    }
+                }
+            });
         }
         d
     }
