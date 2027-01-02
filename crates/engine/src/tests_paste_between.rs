@@ -20,22 +20,22 @@ use serde_json::{Value, json};
 
 use crate::{Selection, Session};
 
-fn run(s: &mut Session, id: &str, v: Value) -> Value {
+pub(super) fn run(s: &mut Session, id: &str, v: Value) -> Value {
     s.run(id, &v).unwrap_or_else(|e| panic!("{id}: {e}"))
 }
 
-fn doc_of(blocks: Vec<Block>) -> Document {
+pub(super) fn doc_of(blocks: Vec<Block>) -> Document {
     let mut d = Document::new();
     d.body = blocks.into_iter().map(Arc::new).collect();
     d
 }
 
-fn plain(text: &str) -> Paragraph {
+pub(super) fn plain(text: &str) -> Paragraph {
     Paragraph::with_text(text, CharProps::default())
 }
 
 /// A paragraph `before`, the object, `after`.
-fn with_object(before: &str, obj: InlineObject, after: &str) -> Paragraph {
+pub(super) fn with_object(before: &str, obj: InlineObject, after: &str) -> Paragraph {
     let mut p = plain(before);
     p.insert_object(p.len(), obj, &CharProps::default()).unwrap();
     let end = p.len();
@@ -43,15 +43,15 @@ fn with_object(before: &str, obj: InlineObject, after: &str) -> Paragraph {
     p
 }
 
-fn png(shade: u8) -> Vec<u8> {
+pub(super) fn png(shade: u8) -> Vec<u8> {
     let mut out = std::io::Cursor::new(Vec::new());
     image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(2, 2, image::Rgb([shade, 0, 0]))).write_to(&mut out, image::ImageFormat::Png).unwrap();
     out.into_inner()
 }
 
-const KEY: &str = "media/a.png";
+pub(super) const KEY: &str = "media/a.png";
 
-fn picture(key: &str) -> InlineObject {
+pub(super) fn picture(key: &str) -> InlineObject {
     InlineObject::Image { media: key.into(), w: 20.0, h: 20.0, alt: String::new(), float: Default::default(), crop: [0.0; 4], ole: None }
 }
 
@@ -105,7 +105,7 @@ fn paste_into(a: Document, b: Document) -> Session {
 }
 
 /// The paragraphs of the body, tables' cells included.
-fn paras(doc: &Document) -> Vec<Paragraph> {
+pub(super) fn paras(doc: &Document) -> Vec<Paragraph> {
     doc.para_paths(StoryRef::Body).iter().filter_map(|p| doc.para(StoryRef::Body, p).cloned()).collect()
 }
 
@@ -145,7 +145,7 @@ fn objects(doc: &Document, story: StoryRef) -> Vec<InlineObject> {
 }
 
 /// The shade ([`png`]) of every picture shown, in order (`None`: the picture has no bytes).
-fn shown(doc: &Document) -> Vec<Option<u8>> {
+pub(super) fn shown(doc: &Document) -> Vec<Option<u8>> {
     let mut keys = Vec::new();
     for o in objects(doc, StoryRef::Body) {
         match o {
@@ -174,12 +174,12 @@ fn unzip(bytes: &[u8]) -> BTreeMap<String, Vec<u8>> {
 }
 
 /// The document as it opens again from the `.docx` it saves.
-fn reopened(doc: &Document) -> Document {
+pub(super) fn reopened(doc: &Document) -> Document {
     crate::io::open_bytes("x.docx", &crate::io::save_bytes("x.docx", doc).unwrap()).unwrap()
 }
 
 /// A document with a picture of `shade` under [`KEY`] at `place`.
-fn picture_doc(place: &str, shade: u8) -> Document {
+pub(super) fn picture_doc(place: &str, shade: u8) -> Document {
     let mut d = Document::new();
     let mut story = |obj: InlineObject| d.add_part(PartKind::TextBox, vec![para_block(with_object("in", obj, "box"))]);
     let para = match place {
@@ -210,7 +210,7 @@ fn picture_doc(place: &str, shade: u8) -> Document {
     d
 }
 
-const PLACES: [&str; 6] = ["text", "group", "text box", "box in a group", "drawing", "cell"];
+pub(super) const PLACES: [&str; 6] = ["text", "group", "text box", "box in a group", "drawing", "cell"];
 
 #[test]
 fn a_picture_brings_its_own_bytes() {
@@ -531,7 +531,7 @@ fn the_html_of_a_copy_has_a_limit() {
 const CHART: &str = "word/charts/chart1.xml";
 const BOOK: &str = "word/embeddings/book1.xlsx";
 
-fn embedded_doc(ole: bool, tag: &str) -> Document {
+pub(super) fn embedded_doc(ole: bool, tag: &str) -> Document {
     let mut d = Document::new();
     let ct = |s: &str| if s == CHART { "application/vnd.openxmlformats-officedocument.drawingml.chart+xml" } else { "application/octet-stream" };
     let pkg = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -569,7 +569,7 @@ fn embedded_doc(ole: bool, tag: &str) -> Document {
 }
 
 /// The bytes of the parts each chart and OLE object refers to, in order.
-fn embedded(doc: &Document) -> Vec<Option<String>> {
+pub(super) fn embedded(doc: &Document) -> Vec<Option<String>> {
     objects(doc, StoryRef::Body)
         .into_iter()
         .filter_map(|o| match o {
@@ -627,14 +627,14 @@ fn an_object_without_its_picture_does_not_show_another() {
 
 // ---- lists ----
 
-fn listed(text: &str, num: u32) -> Paragraph {
+pub(super) fn listed(text: &str, num: u32) -> Paragraph {
     let mut p = plain(text);
     p.props.numbering = Some(NumRef { num, level: 0 });
     p
 }
 
 /// The label pattern of the list the paragraph holding `text` is in, its style's included.
-fn label(doc: &Document, text: &str) -> Option<String> {
+pub(super) fn label(doc: &Document, text: &str) -> Option<String> {
     let p = para_with(doc, text);
     let of_style = || p.props.style.as_deref().and_then(|s| doc.styles.get(s)).and_then(|s| s.para.numbering);
     let n = p.props.numbering.or_else(of_style)?;
@@ -642,7 +642,7 @@ fn label(doc: &Document, text: &str) -> Option<String> {
 }
 
 /// Two items of a list, and a line after it.
-fn list_doc(text: &str, kind: ListKind) -> Document {
+pub(super) fn list_doc(text: &str, kind: ListKind) -> Document {
     let mut d = Document::new();
     let num = d.numbering.add_list(kind);
     d.body = vec![para_block(listed(text, num)), para_block(listed(&format!("{text} two"), num)), para_block(plain("end"))];
@@ -711,7 +711,7 @@ fn style(id: &str, kind: StyleKind, size: f32) -> Style {
     Style { id: id.into(), name: id.into(), kind, chr: CharProps { size: Some(size), ..Default::default() }, ..Default::default() }
 }
 
-fn styled_doc(size: f32) -> Document {
+pub(super) fn styled_doc(size: f32) -> Document {
     let mut d = Document::new();
     let num = d.numbering.add_list(ListKind::BulletChar('★'));
     d.styles.upsert(Style { based_on: Some("Normal".into()), ..style("Base", StyleKind::Paragraph, size) });
@@ -790,7 +790,7 @@ fn a_list_linked_to_styles_leaves_the_styles_here_alone() {
 
 // ---- notes, comments, revisions ----
 
-fn note_doc(kind: NoteKind, text: &str) -> Document {
+pub(super) fn note_doc(kind: NoteKind, text: &str) -> Document {
     let mut d = Document::new();
     let part = if kind == NoteKind::Footnote { PartKind::Footnote } else { PartKind::Endnote };
     let id = d.add_part(part, vec![para_block(plain(text))]);
@@ -798,7 +798,7 @@ fn note_doc(kind: NoteKind, text: &str) -> Document {
     d
 }
 
-fn notes(doc: &Document) -> Vec<(Option<PartKind>, String)> {
+pub(super) fn notes(doc: &Document) -> Vec<(Option<PartKind>, String)> {
     paras(doc)
         .iter()
         .flat_map(|p| &p.objects)
@@ -843,7 +843,7 @@ fn a_chart_in_a_note_brings_its_parts() {
     assert_eq!(books, ["book aa", "book bbbb"]);
 }
 
-fn comment_doc(author: &str) -> Document {
+pub(super) fn comment_doc(author: &str) -> Document {
     let mut d = Document::new();
     for (id, parent) in [(1, None), (2, Some(1))] {
         let part = d.add_part(PartKind::Comment, vec![para_block(plain(&format!("{author} {id}")))]);
@@ -1080,7 +1080,7 @@ fn commented(d: &mut Document, id: u32, parent: Option<u32>, author: &str) {
 }
 
 /// What the comment at each mark says, and whom it answers, in the order of the text.
-fn comments_shown(d: &Document) -> Vec<(String, Option<String>)> {
+pub(super) fn comments_shown(d: &Document) -> Vec<(String, Option<String>)> {
     objects(d, StoryRef::Body)
         .iter()
         .filter_map(|o| match o {
@@ -1527,7 +1527,7 @@ fn a_paste_with_nothing_left_brings_nothing() {
 }
 
 /// A document with one of each of the things above.
-fn rich_doc(name: &str, shade: u8) -> Document {
+pub(super) fn rich_doc(name: &str, shade: u8) -> Document {
     let mut d = embedded_doc(false, name);
     d.media.insert(KEY.into(), Arc::new(png(shade)));
     let num = d.numbering.add_list(ListKind::BulletChar('★'));

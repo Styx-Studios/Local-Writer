@@ -2117,6 +2117,7 @@
 	Not kept: “{text}” ({field}).	Nicht übernommen: „{text}“ ({field}).
 	The document is protected: only its editable regions can change.	Das Dokument ist geschützt: Nur die bearbeitbaren Bereiche können geändert werden.
 	A picture was not pasted: the copy does not have its image.	Ein Bild wurde nicht eingefügt: Die Kopie enthält seinen Inhalt nicht.
+	A picture of the revised document was left out: its file does not have the image.	Ein Bild des überarbeiteten Dokuments wurde weggelassen: Seine Datei enthält den Bildinhalt nicht.
 	The document is protected and cannot be changed.	Das Dokument ist geschützt und kann nicht geändert werden.
 	The document is protected: only comments can be added.	Das Dokument ist geschützt: Es können nur Kommentare hinzugefügt werden.
 	{field}: “{text}”. {why}	{field}: „{text}“. {why}

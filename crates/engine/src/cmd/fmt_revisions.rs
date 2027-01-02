@@ -135,6 +135,34 @@ impl Recorder<'_> {
         a.touch();
     }
 
+    /// The changes to the properties of a table, its rows and its cells, not to what is in them.
+    fn table(&mut self, tb: &Table, ta: &mut Table) {
+        if let Some(w) = self.change(&tb.props, &ta.props, strip_table, |t| &t.fmt_change) {
+            ta.props.fmt_change = w;
+        }
+        for (rb, ra) in tb.rows.iter().zip(ta.rows.iter_mut()) {
+            if let Some(w) = self.change(&rb.props, &ra.props, strip_row, |r| &r.fmt_change) {
+                ra.props.fmt_change = w;
+            }
+            if rb.cells.len() != ra.cells.len() {
+                continue;
+            }
+            for (cb, ca) in rb.cells.iter().zip(ra.cells.iter_mut()) {
+                // Merges are structure, not formatting: span and vertical merge stay out.
+                if let Some(w) = self.change(&cb.props, &ca.props, strip_cell, |c| &c.fmt_change) {
+                    ca.props.fmt_change = w;
+                }
+            }
+        }
+    }
+
+    /// The change to the properties of a section.
+    fn section(&mut self, b: &SectionProps, a: &mut SectionProps) {
+        if let Some(w) = self.change(b, a, strip_section, |s| &s.fmt_change) {
+            a.fmt_change = w;
+        }
+    }
+
     fn blocks(&mut self, before: &Blocks, after: &mut Blocks, depth: usize) {
         if before.len() != after.len() || depth > MAX_DEPTH {
             return;
@@ -149,28 +177,14 @@ impl Recorder<'_> {
                         self.para(pb, pa);
                         // The section's properties on the paragraph (`w:sectPrChange`).
                         let (Some(b), Some(x)) = (pb.section.as_deref(), pa.section.as_deref_mut()) else { continue };
-                        if let Some(w) = self.change(b, x, strip_section, |s| &s.fmt_change) {
-                            x.fmt_change = w;
-                        }
+                        self.section(b, x);
                     }
                 }
                 (Block::Table(tb), Block::Table(ta)) if tb.rows.len() == ta.rows.len() && tb.grid == ta.grid => {
                     let Block::Table(ta) = Arc::make_mut(a) else { continue };
-                    if let Some(w) = self.change(&tb.props, &ta.props, strip_table, |t| &t.fmt_change) {
-                        ta.props.fmt_change = w;
-                    }
-                    for (rb, ra) in tb.rows.iter().zip(ta.rows.iter_mut()) {
-                        if let Some(w) = self.change(&rb.props, &ra.props, strip_row, |r| &r.fmt_change) {
-                            ra.props.fmt_change = w;
-                        }
-                        if rb.cells.len() != ra.cells.len() {
-                            continue;
-                        }
+                    self.table(tb, ta);
+                    for (rb, ra) in tb.rows.iter().zip(ta.rows.iter_mut()).filter(|(rb, ra)| rb.cells.len() == ra.cells.len()) {
                         for (cb, ca) in rb.cells.iter().zip(ra.cells.iter_mut()) {
-                            // Merges are structure, not formatting: span and vertical merge stay out.
-                            if let Some(w) = self.change(&cb.props, &ca.props, strip_cell, |c| &c.fmt_change) {
-                                ca.props.fmt_change = w;
-                            }
                             self.blocks(&cb.blocks, &mut ca.blocks, depth + 1);
                         }
                     }
@@ -221,10 +235,19 @@ pub(crate) fn record(s: &mut Session, id: &str, result: &Value, before: &Documen
 }
 
 /// Compare Documents: record how paragraph `new` (the revised version, same text) is formatted
-/// differently from `old` as tracked formatting changes by `author`.
+/// differently from `old` as tracked formatting changes by `author`, its section too.
 pub(crate) fn compare_formatting(old: &Paragraph, new: &mut Paragraph, revisions: &mut Vec<Revision>, author: &str, date: &str) {
     let mut r = Recorder { author: author.to_string(), date: date.to_string(), before: &[], revisions, rid: None };
     r.para(old, new);
+    if let (Some(b), Some(a)) = (old.section.as_deref(), new.section.as_deref_mut()) {
+        r.section(b, a);
+    }
+}
+
+/// The same for a table, its rows and its cells, but not what is in them.
+pub(crate) fn compare_table(old: &Table, new: &mut Table, revisions: &mut Vec<Revision>, author: &str, date: &str) {
+    let mut r = Recorder { author: author.to_string(), date: date.to_string(), before: &[], revisions, rid: None };
+    r.table(old, new);
 }
 
 /// The properties a change sets, as the Style Inspector lists them: `[{"prop", "value"}]` in

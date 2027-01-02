@@ -6,6 +6,7 @@ pub mod caret;
 pub mod chart;
 pub mod citations;
 pub mod column;
+pub mod compare;
 pub mod connectors;
 pub mod controls;
 pub mod design;

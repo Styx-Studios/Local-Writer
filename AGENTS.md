@@ -165,6 +165,11 @@ changing anything:** the rules below are the summary, not the whole.
   goes to another document only when all the text it is on does (both of its marks, or the one mark of a comment on a point of the text). Headers and footers don't come with a section break, and
   bookmarks go by name. Text alone is `text_in`: `copy_range` looks for all that the text uses.
 - The HTML a copy gives other programs has its pictures, up to 8 MB of them (`copy_html`); `Fragment::to_document` has none.
+- **Compare and Combine mix two documents paragraph by paragraph** (`cmd/compare.rs`), so they work in a draft that has what both use
+  (`Document::draft_with`) and then bring here only what the result uses (`take_draft`). Whether two things are the same is asked of
+  `same.rs`, by what they are (the bytes of a picture, the text of a note), never by name or number; what is the same stays the
+  original's. Accepting all gives the revised text and rejecting all the original: rows and columns have no tracked change, so a table
+  with other ones is deleted and inserted whole, and `resolve_all` takes such a table out. Against a `text` the pictures and the formatting stay.
 
 ## Saving as Markdown (`crates/engine/src/io/pictures.rs`)
 - The text only has paths, so the pictures go in a folder beside it with the file's name (`notes/image1.png` for `notes.md`). Nothing

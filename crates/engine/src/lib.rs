@@ -200,6 +200,8 @@ mod tests;
 #[cfg(test)]
 mod tests_bidi;
 #[cfg(test)]
+mod tests_compare;
+#[cfg(test)]
 mod tests_documents;
 #[cfg(test)]
 mod tests_fonts;

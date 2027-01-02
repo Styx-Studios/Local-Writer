@@ -288,7 +288,12 @@ fn compare_ui(app: &mut WordApp, ui: &mut Ui, f: &mut CompareForm) -> bool {
         match app.run(id, params) {
             Ok(v) => {
                 let n = v.get("changes").and_then(Value::as_u64).unwrap_or(0).to_string();
-                app.status(crate::i18n::fmt(tl!("Compared: {changes} changes"), &[("changes", &n)]));
+                let mut said = crate::i18n::fmt(tl!("Compared: {changes} changes"), &[("changes", &n)]);
+                if v.get("picturesLeftOut").and_then(Value::as_u64).unwrap_or(0) > 0 {
+                    let left_out = tl!("A picture of the revised document was left out: its file does not have the image.");
+                    said = format!("{said}. {left_out}");
+                }
+                app.status(said);
                 return true;
             }
             Err(e) => {

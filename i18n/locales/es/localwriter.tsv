@@ -2427,6 +2427,7 @@ preview	Title	Título
 	Not kept: “{text}” ({field}).	No se conservó: «{text}» ({field}).
 	The document is protected: only its editable regions can change.	El documento está protegido: solo pueden cambiar las regiones editables.
 	A picture was not pasted: the copy does not have its image.	No se pegó una imagen: la copia no tiene su contenido.
+	A picture of the revised document was left out: its file does not have the image.	Se omitió una imagen del documento revisado: su archivo no tiene el contenido de la imagen.
 	The document is protected and cannot be changed.	El documento está protegido y no se puede modificar.
 	The document is protected: only comments can be added.	El documento está protegido: solo se pueden agregar comentarios.
 	{field}: “{text}”. {why}	{field}: «{text}». {why}

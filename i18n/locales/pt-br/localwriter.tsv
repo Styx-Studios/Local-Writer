@@ -2144,6 +2144,7 @@
 	Not kept: “{text}” ({field}).	Não foi guardado: “{text}” ({field}).
 	The document is protected: only its editable regions can change.	O documento está protegido: só as regiões editáveis podem mudar.
 	A picture was not pasted: the copy does not have its image.	Uma imagem não foi colada: a cópia não tem o conteúdo dela.
+	A picture of the revised document was left out: its file does not have the image.	Uma imagem do documento revisado ficou de fora: o arquivo dele não tem o conteúdo da imagem.
 	The document is protected and cannot be changed.	O documento está protegido e não pode ser alterado.
 	The document is protected: only comments can be added.	O documento está protegido: só é possível adicionar comentários.
 	{field}: “{text}”. {why}	{field}: “{text}”. {why}

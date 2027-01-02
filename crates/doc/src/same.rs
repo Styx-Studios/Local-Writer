@@ -287,7 +287,13 @@ pub struct Names {
 }
 
 impl Names {
-    /// Put them in `block`.
+    /// What comment `id` is called there, or `id`. Not for [`Names::give`]: where the two
+    /// documents differ, a mark of the one and the same mark of the other can both stay.
+    pub fn comment(&self, id: u32) -> u32 {
+        self.comments.get(&id).copied().unwrap_or(id)
+    }
+
+    /// Put those of the lists in `block`.
     pub fn give(&self, block: &mut Block) {
         let mut names = self;
         walk(block, &mut names);
@@ -297,10 +303,6 @@ impl Names {
 impl Refs for &Names {
     fn list(&mut self, num: &mut u32) {
         *num = self.lists.get(num).copied().unwrap_or(*num);
-    }
-    fn comment(&mut self, id: &mut u32, _start: bool) -> bool {
-        *id = self.comments.get(id).copied().unwrap_or(*id);
-        true
     }
 }
 
@@ -454,6 +456,7 @@ mod tests {
         let mut same = Same::new(&d);
         let names = same.names(&old, &new, &[(1, 2), (2, 1)]);
         assert_eq!(names.lists, BTreeMap::from([(b1, a1), (b2, a2)]), "a third one is new");
+        assert_eq!((names.comment(2), names.comment(3)), (1, 3));
         assert_eq!(names.comments, BTreeMap::from([(2, 1)]));
         let mut b = (*new[1]).clone();
         assert!(!same.blocks(&old[2], &b), "until then they are two lists");
