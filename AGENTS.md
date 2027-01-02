@@ -164,6 +164,7 @@ changing anything:** the rules below are the summary, not the whole.
 - A picture whose bytes are nowhere is left out, and the status bar says so; with nothing else to paste, the selection stays. A comment
   goes to another document only when all the text it is on does (both of its marks, or the one mark of a comment on a point of the text). Headers and footers don't come with a section break, and
   bookmarks go by name. Text alone is `text_in`: `copy_range` looks for all that the text uses.
+- The HTML a copy gives other programs has its pictures, up to 8 MB of them (`copy_html`); `Fragment::to_document` has none.
 
 ## Saving as Markdown (`crates/engine/src/io/pictures.rs`)
 - The text only has paths, so the pictures go in a folder beside it with the file's name (`notes/image1.png` for `notes.md`). Nothing

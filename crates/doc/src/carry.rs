@@ -86,6 +86,11 @@ impl Carried {
         self.media.values().chain(self.passthrough.values())
     }
 
+    /// The bytes of the picture the blocks name by `key`.
+    pub(crate) fn picture(&self, key: &str) -> Option<&Arc<Vec<u8>>> {
+        self.media.get(key)
+    }
+
     /// Take in what `other`, copied from the same document, carries. `false`, taking nothing, when
     /// the two disagree about a name (the document used it for something else in between).
     pub(crate) fn join(&mut self, other: &Carried) -> bool {

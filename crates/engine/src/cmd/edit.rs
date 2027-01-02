@@ -183,12 +183,24 @@ fn copy(s: &mut Session, _: &Value) -> CmdResult {
     Ok(copy_result(s))
 }
 
+/// Most bytes of pictures in the HTML of a copy. In base64 they take a third more: this leaves
+/// room for the text in the largest payload a paste takes ([`super::paste::MAX_PASTE_BYTES`]), and
+/// a few photos don't make every copy move tens of megabytes to the system clipboard.
+const MAX_COPIED_PICTURES: usize = 8 << 20;
+
+/// A copy as HTML, with its pictures up to `pictures` bytes. A picture past that is its description,
+/// and all of them are when the HTML would be over `most`: a paste would take none of it.
+pub(crate) fn copy_html(f: &Fragment, pictures: usize, most: usize) -> String {
+    let html = localwriter_formats::html::export_fragment(&f.to_document_with_pictures(pictures));
+    if html.len() <= most { html } else { localwriter_formats::html::export_fragment(&f.to_document()) }
+}
+
 /// What Copy and Cut return: the clipboard's text, and the copy as HTML (equations as MathML,
 /// #816) for the host to put on the system clipboard too, so other programs keep the formatting;
 /// and for a copy of one equation alone, its MathML (#1297).
 pub(crate) fn copy_result(s: &mut Session) -> Value {
     s.clipboard_html = match &s.clipboard {
-        Some(f) => localwriter_formats::html::export_fragment(&f.to_document()),
+        Some(f) => copy_html(f, MAX_COPIED_PICTURES, super::paste::MAX_PASTE_BYTES),
         None => String::new(),
     };
     let mut r = json!({"text": s.clipboard_text});

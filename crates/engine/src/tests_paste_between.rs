@@ -479,6 +479,53 @@ fn a_picture_without_its_bytes_is_left_out_and_said() {
     assert_eq!(s.status, "A picture was not pasted: the copy does not have its image.");
 }
 
+/// The HTML of a copy, which other programs read, has the pictures in it.
+#[test]
+fn the_html_of_a_copy_has_its_pictures() {
+    for place in ["text", "cell"] {
+        let mut s = Session::new(picture_doc(place, 10));
+        select_all(&mut s);
+        let html = run(&mut s, "edit.copy", json!({}))["html"].as_str().unwrap().to_string();
+        assert!(html.contains("src=\"data:image/png;base64,"), "{place}: {html}");
+        s.set_document(doc_of(vec![Block::Para(plain("B"))]));
+        caret_to_end(&mut s);
+        run(&mut s, "edit.pasteSpecial", json!({"as": "html", "html": html}));
+        assert_eq!(shown(&s.doc), vec![Some(10)], "{place}");
+    }
+}
+
+/// Pictures too big for the clipboard leave their description there: each place one is shown
+/// counts, and so does the text beside them. The rest still goes.
+#[test]
+fn the_html_of_a_copy_has_a_limit() {
+    let described = |key: &str| {
+        let mut o = picture(key);
+        if let InlineObject::Image { alt, .. } = &mut o {
+            *alt = format!("about {key}");
+        }
+        o
+    };
+    let mut d = doc_of(["twice", "small", "twice"].map(|key| Block::Para(with_object("x", described(key), "y"))).to_vec());
+    d.media.insert("twice".into(), Arc::new(vec![1; 300]));
+    d.media.insert("small".into(), Arc::new(vec![2; 300]));
+    let f = d.body_fragment();
+    let html = |pictures, most| {
+        let html = crate::cmd::edit::copy_html(&f, pictures, most);
+        (html.matches("src=\"data:").count(), html.matches("about ").count())
+    };
+    assert_eq!(html(900, usize::MAX), (3, 3));
+    assert_eq!(html(599, usize::MAX), (1, 3), "the one shown twice does not fit, the small one does");
+    assert_eq!(html(299, usize::MAX), (0, 3));
+    assert_eq!(html(900, 900), (0, 3), "more than a paste takes");
+
+    // What Copy does with photos over the limit.
+    d.media.insert("twice".into(), Arc::new(vec![1; 5 << 20]));
+    let mut s = Session::new(d);
+    select_all(&mut s);
+    let html = run(&mut s, "edit.copy", json!({}))["html"].as_str().unwrap().to_string();
+    assert!(html.len() < 2000 && html.matches("src=\"data:").count() == 1, "{} bytes", html.len());
+}
+
 // ---- charts and OLE objects ----
 
 const CHART: &str = "word/charts/chart1.xml";

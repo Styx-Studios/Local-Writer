@@ -44,6 +44,35 @@ impl Fragment {
         d.body = self.blocks.iter().cloned().map(Arc::new).collect();
         d
     }
+    /// [`Self::to_document`] with the pictures in its text, as many as fit in `budget` bytes, for a
+    /// format that holds them in the text itself: one shown twice is written twice, so it counts
+    /// twice. Those that don't fit stay without their bytes.
+    pub fn to_document_with_pictures(&self, budget: usize) -> Document {
+        let (mut keys, mut uses) = (Vec::new(), BTreeMap::new());
+        for b in &self.blocks {
+            each_para(b, 0, &mut |p| {
+                for o in &p.objects {
+                    if let InlineObject::Image { media, .. } = o {
+                        let n = uses.entry(media.as_str()).or_insert(0usize);
+                        if *n == 0 {
+                            keys.push(media.as_str());
+                        }
+                        *n = n.saturating_add(1);
+                    }
+                }
+            });
+        }
+        let mut d = self.to_document();
+        let mut left = budget;
+        for key in keys {
+            let (Some(bytes), Some(n)) = (self.carried.picture(key), uses.get(key)) else { continue };
+            if let Some(rest) = left.checked_sub(bytes.len().saturating_mul(*n)) {
+                left = rest;
+                d.media.insert(key.to_string(), bytes.clone());
+            }
+        }
+        d
+    }
     /// Whether the fragment holds an equation (in tables too), which a copy also puts on the
     /// system clipboard as MathML (#816).
     pub fn has_equation(&self) -> bool {
