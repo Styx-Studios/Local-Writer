@@ -110,7 +110,7 @@ fn walk_para(p: &mut Paragraph, r: &mut dyn Refs) {
 
 /// Every kind of object is listed, so a new one does not build until someone decides what it
 /// names. `false`: the object goes.
-fn object(o: &mut InlineObject, r: &mut dyn Refs, depth: usize) -> bool {
+pub(crate) fn object(o: &mut InlineObject, r: &mut dyn Refs, depth: usize) -> bool {
     match o {
         InlineObject::Image { media, ole, .. } => {
             if ole.as_mut().is_some_and(|e| !r.embedded(e)) {

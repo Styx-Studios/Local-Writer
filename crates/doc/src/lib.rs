@@ -44,6 +44,7 @@ pub mod para;
 pub mod props;
 mod refs;
 pub mod resolve;
+pub mod same;
 pub mod section;
 pub mod smart_art;
 pub mod styles;

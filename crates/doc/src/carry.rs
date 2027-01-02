@@ -8,6 +8,10 @@
 //!
 //! In the document it was copied in ([`Document::is_from_here`]) a fragment goes on naming what is
 //! there: the same list, the same note. Only what is gone since comes back.
+//!
+//! Comparing two documents mixes them paragraph by paragraph, so it goes through a draft: this
+//! document with all of the other brought in ([`Document::draft_with`]). Of the text made there
+//! this document then takes only what it lacks ([`Document::take_draft`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -22,7 +26,7 @@ use crate::numbering::{AbstractNum, Num, Numbering};
 use crate::refs::{Refs, walk};
 use crate::section::SectionProps;
 use crate::styles::Style;
-use crate::{Block, Comment, Document, Part, PartKind, Revision, Source};
+use crate::{Block, Blocks, Comment, Document, Part, PartKind, Revision, Source};
 
 /// Which document this is, for as long as the program runs. Clones keep it: an undo step and a
 /// saved version are the same document at another time. It is not part of the content: never
@@ -183,7 +187,24 @@ struct Take<'a> {
     in_story: bool,
 }
 
-impl Take<'_> {
+impl<'a> Take<'a> {
+    fn new(doc: &'a Document) -> Self {
+        Take {
+            doc,
+            got: Carried::default(),
+            manifest: None,
+            lists: None,
+            abstracts: BTreeSet::new(),
+            styles: Vec::new(),
+            seen_styles: BTreeSet::new(),
+            open_comments: BTreeSet::new(),
+            started: None,
+            answers: None,
+            stories: Vec::new(),
+            in_story: false,
+        }
+    }
+
     fn blocks<'b>(&mut self, blocks: impl Iterator<Item = &'b Block>) {
         for b in blocks {
             // The walk changes what it visits; this one only reads, from a copy.
@@ -338,11 +359,11 @@ impl Refs for Take<'_> {
 }
 
 /// `items` by id, the first of each: the one a lookup in the list finds.
-fn by_id<T>(items: &[T], id: impl Fn(&T) -> u32) -> BTreeMap<u32, &T> {
+pub(crate) fn by_id<T>(items: &[T], id: impl Fn(&T) -> u32) -> BTreeMap<u32, &T> {
     items.iter().rev().map(|x| (id(x), x)).collect()
 }
 
-fn manifest_of(doc: &Document) -> EmbeddedManifest {
+pub(crate) fn manifest_of(doc: &Document) -> EmbeddedManifest {
     doc.passthrough.get(EMBEDDED_PARTS).map(|m| EmbeddedManifest::parse(m)).unwrap_or_default()
 }
 
@@ -421,6 +442,9 @@ struct Settle<'a> {
     boxes: BTreeSet<u32>,
     /// The fragment was copied in this very document.
     here: bool,
+    /// To and from a draft: the text boxes come as the notes do, and a picture without bytes
+    /// goes in (keeping its place) and doesn't come out.
+    draft: bool,
     /// Pictures left out, their bytes nowhere.
     lost: usize,
     media: BTreeMap<String, String>,
@@ -462,7 +486,46 @@ struct Settle<'a> {
     sources: BTreeMap<String, String>,
 }
 
-impl Settle<'_> {
+impl<'a> Settle<'a> {
+    fn new(doc: &'a mut Document, from: &'a Carried, here: bool) -> Self {
+        Settle {
+            list_ids: Ids::new(doc.numbering.nums.iter().map(|n| n.id), 1),
+            abstract_ids: Ids::new(doc.numbering.abstracts.iter().map(|a| a.id), 0),
+            story_ids: Ids::new(doc.parts.keys().copied(), 1),
+            comment_ids: Ids::new(doc.comments.keys().copied(), 1),
+            had_revisions: doc.revisions.len(),
+            doc,
+            from,
+            boxes: BTreeSet::new(),
+            here,
+            draft: false,
+            lost: 0,
+            media: BTreeMap::new(),
+            from_parts: Arc::new(from.passthrough.get(EMBEDDED_PARTS).map(|m| EmbeddedManifest::parse(m)).unwrap_or_default()),
+            parts: None,
+            embedded: BTreeMap::new(),
+            new_parts: false,
+            from_lists: by_id(&from.numbering.nums, |n| n.id),
+            from_abstracts: by_id(&from.numbering.abstracts, |a| a.id),
+            lists: BTreeMap::new(),
+            abstracts: BTreeMap::new(),
+            styles: BTreeMap::new(),
+            added_styles: BTreeSet::new(),
+            new_styles: Vec::new(),
+            stories: BTreeMap::new(),
+            new_stories: Vec::new(),
+            in_story: false,
+            comments: BTreeMap::new(),
+            marks: Vec::new().into_iter(),
+            revisions: BTreeMap::new(),
+            shapes: BTreeMap::new(),
+            next_shape: 0,
+            ranges: BTreeMap::new(),
+            range_ids: None,
+            sources: BTreeMap::new(),
+        }
+    }
+
     /// Whether story `id` of a fragment copied here is one this document still has.
     fn had_story(&self, id: u32, kinds: &[PartKind]) -> bool {
         self.here && self.story_ids.had.contains(&id) && self.doc.parts.get(&id).is_some_and(|p| kinds.contains(&p.kind))
@@ -703,16 +766,24 @@ impl Refs for Settle<'_> {
             key.clone_from(new);
             return true;
         }
-        let Some(bytes) = self.from.media.get(key) else {
-            // Copied without its bytes: the key is another picture's, or nobody's.
-            self.lost += 1;
-            return false;
-        };
-        if !(self.here && self.doc.media.get(key) == Some(bytes)) {
-            let ext = key.rsplit_once('.').map_or("png", |(_, e)| e);
-            let new = self.doc.add_shared_media(bytes.clone(), ext);
-            self.media.insert(std::mem::replace(key, new.clone()), new);
+        let bytes = self.from.media.get(key);
+        if self.here && bytes.is_some() && self.doc.media.get(key) == bytes {
+            return true;
         }
+        let bytes = match bytes {
+            Some(b) if !(self.draft && self.here && b.is_empty()) => b.clone(),
+            // Without them in this document already.
+            None if self.draft && self.here => return true,
+            None if self.draft => Arc::default(),
+            // Copied without its bytes: the key is another picture's, or nobody's.
+            _ => {
+                self.lost += 1;
+                return false;
+            }
+        };
+        let ext = key.rsplit_once('.').map_or("png", |(_, e)| e);
+        let new = self.doc.add_shared_media(bytes, ext);
+        self.media.insert(std::mem::replace(key, new.clone()), new);
         true
     }
     fn embedded(&mut self, source: &mut Arc<Embedded>) -> bool {
@@ -775,6 +846,8 @@ impl Refs for Settle<'_> {
     fn text_box(&mut self, id: &mut Option<u32>) {
         if self.in_story {
             *id = id.and_then(|i| self.bring_story(i, &[PartKind::TextBox]));
+        } else if self.draft {
+            *id = id.and_then(|i| self.story(i, &[PartKind::TextBox]));
         } else {
             // The paste gives the box a new story from the fragment's: never one that came with
             // it, nor one of this document for a box of another.
@@ -913,20 +986,7 @@ impl Document {
 
     /// What `blocks` and the text boxes that go with them use of this document.
     pub(crate) fn used_by(&self, blocks: &[Block], boxes: &BTreeMap<u32, crate::Part>) -> Carried {
-        let mut take = Take {
-            doc: self,
-            got: Carried::default(),
-            manifest: None,
-            lists: None,
-            abstracts: BTreeSet::new(),
-            styles: Vec::new(),
-            seen_styles: BTreeSet::new(),
-            open_comments: BTreeSet::new(),
-            started: None,
-            answers: None,
-            stories: Vec::new(),
-            in_story: false,
-        };
+        let mut take = Take::new(self);
         take.blocks(blocks.iter());
         take.blocks(boxes.values().flat_map(|p| &p.blocks).map(|b| &**b));
         take.finish()
@@ -950,46 +1010,45 @@ impl Document {
         if here && self.has_all(&from) {
             return (frag, 0);
         }
-        let mut settle = Settle {
-            list_ids: Ids::new(self.numbering.nums.iter().map(|n| n.id), 1),
-            abstract_ids: Ids::new(self.numbering.abstracts.iter().map(|a| a.id), 0),
-            story_ids: Ids::new(self.parts.keys().copied(), 1),
-            comment_ids: Ids::new(self.comments.keys().copied(), 1),
-            had_revisions: self.revisions.len(),
-            doc: self,
-            from: &from,
-            boxes: frag.parts.keys().copied().collect(),
-            here,
-            lost: 0,
-            media: BTreeMap::new(),
-            from_parts: Arc::new(from.passthrough.get(EMBEDDED_PARTS).map(|m| EmbeddedManifest::parse(m)).unwrap_or_default()),
-            parts: None,
-            embedded: BTreeMap::new(),
-            new_parts: false,
-            from_lists: by_id(&from.numbering.nums, |n| n.id),
-            from_abstracts: by_id(&from.numbering.abstracts, |a| a.id),
-            lists: BTreeMap::new(),
-            abstracts: BTreeMap::new(),
-            styles: BTreeMap::new(),
-            added_styles: BTreeSet::new(),
-            new_styles: Vec::new(),
-            stories: BTreeMap::new(),
-            new_stories: Vec::new(),
-            in_story: false,
-            comments: BTreeMap::new(),
-            marks: Vec::new().into_iter(),
-            revisions: BTreeMap::new(),
-            shapes: BTreeMap::new(),
-            next_shape: 0,
-            ranges: BTreeMap::new(),
-            range_ids: None,
-            sources: BTreeMap::new(),
-        };
+        let boxes = frag.parts.keys().copied().collect();
+        let mut settle = Settle { boxes, ..Settle::new(self, &from, here) };
         settle.blocks(frag.blocks.iter_mut());
         settle.blocks(frag.parts.values_mut().flat_map(|p| &mut p.blocks).map(Arc::make_mut));
         settle.finish();
         let lost = settle.lost;
         (frag, lost)
+    }
+
+    /// This document with all that the body of `other` uses brought in, and that body in its
+    /// names: one text can be made there out of both. [`Document::take_draft`] brings it here.
+    pub fn draft_with(&self, other: &Document) -> (Document, Blocks) {
+        let mut draft = self.clone();
+        let mut blocks = other.body.clone();
+        let mut take = Take { in_story: true, ..Take::new(other) };
+        take.blocks(blocks.iter().map(|b| &**b));
+        let from = take.finish();
+        let mut settle = Settle { draft: true, ..Settle::new(&mut draft, &from, false) };
+        settle.blocks(blocks.iter_mut().map(Arc::make_mut));
+        settle.finish();
+        (draft, blocks)
+    }
+
+    /// Take `body`, made in `draft` (see [`Document::draft_with`]), as this document's: what it
+    /// uses and this document lacks is brought, and the rest of the draft stays behind. Returns
+    /// how many pictures of the other document were left out because they have no bytes.
+    pub fn take_draft(&mut self, draft: &Document, mut body: Blocks) -> usize {
+        // The blocks that are this document's own name what is here already.
+        let ours: BTreeSet<*const Block> = self.body.iter().map(Arc::as_ptr).collect();
+        let new: Vec<&mut Arc<Block>> = body.iter_mut().filter(|b| !ours.contains(&Arc::as_ptr(b))).collect();
+        let mut take = Take { in_story: true, ..Take::new(draft) };
+        take.blocks(new.iter().map(|b| &***b));
+        let from = take.finish();
+        let mut settle = Settle { draft: true, ..Settle::new(self, &from, true) };
+        settle.blocks(new.into_iter().map(Arc::make_mut));
+        settle.finish();
+        let lost = settle.lost;
+        self.body = body;
+        lost
     }
 
     /// Whether everything a fragment copied here carries is still here.
