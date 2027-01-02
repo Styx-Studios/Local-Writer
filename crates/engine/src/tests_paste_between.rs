@@ -1336,6 +1336,45 @@ fn part_of_a_comment_does_not_take_it_along() {
     assert_eq!((marks(&s.doc), comments_shown(&s.doc)), (2, vec![("Ann said".to_string(), None)]));
 }
 
+/// A comment on a point of the text (`w:commentReference` alone, as other programs write it) has
+/// one mark, and the copy with it has the whole comment.
+#[test]
+fn a_comment_on_a_point_goes_with_the_copy() {
+    let point = |author: &str| {
+        let mut d = comment_doc(author);
+        d.body = vec![para_block(with_object("before", InlineObject::CommentEnd { id: 1 }, "after"))];
+        d
+    };
+    let said = |d: &Document| -> Vec<String> {
+        objects(d, StoryRef::Body)
+            .iter()
+            .filter_map(|o| match o {
+                InlineObject::CommentEnd { id } => d.comments.get(id).map(|c| d.plain_text(StoryRef::Part(c.part)).trim().to_string()),
+                _ => None,
+            })
+            .collect()
+    };
+    let s = paste_into(point("Ann"), doc_of(vec![Block::Para(plain("B"))]));
+    assert_eq!((said(&s.doc), s.doc.comments.len()), (vec!["Ann 1".to_string()], 2), "with its reply");
+    assert_eq!(said(&reopened(&s.doc)), ["Ann 1"]);
+    for theirs in [point("Bob"), comment_doc("Bob")] {
+        let s = paste_into(point("Ann"), theirs);
+        assert_eq!((said(&s.doc), s.doc.comments.len()), (vec!["Bob 1".to_string(), "Ann 1".to_string()], 4));
+    }
+
+    // Two documents in one Spike.
+    let mut s = Session::new(point("Ann"));
+    select_all(&mut s);
+    run(&mut s, "edit.spike", json!({}));
+    s.set_document(point("Bob"));
+    select_all(&mut s);
+    run(&mut s, "edit.spike", json!({}));
+    s.set_document(doc_of(vec![Block::Para(plain("B"))]));
+    caret_to_end(&mut s);
+    run(&mut s, "edit.insertSpike", json!({}));
+    assert_eq!((said(&s.doc), s.doc.comments.len()), (vec!["Ann 1".to_string(), "Bob 1".to_string()], 4));
+}
+
 /// Only pictures without bytes: nothing goes in, and what was selected stays.
 #[test]
 fn a_paste_with_nothing_left_keeps_the_selection() {

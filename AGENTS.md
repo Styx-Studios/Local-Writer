@@ -162,7 +162,7 @@ changing anything:** the rules below are the summary, not the whole.
   document as it was before the paste (`Ids::had`), and a comment or a tracked change is the same one only with the same author and date: Undo
   frees numbers, and the next thing takes them.
 - A picture whose bytes are nowhere is left out, and the status bar says so; with nothing else to paste, the selection stays. A comment
-  goes to another document only when all the text it is on does (both of its marks). Headers and footers don't come with a section break, and
+  goes to another document only when all the text it is on does (both of its marks, or the one mark of a comment on a point of the text). Headers and footers don't come with a section break, and
   bookmarks go by name. Text alone is `text_in`: `copy_range` looks for all that the text uses.
 
 ## Saving as Markdown (`crates/engine/src/io/pictures.rs`)

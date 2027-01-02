@@ -62,6 +62,10 @@ pub struct Carried {
     parts: BTreeMap<u32, Part>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     comments: BTreeMap<u32, Comment>,
+    /// The comments on a point of the text: in their document only the mark where a comment ends
+    /// names them (`w:commentReference` without a `w:commentRangeStart`).
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    points: BTreeSet<u32>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     revisions: BTreeMap<u32, Revision>,
     /// The drawing ids of the shapes copied: the ones connectors can stay glued to.
@@ -89,7 +93,7 @@ impl Carried {
             b.iter().all(|(k, v)| a.get(k).is_none_or(|x| x == v))
         }
         // Every field is listed, so a new one does not build until it is joined here too.
-        let Carried { media, passthrough, numbering, styles, parts, comments, revisions, shapes, sources } = other;
+        let Carried { media, passthrough, numbering, styles, parts, comments, points, revisions, shapes, sources } = other;
         let manifest = |c: &Carried| c.passthrough.get(EMBEDDED_PARTS).map(|m| EmbeddedManifest::parse(m)).unwrap_or_default().parts;
         let (mut ours, theirs) = (manifest(self), manifest(other));
         let mut kept = passthrough.clone();
@@ -121,6 +125,7 @@ impl Carried {
         self.styles.extend(styles.clone());
         self.parts.extend(parts.clone());
         self.comments.extend(comments.clone());
+        self.points.extend(points);
         self.revisions.extend(revisions.clone());
         self.shapes.extend(shapes);
         let new: Vec<Source> = sources.iter().filter(|s| self.sources.iter().all(|x| x.tag != s.tag)).cloned().collect();
@@ -163,6 +168,8 @@ struct Take<'a> {
     seen_styles: BTreeSet<String>,
     /// The comments whose text has started and not ended yet.
     open_comments: BTreeSet<u32>,
+    /// The comments whose text starts somewhere in the document, once an end comes up alone.
+    started: Option<BTreeSet<u32>>,
     /// The answers to each comment.
     answers: Option<BTreeMap<u32, Vec<u32>>>,
     /// Stories taken whose blocks are still to be read.
@@ -264,16 +271,20 @@ impl Refs for Take<'_> {
         }
     }
     /// A comment comes when all the text it is on does, with its thread: what it answers and what
-    /// answers it. Copying a word of that text is not copying what was said about it.
+    /// answers it. Copying a word of that text is not copying what was said about it. One on a
+    /// point of the text has its end alone, and that is all of it.
     fn comment(&mut self, id: &mut u32, start: bool) -> bool {
         if start {
             self.open_comments.insert(*id);
             return true;
         }
-        if !self.open_comments.remove(id) {
-            return true;
-        }
         let doc = self.doc;
+        if !self.open_comments.remove(id) {
+            if self.started.get_or_insert_with(|| doc.started_comments()).contains(id) {
+                return true;
+            }
+            self.got.points.insert(*id);
+        }
         let mut todo = vec![*id];
         while let Some(id) = todo.pop() {
             if self.got.comments.contains_key(&id) {
@@ -765,10 +776,11 @@ impl Refs for Settle<'_> {
             *id = id.filter(|i| self.boxes.contains(i) || self.had_story(*i, &[PartKind::TextBox]));
         }
     }
-    fn comment(&mut self, id: &mut u32, _start: bool) -> bool {
+    fn comment(&mut self, id: &mut u32, start: bool) -> bool {
         // From another document only a whole comment comes: not a mark without its other end, nor
         // one the Spike took with part of a text it also has whole.
-        if !self.marks.next().unwrap_or(false) && !self.here {
+        let whole = self.marks.next().unwrap_or(false) || (!start && self.from.points.contains(id));
+        if !whole && !self.here {
             return false;
         }
         match self.comment_for(*id) {
@@ -905,6 +917,7 @@ impl Document {
             styles: Vec::new(),
             seen_styles: BTreeSet::new(),
             open_comments: BTreeSet::new(),
+            started: None,
             answers: None,
             stories: Vec::new(),
             in_story: false,
@@ -1007,6 +1020,20 @@ impl Document {
         frag.blocks.iter_mut().filter(|b| draws(b)).for_each(|b| walk(b, &mut blank));
         frag.parts.values_mut().flat_map(|p| &mut p.blocks).filter(|b| draws(b)).for_each(|b| walk(Arc::make_mut(b), &mut blank));
         blank.1
+    }
+
+    /// The comments with a mark where their text starts, in any story.
+    fn started_comments(&self) -> BTreeSet<u32> {
+        let mut out = BTreeSet::new();
+        for b in self.body.iter().chain(self.parts.values().flat_map(|p| &p.blocks)) {
+            crate::edit::each_para(b, 0, &mut |p| {
+                out.extend(p.objects.iter().filter_map(|o| match o {
+                    crate::InlineObject::CommentStart { id } => Some(*id),
+                    _ => None,
+                }));
+            });
+        }
+        out
     }
 
     /// The ids the editable ranges use, in every story.
