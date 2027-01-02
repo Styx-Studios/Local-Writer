@@ -37,6 +37,7 @@ pub struct Same<'a> {
     seen: BTreeMap<String, Vec<(Value, u32)>>,
     count: u32,
     // The numbers of what has been looked at, by its name.
+    pictures: BTreeMap<String, usize>,
     stories: BTreeMap<u32, u32>,
     parts: BTreeMap<String, u32>,
     lists: BTreeMap<u32, u32>,
@@ -56,6 +57,7 @@ impl<'a> Same<'a> {
             bytes: BTreeMap::new(),
             seen: BTreeMap::new(),
             count: 0,
+            pictures: BTreeMap::new(),
             stories: BTreeMap::new(),
             parts: BTreeMap::new(),
             lists: BTreeMap::new(),
@@ -65,7 +67,8 @@ impl<'a> Same<'a> {
         }
     }
 
-    /// Whether the two are the same through and through, formatting included. Two lists that look
+    /// Whether the two are the same through and through, formatting included, but for a [`HAIR`]
+    /// in their measures and for which fields show their codes. Two lists that look
     /// alike are still two (see [`Same::names`]). Headers and footers are not looked at.
     pub fn blocks(&mut self, a: &Block, b: &Block) -> bool {
         let mut bare = |b: &Block| {
@@ -73,7 +76,8 @@ impl<'a> Same<'a> {
             walk(&mut b, self);
             b
         };
-        bare(a) == bare(b) && Named::of([a]).lists == Named::of([b]).lists
+        let (x, y) = (bare(a), bare(b));
+        (x == y || close(&value(&x), &value(&y))) && Named::of([a]).lists == Named::of([b]).lists
     }
 
     /// The number of what `o` shows, its size and place included.
@@ -229,7 +233,13 @@ impl<'a> Same<'a> {
 impl Refs for Same<'_> {
     fn media(&mut self, key: &mut String) -> bool {
         let doc = self.doc;
-        let n = doc.media.get(key.as_str()).filter(|b| !b.is_empty()).map(|b| self.blob(b));
+        let known = self.pictures.get(key.as_str()).copied();
+        // Its bytes are looked at once, however many times it is shown.
+        let n = known.or_else(|| {
+            let n = self.blob(doc.media.get(key.as_str()).filter(|b| !b.is_empty())?);
+            self.pictures.insert(key.clone(), n);
+            Some(n)
+        });
         *key = n.map(|n| n.to_string()).unwrap_or_default();
         true
     }
@@ -276,6 +286,9 @@ impl Refs for Same<'_> {
     }
     fn editable_range(&mut self, id: &mut u32) {
         *id = 0;
+    }
+    fn shows_code(&mut self, on: &mut bool) {
+        *on = false;
     }
 }
 
@@ -414,6 +427,24 @@ mod tests {
         assert_ne!(n("a.png", 20.0), n("c.png", 20.0));
         assert_eq!(n("blank.png", 20.0), n("nowhere.png", 20.0));
         assert_ne!(n("a.png", 20.0), n("blank.png", 20.0));
+    }
+
+    /// The measures of a whole block differ by a hair too, and a field shows its code on the
+    /// screen alone.
+    #[test]
+    fn a_block_is_the_same_but_for_a_hair_and_the_view() {
+        let d = Document::new();
+        let block = |before: f32, code: bool| {
+            let mut p =
+                holding(InlineObject::Field { instr: "PAGE".into(), result: "1".into(), locked: false, dirty: false, code, form: String::new() });
+            p.props.space_before = Some(before);
+            Block::Para(p)
+        };
+        let mut same = Same::new(&d);
+        assert!(same.blocks(&block(6.0, false), &block(6.0001, true)));
+        assert!(!same.blocks(&block(6.0, false), &block(6.5, false)));
+        let field = |b: Block| b.as_para().unwrap().objects[0].clone();
+        assert_eq!(same.object(&field(block(6.0, false))), same.object(&field(block(6.0, true))));
     }
 
     #[test]

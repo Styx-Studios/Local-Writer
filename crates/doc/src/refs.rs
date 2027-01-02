@@ -52,6 +52,8 @@ pub(crate) trait Refs {
     fn editable_range(&mut self, _id: &mut u32) {}
     /// A field code (`CITATION` names a `Document::sources` tag).
     fn field(&mut self, _instr: &mut String) {}
+    /// Whether a field shows its code: how it is seen here, not part of the document.
+    fn shows_code(&mut self, _on: &mut bool) {}
 }
 
 /// Show `r` everything `block` names, the tables' cells included. What text boxes and notes hold
@@ -161,7 +163,12 @@ pub(crate) fn object(o: &mut InlineObject, r: &mut dyn Refs, depth: usize) -> bo
             r.editable_range(id);
             true
         }
-        InlineObject::Field { instr, .. } | InlineObject::FieldStart { instr, .. } => {
+        InlineObject::Field { instr, code, .. } => {
+            r.field(instr);
+            r.shows_code(code);
+            true
+        }
+        InlineObject::FieldStart { instr, .. } => {
             r.field(instr);
             true
         }
