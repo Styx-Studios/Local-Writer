@@ -360,7 +360,16 @@ impl Writer<'_> {
             }
             match piece {
                 Piece::Obj(o, _) => {
+                    // The end of a bookmark or a comment that comes or goes with a change says so,
+                    // as text does: resolved after opening the file, it leaves nothing behind.
+                    let tracked = o.is_range_mark();
+                    if tracked {
+                        self.rev_open(w, props);
+                    }
                     self.object(w, o, props, rels, depth);
+                    if tracked {
+                        self.rev_close(w, props);
+                    }
                     i += 1;
                 }
                 _ => {

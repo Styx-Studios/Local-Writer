@@ -775,6 +775,18 @@ impl InlineObject {
             _ => None,
         }
     }
+    /// One end of a range over the text that is no part of it: a bookmark, a comment, an editable range.
+    pub fn is_range_mark(&self) -> bool {
+        matches!(
+            self,
+            InlineObject::BookmarkStart { .. }
+                | InlineObject::BookmarkEnd { .. }
+                | InlineObject::CommentStart { .. }
+                | InlineObject::CommentEnd { .. }
+                | InlineObject::PermStart { .. }
+                | InlineObject::PermEnd { .. }
+        )
+    }
     /// Zero-width markers don't take part in layout.
     pub fn is_marker(&self) -> bool {
         matches!(
@@ -932,6 +944,17 @@ impl Paragraph {
     }
     pub fn is_empty(&self) -> bool {
         self.text.is_empty()
+    }
+    /// Whether nothing is left of the text once what `goes` says does, but perhaps ends of ranges
+    /// ([`InlineObject::is_range_mark`]).
+    pub fn left_empty(&self, goes: impl Fn(&CharProps) -> bool) -> bool {
+        let mut objects = self.objects.iter();
+        self.run_ranges().all(|(r, c)| {
+            self.text.get(r).unwrap_or_default().chars().all(|ch| {
+                let object = if ch == OBJ { objects.next() } else { None };
+                goes(c) || object.is_some_and(InlineObject::is_range_mark)
+            })
+        })
     }
     /// The text with objects removed or replaced by their text (fields → result).
     pub fn plain_text(&self) -> String {

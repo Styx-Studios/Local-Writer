@@ -567,7 +567,7 @@ impl Merge<'_> {
         let goes = |c: &CharProps| if deleted { c.del.is_some() } else { c.ins.is_some() };
         // When nothing stays in that paragraph, it goes and the last one is left in its place,
         // which then has to look like it.
-        let end = before.runs.iter().all(|r| goes(&r.props)).then(|| {
+        let end = before.left_empty(goes).then(|| {
             let mut end = Paragraph { props: before.props.clone(), mark: before.mark.clone(), ..Paragraph::new() };
             fmt_revisions::resolve_para(&mut end.props, deleted);
             fmt_revisions::resolve_char(&mut end.mark, deleted);

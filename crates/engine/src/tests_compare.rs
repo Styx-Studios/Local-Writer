@@ -398,6 +398,51 @@ fn a_new_section_break_keeps_the_headers() {
     assert_eq!((shape(&rejected), shown(&rejected)), (shape(&a), shown(&a)));
 }
 
+/// A paragraph that goes leaves the next one as it is, whatever marks a bookmark or a comment has
+/// in it: those that a change took go with it, also after saving, and the others pass on.
+#[test]
+fn a_paragraph_with_only_marks_left_goes() {
+    let mark = |start: bool| match start {
+        true => InlineObject::BookmarkStart { name: "X".into() },
+        false => InlineObject::BookmarkEnd { name: "X".into() },
+    };
+    let of = |text: &str, style: &str, marks: &[bool]| {
+        let mut p = plain(text).styled(style);
+        for (at, start) in marks.iter().enumerate() {
+            let off = if at == 0 { 0 } else { p.len() };
+            p.insert_object(off, mark(*start), &CharProps::default()).unwrap();
+        }
+        Block::Para(p)
+    };
+    let end = || of("End", "Quote", &[]);
+    let (a, b) =
+        (doc_of(vec![of("Intro", "Normal", &[]), of("Title", "Heading1", &[true, false]), end()]), doc_of(vec![of("Intro", "Normal", &[]), end()]));
+    for (x, y) in [(&a, &b), (&b, &a)] {
+        let [accepted, rejected] = both_ways(&reopened(&compared(x, y).0.doc));
+        assert_eq!((shape(&accepted), shape(&rejected)), (shape(&reopened(y)), shape(&reopened(x))));
+    }
+    // At the end of the text, where the last paragraph stays in the place of the one that goes.
+    let a = doc_of(vec![of("Title", "Heading1", &[true, false]), end()]);
+    let [accepted, rejected] = both_ways(&compared(&a, &doc_of(vec![of("", "Heading2", &[])])).0.doc);
+    let words = |d: &Document| paras(d).iter().map(|p| (p.plain_text(), p.props.style.clone())).collect::<Vec<_>>();
+    assert_eq!(words(&accepted), vec![(String::new(), Some("Heading2".to_string()))]);
+    assert_eq!(shape(&rejected), shape(&a));
+    // No change says that the bookmark goes: it goes on in the next paragraph.
+    let mut d = doc_of(vec![of("Title", "Heading1", &[true]), of("End", "Quote", &[])]);
+    d.revisions.push(Revision::new(RevisionKind::Delete, "Ann", ""));
+    if let Block::Para(p) = Arc::make_mut(&mut d.body[0]) {
+        p.format(3, p.len(), &|c| c.del = Some(0)).unwrap();
+        p.mark.del = Some(0);
+    }
+    for command in ["review.acceptAll", "review.accept"] {
+        let mut s = Session::new(d.clone());
+        s.sel = Selection { anchor: Pos::body(0, 0), focus: Pos::body(1, 0) };
+        run(&mut s, command, json!({}));
+        assert_eq!(shape(&s.doc), vec![("\u{FFFC}End".to_string(), Some("Quote".to_string()), false)], "{command}");
+        assert_eq!(paras(&s.doc)[0].objects, vec![mark(true)], "{command}");
+    }
+}
+
 /// The bookmark of a text that both documents have, in paragraphs that don't go together: one is
 /// left either way, where that document has it. What refers to it shows the first.
 #[test]

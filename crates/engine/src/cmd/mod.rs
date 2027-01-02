@@ -236,16 +236,26 @@ pub fn join_next_para(s: &mut Session, story: StoryRef, path: &localwriter_doc::
 
 /// Remove the paragraph at `path` when it is empty and another paragraph follows in the same
 /// container: the next paragraph keeps its own properties. A section break on it goes too, its
-/// section joining the following one. Returns `false`, changing nothing, otherwise.
+/// section joining the following one. The ends of bookmarks, comments and editable ranges that no
+/// change took are not text: they pass to the next paragraph. Returns `false`, changing nothing,
+/// otherwise.
 pub fn remove_empty_para(s: &mut Session, story: StoryRef, path: &localwriter_doc::Path) -> Result<bool, CmdError> {
-    let empty = s.doc.para(story, path).is_some_and(|p| p.is_empty());
-    if !empty || !has_next_para(s, story, path) {
+    let Some(p) = s.doc.para(story, path).filter(|p| p.left_empty(|_| false)) else { return Ok(false) };
+    let marks = p.objects.clone();
+    if !has_next_para(s, story, path) {
         return Ok(false);
     }
     if story == StoryRef::Body && path.0.len() == 1 {
         s.doc.remove_section_break(path.last());
     }
     s.doc.remove_block(story, path)?;
+    if !marks.is_empty() {
+        let next = s.doc.para_mut(story, path)?;
+        let props = CharProps { link: None, ins: None, del: None, fmt_change: None, ..next.props_at(0).clone() };
+        for o in marks.into_iter().rev() {
+            next.insert_object(0, o, &props)?;
+        }
+    }
     Ok(true)
 }
 
