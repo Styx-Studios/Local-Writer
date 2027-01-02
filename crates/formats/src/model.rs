@@ -1162,6 +1162,34 @@ fn media_ext(key: &str, data: &[u8]) -> String {
     }
 }
 
+/// The bytes of a picture as it is shown, and their extension. These formats have no crop: one is
+/// made in the pixels, so what was cropped away doesn't go out with the file or the copy. `None`
+/// when the picture can't be read for it (a metafile, one too large): then only its description goes.
+fn shown_part(key: &str, data: &Arc<Vec<u8>>, crop: [f32; 4]) -> Option<(Arc<Vec<u8>>, String)> {
+    let [left, top, right, bottom] = crop.map(|v| if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.0 });
+    if [left, top, right, bottom].iter().all(|v| *v <= 0.0) {
+        return Some((data.clone(), media_ext(key, data)));
+    }
+    let img = decode_bounded(data)?;
+    // Whole pixels inside the crop, one at least. The hair is what a fraction is off by.
+    let span = |from: f32, to: f32, size: u32| {
+        let a = ((from * size as f32 - 0.01).ceil().max(0.0) as u32).min(size.saturating_sub(1));
+        let b = (((1.0 - to) * size as f32 + 0.01).floor() as u32).min(size);
+        (a, b.saturating_sub(a).max(1))
+    };
+    let ((x, w), (y, h)) = (span(left, right, img.width()), span(top, bottom, img.height()));
+    let img = img.crop_imm(x, y, w, h);
+    // A photo stays a JPEG: as a PNG it would be several times its size.
+    let photo = matches!(image::guess_format(data), Ok(image::ImageFormat::Jpeg));
+    let (mut out, ext) = (std::io::Cursor::new(Vec::new()), if photo { "jpeg" } else { "png" });
+    if photo {
+        img.write_with_encoder(image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 92)).ok()?;
+    } else {
+        img.write_to(&mut out, image::ImageFormat::Png).ok()?;
+    }
+    Some((Arc::new(out.into_inner()), ext.to_string()))
+}
+
 /// A document paragraph as flow paragraphs: a page break character inside the text ends the
 /// paragraph, and the text after it starts a new one that carries `page_break`.
 pub fn flow_paras(doc: &Document, p: &Paragraph) -> Vec<Para> {
@@ -1264,23 +1292,17 @@ fn flow_paras_in(doc: &Document, p: &Paragraph, keep: Keep) -> Vec<Para> {
                 continue;
             }
             match obj {
-                Some(o @ InlineObject::Image { media, w, h, alt, .. }) => {
+                Some(o @ InlineObject::Image { media, w, h, alt, crop, .. }) => {
                     if !buf.is_empty() {
                         out.push_text(&std::mem::take(&mut buf), &f);
                     }
                     // A picture marked decorative keeps its description in the document, but
                     // exports with none (`alt=""`), so screen readers skip it.
                     let alt = if o.is_decorative() { "" } else { alt.as_str() };
-                    match doc.media.get(media) {
-                        Some(data) => out.inlines.push(Inline::Image(Img {
-                            data: data.clone(),
-                            ext: media_ext(media, data),
-                            w: *w,
-                            h: *h,
-                            alt: alt.to_string(),
-                            link: None,
-                            href: f.link.clone(),
-                        })),
+                    match doc.media.get(media).and_then(|data| shown_part(media, data, *crop)) {
+                        Some((data, ext)) => {
+                            out.inlines.push(Inline::Image(Img { data, ext, w: *w, h: *h, alt: alt.to_string(), link: None, href: f.link.clone() }))
+                        }
                         None if !alt.is_empty() => buf.push_str(alt),
                         None => {}
                     }

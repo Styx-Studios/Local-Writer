@@ -701,6 +701,39 @@ fn decorative_picture_exports_with_empty_alt_text() {
     assert!(md.contains("![](") && !md.contains("Blue bar"), "{md}");
 }
 
+/// These formats have no crop: the file has the pixels shown and not the others, whichever way the
+/// picture is encoded; the whole picture goes as it is.
+#[test]
+fn a_cropped_picture_exports_what_it_shows() {
+    let photo = {
+        let mut out = std::io::Cursor::new(Vec::new());
+        let halves = image::RgbImage::from_fn(64, 32, |x, _| image::Rgb(if x < 32 { [250, 0, 0] } else { [0, 0, 250] }));
+        image::DynamicImage::ImageRgb8(halves).write_to(&mut out, image::ImageFormat::Jpeg).unwrap();
+        out.into_inner()
+    };
+    let exported = |ext: &str, data: &[u8], crop: [f32; 4]| -> Vec<u8> {
+        let mut d = Document::new();
+        let media = d.add_media(data.to_vec(), "png");
+        let pic = InlineObject::Image { media, w: 40.0, h: 20.0, alt: "bar".into(), float: Default::default(), crop, ole: None };
+        let mut p = Paragraph::with_text("x", CharProps::default());
+        p.insert_object(1, pic, &CharProps::default()).unwrap();
+        d.body = vec![para_block(p)];
+        let back = import(ext, &export(ext, &d).unwrap().unwrap()).unwrap().unwrap();
+        back.media.values().next().map(|b| b.to_vec()).unwrap_or_default()
+    };
+    for ext in ["html", "odt"] {
+        assert_eq!(exported(ext, &png(), [0.0; 4]), png(), "{ext}");
+        let part = image::load_from_memory(&exported(ext, &png(), [0.25, 0.5, 0.25, 0.0])).unwrap().into_rgba8();
+        assert_eq!(part.dimensions(), (4, 2), "{ext}");
+        assert_eq!(part.pixels().take(4).map(|p| p.0[0]).collect::<Vec<_>>(), [60, 90, 120, 150], "{ext}");
+        let part = exported(ext, &photo, [0.5, 0.0, 0.0, 0.0]);
+        assert_eq!(image::guess_format(&part).unwrap(), image::ImageFormat::Jpeg, "{ext}");
+        let part = image::load_from_memory(&part).unwrap().into_rgb8();
+        assert!(part.dimensions() == (32, 32) && part.pixels().all(|p| p.0[0] < 60 && p.0[2] > 190), "{ext}");
+        assert!(exported(ext, b"\x01\x00\x00\x00 a metafile", [0.5, 0.0, 0.0, 0.0]).is_empty(), "{ext}: only the description");
+    }
+}
+
 /// Hostile Markdown and HTML that rescanned the rest of the text from every `[`, `![`, `<` or `&`
 /// took quadratic time: a few hundred KB froze the importer for tens of seconds.
 #[test]
