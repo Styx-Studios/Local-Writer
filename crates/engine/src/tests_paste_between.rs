@@ -1138,6 +1138,40 @@ fn two_of_a_kind_come_back_as_two() {
     }
 }
 
+/// An answer has no mark of its own in the text: deleted with what it answers, it comes back with
+/// it, under whatever number is free by then.
+#[test]
+fn an_answer_without_a_mark_comes_back_with_its_comment() {
+    for number_taken in [false, true] {
+        let mut s = Session::new(comment_doc("Ann"));
+        s.doc.body.push(para_block(plain("")));
+        select_all(&mut s);
+        run(&mut s, "edit.copy", json!({}));
+        s.doc.comments.clear();
+        s.doc.parts.clear();
+        s.doc.body = vec![para_block(plain(""))];
+        if number_taken {
+            commented(&mut s.doc, 2, None, "Bob");
+            s.doc.body.push(para_block(plain("")));
+        }
+        caret_to_end(&mut s);
+        run(&mut s, "edit.paste", json!({}));
+        let root = objects(&s.doc, StoryRef::Body)
+            .into_iter()
+            .filter_map(|o| match o {
+                InlineObject::CommentStart { id } => Some(id),
+                _ => None,
+            })
+            .next_back()
+            .unwrap();
+        let text = |c: &Comment| s.doc.plain_text(StoryRef::Part(c.part));
+        assert_eq!(text(&s.doc.comments[&root]), "Ann 1", "number taken: {number_taken}");
+        let answers: Vec<String> = s.doc.comments.values().filter(|c| c.parent == Some(root)).map(text).collect();
+        assert_eq!(answers, ["Ann 2"], "number taken: {number_taken}");
+        assert_eq!(s.doc.comments.len(), if number_taken { 3 } else { 2 });
+    }
+}
+
 /// What was named and never there isn't found in something that came back: a picture with no
 /// bytes, the mark of a note or comment without one, a header taken out.
 #[test]
