@@ -9850,20 +9850,41 @@ fn a_repeated_comparison_is_still_an_edit() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// A rejected comparison leaves the current document and its snapshots together.
-#[test]
-fn a_rejected_comparison_keeps_the_current_versions() {
+/// A document of `free` and then `locked`, where only `free` may be edited once it is protected.
+fn partly_editable(free: &str, locked: &str) -> Session {
     use localwriter_doc::{CharProps, InlineObject};
 
-    let mut s = Session::new(localwriter_doc::Document::from_text("Editable. Locked."));
-    s.path = Some(std::path::PathBuf::from("original.docx"));
-    s.file_name = Some("original.docx".into());
-    s.run("file.versions", &json!({"save": "snapshot"})).unwrap();
-    // Only "Editable." may be edited: a comparison keeps that range, so one all inside it is allowed.
-    let end = localwriter_doc::Pos::body(0, "Editable.".len());
+    let mut s = Session::new(localwriter_doc::Document::from_text(&format!("{free}{locked}")));
+    let end = localwriter_doc::Pos::body(0, free.len());
     s.doc.insert_object(&end, InlineObject::PermEnd { id: 1 }, &CharProps::default()).unwrap();
     let start = s.doc.start_of(StoryRef::Body);
     s.doc.insert_object(&start, InlineObject::PermStart { id: 1, group: String::new(), editor: s.author.clone() }, &CharProps::default()).unwrap();
+    s
+}
+
+/// A comparison that only changes what may be edited is allowed in a protected document.
+#[test]
+fn a_comparison_inside_the_editable_range_is_allowed() {
+    let mut s = partly_editable("Editable text here.", " Locked.");
+    s.run("review.restrict", &json!({"mode": "readOnly"})).unwrap();
+    s.run("review.compare", &json!({"text": "Editable words here. Locked."})).unwrap();
+    let p = s.doc.body[0].as_para().unwrap();
+    let of = |ins: bool, del: bool| -> String {
+        let runs = p.run_ranges().filter(|(_, c)| (c.ins.is_some(), c.del.is_some()) == (ins, del));
+        runs.map(|(r, _)| p.text[r].replace(localwriter_doc::para::OBJ, "")).collect()
+    };
+    assert_eq!((of(false, true).trim(), of(true, false).trim()), ("text", "words"));
+    assert!(of(false, false).ends_with("here. Locked."), "{:?}", p.text);
+    assert_eq!(s.doc.perm_ranges().len(), 1, "the range is still there");
+}
+
+/// A rejected comparison leaves the current document and its snapshots together.
+#[test]
+fn a_rejected_comparison_keeps_the_current_versions() {
+    let mut s = partly_editable("Editable.", " Locked.");
+    s.path = Some(std::path::PathBuf::from("original.docx"));
+    s.file_name = Some("original.docx".into());
+    s.run("file.versions", &json!({"save": "snapshot"})).unwrap();
     s.run("review.restrict", &json!({"mode": "readOnly"})).unwrap();
     let before = s.doc.clone();
 

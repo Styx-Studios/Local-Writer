@@ -3118,6 +3118,36 @@ mod tests {
         assert!(imgs[0].data.as_slice() == png.as_slice());
     }
 
+    /// Other programs write the sides of a crop with spaces between them, or `auto` for none.
+    #[test]
+    fn a_crop_from_another_program_is_read() {
+        // 48 by 24 points at 96 dpi.
+        let mut png = Cursor::new(Vec::new());
+        image::DynamicImage::new_rgb8(64, 32).write_to(&mut png, image::ImageFormat::Png).unwrap();
+        let png = png.into_inner();
+        let cases: [(&str, [f32; 4]); 4] = [
+            ("rect(6pt 12pt 3pt 24pt)", [0.5, 0.25, 0.25, 0.125]),
+            ("rect(auto, 12pt, auto, 24pt)", [0.5, 0.0, 0.25, 0.0]),
+            ("rect(auto 12pt auto 24pt)", [0.5, 0.0, 0.25, 0.0]),
+            ("auto", [0.0; 4]),
+        ];
+        for (clip, want) in cases {
+            let style = format!(r#"<style:style style:name="fr1" style:family="graphic"><style:graphic-properties fo:clip="{clip}"/></style:style>"#);
+            let frame =
+                r#"<draw:frame draw:style-name="fr1" svg:width="1in" svg:height="1in"><draw:image xlink:href="Pictures/a.png"/></draw:frame>"#;
+            let content = format!(
+                r#"<office:document-content {NS_T}><office:automatic-styles>{style}</office:automatic-styles><office:body><office:text><text:p>{frame}</text:p></office:text></office:body></office:document-content>"#
+            );
+            let flow = parse(&zip_of(&[("content.xml", content.as_bytes()), ("Pictures/a.png", &png)])).unwrap();
+            let crops: Vec<[f32; 4]> = paras(&flow)
+                .into_iter()
+                .flat_map(|p| &p.inlines)
+                .filter_map(|i| if let Inline::Image(img) = i { Some(img.crop) } else { None })
+                .collect();
+            assert_eq!(crops, [want], "{clip}");
+        }
+    }
+
     const NS_T: &str = r#"xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0""#;
 
     /// A package with `content.xml` and, when given, `styles.xml`.
