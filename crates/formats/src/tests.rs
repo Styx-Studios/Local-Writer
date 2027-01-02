@@ -701,37 +701,101 @@ fn decorative_picture_exports_with_empty_alt_text() {
     assert!(md.contains("![](") && !md.contains("Blue bar"), "{md}");
 }
 
-/// These formats have no crop: the file has the pixels shown and not the others, whichever way the
-/// picture is encoded; the whole picture goes as it is.
+/// A photo, its left half red and its right half blue.
+fn photo() -> Vec<u8> {
+    let mut out = std::io::Cursor::new(Vec::new());
+    let halves = image::RgbImage::from_fn(64, 32, |x, _| image::Rgb(if x < 32 { [250, 0, 0] } else { [0, 0, 250] }));
+    image::DynamicImage::ImageRgb8(halves).write_to(&mut out, image::ImageFormat::Jpeg).unwrap();
+    out.into_inner()
+}
+
+/// A document with a picture of `data` cropped by `crop`, its visible part 40 by 20 points.
+fn cropped(data: &[u8], crop: [f32; 4]) -> Document {
+    let mut d = Document::new();
+    let media = d.add_media(data.to_vec(), if image::guess_format(data).is_ok() { "png" } else { "emf" });
+    let pic = InlineObject::Image { media, w: 40.0, h: 20.0, alt: "two halves".into(), float: Default::default(), crop, ole: None };
+    let mut p = Paragraph::with_text("x", CharProps::default());
+    p.insert_object(1, pic, &CharProps::default()).unwrap();
+    d.body = vec![para_block(p)];
+    d
+}
+
+/// What leaves the document has the pixels shown and not the others, whichever way the picture is
+/// encoded; the whole picture goes as it is.
 #[test]
 fn a_cropped_picture_exports_what_it_shows() {
-    let photo = {
-        let mut out = std::io::Cursor::new(Vec::new());
-        let halves = image::RgbImage::from_fn(64, 32, |x, _| image::Rgb(if x < 32 { [250, 0, 0] } else { [0, 0, 250] }));
-        image::DynamicImage::ImageRgb8(halves).write_to(&mut out, image::ImageFormat::Jpeg).unwrap();
-        out.into_inner()
-    };
-    let exported = |ext: &str, data: &[u8], crop: [f32; 4]| -> Vec<u8> {
-        let mut d = Document::new();
-        let media = d.add_media(data.to_vec(), "png");
-        let pic = InlineObject::Image { media, w: 40.0, h: 20.0, alt: "bar".into(), float: Default::default(), crop, ole: None };
-        let mut p = Paragraph::with_text("x", CharProps::default());
-        p.insert_object(1, pic, &CharProps::default()).unwrap();
-        d.body = vec![para_block(p)];
-        let back = import(ext, &export(ext, &d).unwrap().unwrap()).unwrap().unwrap();
+    let exported = |data: &[u8], crop: [f32; 4]| -> Vec<u8> {
+        let back = import("html", &export("html", &cropped(data, crop)).unwrap().unwrap()).unwrap().unwrap();
         back.media.values().next().map(|b| b.to_vec()).unwrap_or_default()
     };
-    for ext in ["html", "odt"] {
-        assert_eq!(exported(ext, &png(), [0.0; 4]), png(), "{ext}");
-        let part = image::load_from_memory(&exported(ext, &png(), [0.25, 0.5, 0.25, 0.0])).unwrap().into_rgba8();
-        assert_eq!(part.dimensions(), (4, 2), "{ext}");
-        assert_eq!(part.pixels().take(4).map(|p| p.0[0]).collect::<Vec<_>>(), [60, 90, 120, 150], "{ext}");
-        let part = exported(ext, &photo, [0.5, 0.0, 0.0, 0.0]);
-        assert_eq!(image::guess_format(&part).unwrap(), image::ImageFormat::Jpeg, "{ext}");
-        let part = image::load_from_memory(&part).unwrap().into_rgb8();
-        assert!(part.dimensions() == (32, 32) && part.pixels().all(|p| p.0[0] < 60 && p.0[2] > 190), "{ext}");
-        assert!(exported(ext, b"\x01\x00\x00\x00 a metafile", [0.5, 0.0, 0.0, 0.0]).is_empty(), "{ext}: only the description");
+    assert_eq!(exported(&png(), [0.0; 4]), png());
+    let part = image::load_from_memory(&exported(&png(), [0.25, 0.5, 0.25, 0.0])).unwrap().into_rgba8();
+    assert_eq!(part.dimensions(), (4, 2));
+    assert_eq!(part.pixels().take(4).map(|p| p.0[0]).collect::<Vec<_>>(), [60, 90, 120, 150]);
+    let part = exported(&photo(), [0.5, 0.0, 0.0, 0.0]);
+    assert_eq!(image::guess_format(&part).unwrap(), image::ImageFormat::Jpeg);
+    let part = image::load_from_memory(&part).unwrap().into_rgb8();
+    assert!(part.dimensions() == (32, 32) && part.pixels().all(|p| p.0[0] < 60 && p.0[2] > 190));
+    // One that can't be read to be cut goes as its description; whole, as it is.
+    let metafile = b"\x01\x00\x00\x00 a metafile";
+    let html = |crop| String::from_utf8(export("html", &cropped(metafile, crop)).unwrap().unwrap()).unwrap();
+    assert!(!html([0.5, 0.0, 0.0, 0.0]).contains("data:") && html([0.5, 0.0, 0.0, 0.0]).contains("two halves"));
+    assert!(html([0.0; 4]).contains("data:"));
+}
+
+/// Saving is not exporting: the file of the document has the whole picture, byte for byte, and its crop.
+#[test]
+fn a_saved_document_keeps_what_a_crop_hides() {
+    let metafile = b"\x01\x00\x00\x00 a metafile".to_vec();
+    for ext in ["odt", "rtf"] {
+        for (data, crop) in [(png(), [0.0; 4]), (png(), [0.25, 0.5, 0.25, 0.0]), (photo(), [0.5, 0.0, 0.0, 0.125]), (photo(), [0.0, 0.98, 0.9, 0.0])]
+        {
+            let mut d = cropped(&data, crop);
+            // A second save starts from what the first one left.
+            for turn in 0..2 {
+                d = import(ext, &export(ext, &d).unwrap().unwrap()).unwrap().unwrap();
+                assert!(d.media.values().next().is_some_and(|b| **b == data), "{ext} {crop:?} {turn}");
+                let Block::Para(p) = &*d.body[0] else { panic!("{ext}") };
+                let Some(InlineObject::Image { w, h, crop: back, .. }) = p.objects.iter().find(|o| matches!(o, InlineObject::Image { .. })) else {
+                    panic!("{ext}: no picture")
+                };
+                assert!((w - 40.0).abs() < 0.2 && (h - 20.0).abs() < 0.2, "{ext} {crop:?} {turn}: {w} by {h}");
+                assert!(crop.iter().zip(back).all(|(a, b)| (a - b).abs() < 0.005), "{ext} {crop:?} {turn}: {back:?}");
+            }
+        }
     }
+    let odt = export("odt", &cropped(&metafile, [0.5, 0.0, 0.0, 0.0])).unwrap().unwrap();
+    assert_eq!(odt_part(&odt, "Pictures/image1.emf"), metafile, "the bytes as they are");
+    let rtf = String::from_utf8(export("rtf", &cropped(&metafile, [0.5, 0.0, 0.0, 0.0])).unwrap().unwrap()).unwrap();
+    assert!(rtf.contains("two halves"), "RTF has no place for it: its description, {rtf}");
+}
+
+fn odt_part(odt: &[u8], name: &str) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut z = zip::ZipArchive::new(std::io::Cursor::new(odt)).unwrap();
+    std::io::Read::read_to_end(&mut z.by_name(name).unwrap(), &mut out).unwrap();
+    out
+}
+
+/// Other programs measure the crop of an ODT file on the size the picture's resolution gives it.
+#[test]
+fn the_crop_of_an_odt_file_is_measured_on_the_natural_size() {
+    let mut dense = photo();
+    dense[13..18].copy_from_slice(&[1, 0, 192, 0, 96]);
+    assert_eq!(model::natural_size(&dense), Some((24.0, 24.0)));
+    assert_eq!(model::natural_size(&photo()), Some((48.0, 24.0)));
+    let mut chunk = b"pHYs\0\0\x1d\x87\0\0\x0e\xc4\x01".to_vec();
+    let crc = !chunk.iter().fold(!0u32, |c, b| (0..8).fold(c ^ u32::from(*b), |c, _| (c >> 1) ^ (0xedb8_8320 & (c & 1).wrapping_neg())));
+    chunk.extend(crc.to_be_bytes());
+    let chunk = [&[0, 0, 0, 9], &chunk[..]].concat();
+    // After the signature and the header.
+    let dense_png = [&png()[..33], &chunk, &png()[33..]].concat();
+    let (w, h) = model::natural_size(&dense_png).unwrap();
+    assert!((w - 3.0).abs() < 0.01 && (h - 3.0).abs() < 0.01, "{w} by {h}");
+
+    let odt = export("odt", &cropped(&dense, [0.5, 0.25, 0.125, 0.0])).unwrap().unwrap();
+    let content = String::from_utf8(odt_part(&odt, "content.xml")).unwrap();
+    assert!(content.contains("fo:clip=\"rect(6.000pt, 3.000pt, 0.000pt, 12.000pt)\""), "{content}");
 }
 
 /// Hostile Markdown and HTML that rescanned the rest of the text from every `[`, `![`, `<` or `&`

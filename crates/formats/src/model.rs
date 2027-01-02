@@ -161,11 +161,22 @@ pub struct Img {
     /// Display size, points.
     pub w: f32,
     pub h: f32,
+    /// What is cropped away at the left, top, right and bottom, as fractions of the whole picture
+    /// in `data`. Only ODT and RTF have it: for the others the crop is made in the pixels.
+    pub crop: [f32; 4],
     pub alt: String,
     /// Where the picture is, for a format that holds only the path to it (Markdown). `None`: nowhere yet.
     pub link: Option<String>,
     /// What a click on it opens, as [`Fmt::link`] for text.
     pub href: Option<Arc<str>>,
+}
+
+impl Img {
+    /// The size the whole picture has where the part shown is `w` by `h`.
+    pub fn whole_size(&self) -> (f32, f32) {
+        let [left, top, right, bottom] = self.crop;
+        (self.w / (1.0 - left - right).max(0.01), self.h / (1.0 - top - bottom).max(0.01))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -808,7 +819,7 @@ impl<'a> Builder<'a> {
                 Inline::Image(img) => {
                     let key = self.doc.add_media(img.data.to_vec(), &img.ext);
                     let (w, h) = (finite_or(img.w, 72.0).clamp(1.0, 1584.0), finite_or(img.h, 72.0).clamp(1.0, 1584.0));
-                    let obj = InlineObject::Image { media: key, w, h, alt: img.alt.clone(), float: Default::default(), crop: [0.0; 4], ole: None };
+                    let obj = InlineObject::Image { media: key, w, h, alt: img.alt.clone(), float: Default::default(), crop: img.crop, ole: None };
                     let cp = self.budget(char_props(&Fmt { link: img.href.clone(), ..Default::default() }));
                     append(&mut out, "", &cp, Some(obj));
                 }
@@ -1162,14 +1173,27 @@ fn media_ext(key: &str, data: &[u8]) -> String {
     }
 }
 
-/// The bytes of a picture as it is shown, and their extension. These formats have no crop: one is
-/// made in the pixels, so what was cropped away doesn't go out with the file or the copy. `None`
-/// when the picture can't be read for it (a metafile, one too large): then only its description goes.
+/// A crop with every side a fraction; `None` when it takes nothing away.
+fn crop_of(crop: [f32; 4]) -> Option<[f32; 4]> {
+    let crop = crop.map(|v| if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.0 });
+    crop.iter().any(|v| *v > 0.0).then_some(crop)
+}
+
+/// The bytes of a picture as it is shown, and their extension, for what leaves the document (a
+/// copy, HTML, Markdown): the crop is made in the pixels, so what was cropped away doesn't go out.
+/// `None` when the picture can't be read for it (a metafile, one too large): then only its
+/// description goes.
 fn shown_part(key: &str, data: &Arc<Vec<u8>>, crop: [f32; 4]) -> Option<(Arc<Vec<u8>>, String)> {
-    let [left, top, right, bottom] = crop.map(|v| if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.0 });
-    if [left, top, right, bottom].iter().all(|v| *v <= 0.0) {
-        return Some((data.clone(), media_ext(key, data)));
+    match crop_of(crop) {
+        Some(_) => cut_picture(data, crop).map(|(bytes, ext)| (Arc::new(bytes), ext.to_string())),
+        None => Some((data.clone(), media_ext(key, data))),
     }
+}
+
+/// The part of a picture that `crop` (left, top, right, bottom) leaves, encoded again, and its
+/// extension. `None` when the picture doesn't decode within the limits.
+pub fn cut_picture(data: &[u8], crop: [f32; 4]) -> Option<(Vec<u8>, &'static str)> {
+    let [left, top, right, bottom] = crop_of(crop).unwrap_or_default();
     let img = decode_bounded(data)?;
     // Whole pixels inside the crop, one at least. The hair is what a fraction is off by.
     let span = |from: f32, to: f32, size: u32| {
@@ -1187,7 +1211,7 @@ fn shown_part(key: &str, data: &Arc<Vec<u8>>, crop: [f32; 4]) -> Option<(Arc<Vec
     } else {
         img.write_to(&mut out, image::ImageFormat::Png).ok()?;
     }
-    Some((Arc::new(out.into_inner()), ext.to_string()))
+    Some((out.into_inner(), ext))
 }
 
 /// A document paragraph as flow paragraphs: a page break character inside the text ends the
@@ -1203,6 +1227,9 @@ struct Keep {
     revisions: bool,
     /// The language text is checked in, where it isn't the document's ([`Fmt::lang`]).
     languages: bool,
+    /// Whole pictures with their crop ([`Img::crop`]): the file is the document, and what is
+    /// cropped away can still be brought back. Otherwise only the pixels shown.
+    crops: bool,
 }
 
 /// The language text in paragraph style `style` with `cp` is checked in and whether it is, each
@@ -1299,10 +1326,18 @@ fn flow_paras_in(doc: &Document, p: &Paragraph, keep: Keep) -> Vec<Para> {
                     // A picture marked decorative keeps its description in the document, but
                     // exports with none (`alt=""`), so screen readers skip it.
                     let alt = if o.is_decorative() { "" } else { alt.as_str() };
-                    match doc.media.get(media).and_then(|data| shown_part(media, data, *crop)) {
-                        Some((data, ext)) => {
-                            out.inlines.push(Inline::Image(Img { data, ext, w: *w, h: *h, alt: alt.to_string(), link: None, href: f.link.clone() }))
-                        }
+                    let (kept, cut) = if keep.crops { (crop_of(*crop).unwrap_or_default(), [0.0; 4]) } else { ([0.0; 4], *crop) };
+                    match doc.media.get(media).and_then(|data| shown_part(media, data, cut)) {
+                        Some((data, ext)) => out.inlines.push(Inline::Image(Img {
+                            data,
+                            ext,
+                            w: *w,
+                            h: *h,
+                            crop: kept,
+                            alt: alt.to_string(),
+                            link: None,
+                            href: f.link.clone(),
+                        })),
                         None if !alt.is_empty() => buf.push_str(alt),
                         None => {}
                     }
@@ -1432,12 +1467,12 @@ pub fn from_doc(doc: &Document) -> Flow {
 /// [`from_doc`] keeping tracked changes: deleted text stays, and text carries its insertion and
 /// deletion marks ([`Fmt::ins`], [`Fmt::del`]), for formats that can write revisions (RTF).
 pub fn from_doc_tracked(doc: &Document) -> Flow {
-    flow_of(doc, Keep { revisions: true, languages: false })
+    flow_of(doc, Keep { revisions: true, crops: true, ..Keep::default() })
 }
 
 /// [`from_doc_tracked`] with the language of the text too (ODT).
 pub fn from_doc_with_languages(doc: &Document) -> Flow {
-    flow_of(doc, Keep { revisions: true, languages: true })
+    flow_of(doc, Keep { revisions: true, languages: true, crops: true })
 }
 
 fn flow_of(doc: &Document, keep: Keep) -> Flow {
@@ -1483,12 +1518,62 @@ pub fn decode_bounded(data: &[u8]) -> Option<image::DynamicImage> {
     localwriter_geom::picture::decode(data, localwriter_geom::MAX_DECODED_BYTES).ok()
 }
 
+/// The size in points a picture's file gives it, which the crop of an ODT file is measured on
+/// (`fo:clip`, XSL 1.0 §7.20.1): its pixels at the resolution a PNG or a JPEG states, else at 96 dpi.
+pub fn natural_size(data: &[u8]) -> Option<(f32, f32)> {
+    let (w, h) = image_px(data)?;
+    let (x, y) = resolution(data).unwrap_or((96.0, 96.0));
+    Some((w as f32 * 72.0 / x, h as f32 * 72.0 / y))
+}
+
+/// Dots per inch stated by a PNG (`pHYs`) or a JPEG (JFIF), when they are.
+fn resolution(data: &[u8]) -> Option<(f32, f32)> {
+    let be16 = |at: usize| data.get(at..at.checked_add(2)?)?.try_into().ok().map(u16::from_be_bytes);
+    let be32 = |at: usize| data.get(at..at.checked_add(4)?)?.try_into().ok().map(u32::from_be_bytes);
+    let (x, y) = if data.starts_with(b"\x89PNG\r\n\x1a\n") {
+        // Chunks: length, type, data, checksum. This one comes before the pixels.
+        let mut at = 8usize;
+        loop {
+            let len = be32(at)? as usize;
+            match data.get(at + 4..at + 8)? {
+                b"pHYs" if data.get(at + 16) == Some(&1) => break (be32(at + 8)? as f32 * 0.0254, be32(at + 12)? as f32 * 0.0254),
+                b"pHYs" | b"IDAT" | b"IEND" => return None,
+                _ => at = at.checked_add(len)?.checked_add(12)?,
+            }
+        }
+    } else if data.starts_with(b"\xff\xd8\xff\xe0") && data.get(6..11) == Some(b"JFIF\0".as_slice()) {
+        let inch = match data.get(13)? {
+            1 => 1.0,
+            2 => 2.54,
+            _ => return None,
+        };
+        (f32::from(be16(14)?) * inch, f32::from(be16(16)?) * inch)
+    } else {
+        return None;
+    };
+    (x >= 1.0 && y >= 1.0).then_some((x, y))
+}
+
 /// A picture from bytes with an optional display size (points); the natural size (96 dpi) is
 /// used otherwise, shrunk to fit a 6.5" column.
 pub fn make_img(data: impl Into<Arc<Vec<u8>>>, w: Option<f32>, h: Option<f32>, alt: &str) -> Option<Img> {
+    make_cropped_img(data, w, h, [0.0; 4], alt)
+}
+
+/// [`make_img`] for a picture shown with `crop` ([`Img::crop`]): `w` and `h` are the size of the part shown.
+pub fn make_cropped_img(data: impl Into<Arc<Vec<u8>>>, w: Option<f32>, h: Option<f32>, crop: [f32; 4], alt: &str) -> Option<Img> {
     let data = data.into();
     let ext = sniff_image(&data)?;
+    let [mut left, mut top, mut right, mut bottom] = crop_of(crop).unwrap_or_default();
+    // A crop that leaves nothing is none.
+    if left + right >= 1.0 {
+        (left, right) = (0.0, 0.0);
+    }
+    if top + bottom >= 1.0 {
+        (top, bottom) = (0.0, 0.0);
+    }
     let (pw, ph) = image_px(&data).map(|(a, b)| (a as f32 * 0.75, b as f32 * 0.75)).unwrap_or((72.0, 72.0));
+    let (pw, ph) = (pw * (1.0 - left - right), ph * (1.0 - top - bottom));
     let (pw, ph) = (pw.max(1.0), ph.max(1.0));
     let (mut w, mut h) = match (w.filter(|v| v.is_finite() && *v > 0.0), h.filter(|v| v.is_finite() && *v > 0.0)) {
         (Some(w), Some(h)) => (w, h),
@@ -1500,7 +1585,16 @@ pub fn make_img(data: impl Into<Arc<Vec<u8>>>, w: Option<f32>, h: Option<f32>, a
         h *= 468.0 / w;
         w = 468.0;
     }
-    Some(Img { data, ext: ext.to_string(), w: w.clamp(1.0, 1584.0), h: h.clamp(1.0, 1584.0), alt: alt.to_string(), link: None, href: None })
+    Some(Img {
+        data,
+        ext: ext.to_string(),
+        w: w.clamp(1.0, 1584.0),
+        h: h.clamp(1.0, 1584.0),
+        crop: [left, top, right, bottom],
+        alt: alt.to_string(),
+        link: None,
+        href: None,
+    })
 }
 
 const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";

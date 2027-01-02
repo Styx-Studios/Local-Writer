@@ -24,7 +24,7 @@ use std::sync::Arc;
 use localwriter_doc::props::VAlign;
 use localwriter_doc::{Align, Document, Rgb};
 
-use crate::model::{self, Cell, FBlock, FTable, Flow, Fmt, Inline, Kind, ListInfo, Meta, Para, RevMark, make_img};
+use crate::model::{self, Cell, FBlock, FTable, Flow, Fmt, Inline, Kind, ListInfo, Meta, Para, RevMark, make_cropped_img};
 
 /// Deepest group nesting we track; deeper groups share the innermost state.
 const MAX_GROUPS: usize = 512;
@@ -377,27 +377,37 @@ impl Writer {
         ctl
     }
 
-    fn picture(&mut self, img: &model::Img, out: &mut String) {
+    /// The whole picture, with its crop. `false` when it can't be written: RTF takes a PNG or a
+    /// JPEG, and it is neither nor can be made one (a metafile, one past the limits).
+    fn picture(&mut self, img: &model::Img, out: &mut String) -> bool {
         let (data, blip) = match img.ext.as_str() {
             "png" => (img.data.to_vec(), "\\pngblip"),
             "jpeg" | "jpg" => (img.data.to_vec(), "\\jpegblip"),
             _ => {
                 // Re-encode other formats as PNG, bounding the decode so a tiny file declaring
                 // huge dimensions can't exhaust memory on export.
-                let Some(dec) = model::decode_bounded(&img.data) else { return };
+                let Some(dec) = model::decode_bounded(&img.data) else { return false };
                 let mut buf = Vec::new();
                 if dec.write_to(&mut std::io::Cursor::new(&mut buf), image::ImageFormat::Png).is_err() {
-                    return;
+                    return false;
                 }
                 (buf, "\\pngblip")
             }
         };
         let (pw, ph) = model::image_px(&data).unwrap_or((1, 1));
+        // The goal is the size of the whole picture, and the crop is measured on it.
+        let twips = |v: f32| (v * 20.0).round() as i64;
+        let (w, h) = img.whole_size();
+        let [left, top, right, bottom] = [img.crop[0] * w, img.crop[1] * h, img.crop[2] * w, img.crop[3] * h].map(twips);
         out.push_str(&format!(
-            "{{\\pict{blip}\\picw{pw}\\pich{ph}\\picwgoal{}\\pichgoal{}\n",
-            (img.w * 20.0).round() as i64,
-            (img.h * 20.0).round() as i64
+            "{{\\pict{blip}\\picw{pw}\\pich{ph}\\picwgoal{}\\pichgoal{}",
+            twips(img.w) + left + right,
+            twips(img.h) + top + bottom
         ));
+        if [left, top, right, bottom].iter().any(|v| *v != 0) {
+            out.push_str(&format!("\\piccropl{left}\\piccropt{top}\\piccropr{right}\\piccropb{bottom}"));
+        }
+        out.push('\n');
         for chunk in data.chunks(64) {
             for b in chunk {
                 out.push_str(&format!("{b:02x}"));
@@ -405,6 +415,7 @@ impl Writer {
             out.push('\n');
         }
         out.push('}');
+        true
     }
 
     fn inlines(&mut self, inl: &[Inline], out: &mut String) {
@@ -412,7 +423,11 @@ impl Writer {
         for i in inl.iter() {
             match i {
                 Inline::Text(t, f) => self.run(t, f, out),
-                Inline::Image(img) => self.picture(img, out),
+                Inline::Image(img) => {
+                    if !self.picture(img, out) && !img.alt.is_empty() {
+                        self.run(&img.alt, &Fmt::default(), out);
+                    }
+                }
                 Inline::Anchor(a) => {
                     let a = esc(a);
                     out.push_str(&format!("{{\\*\\bkmkstart {a}}}{{\\*\\bkmkend {a}}}"));
@@ -1158,8 +1173,10 @@ struct Reader {
     pict_hex: Vec<u8>,
     pict_half: Option<u8>,
     pict_kind: u8,
+    /// The size of the whole picture, and what is cropped away at the left, top, right and bottom, in twips.
     pict_w: Option<f32>,
     pict_h: Option<f32>,
+    pict_crop: [f32; 4],
     pict_sx: f32,
     pict_sy: f32,
     bkmk: Option<(usize, String)>,
@@ -1596,9 +1613,17 @@ impl Reader {
         }
         let sx = if self.pict_sx > 0.0 { self.pict_sx / 100.0 } else { 1.0 };
         let sy = if self.pict_sy > 0.0 { self.pict_sy / 100.0 } else { 1.0 };
-        let w = self.pict_w.map(|v| v * sx);
-        let h = self.pict_h.map(|v| v * sy);
-        if let Some(img) = make_img(data, w, h, "") {
+        // The size of the part shown, and the fractions cropped away. A crop that leaves nothing is none.
+        let part = |whole: Option<f32>, natural: Option<f32>, from: f32, to: f32, scale: f32| {
+            let size = whole.or(natural.map(|v| v * 20.0)).filter(|v| from + to > 0.0 && from + to < *v);
+            let (from, to) = if size.is_some() { (from, to) } else { (0.0, 0.0) };
+            let shown = whole.map(|v| (v - from - to).clamp(1.0, 31_680.0) / 20.0 * scale);
+            (shown, size.map_or(0.0, |v| from / v), size.map_or(0.0, |v| to / v))
+        };
+        let (natural, [left, top, right, bottom]) = (model::natural_size(&data).unzip(), self.pict_crop);
+        let (w, left, right) = part(self.pict_w, natural.0, left, right, sx);
+        let (h, top, bottom) = part(self.pict_h, natural.1, top, bottom, sy);
+        if let Some(img) = make_cropped_img(data, w, h, [left, top, right, bottom], "") {
             self.para.inlines.push(Inline::Image(img));
             self.para_has = true;
         }
@@ -1958,6 +1983,7 @@ impl Reader {
                     self.pict_kind = 0;
                     self.pict_w = None;
                     self.pict_h = None;
+                    self.pict_crop = [0.0; 4];
                     self.pict_sx = 0.0;
                     self.pict_sy = 0.0;
                 }
@@ -2097,8 +2123,13 @@ impl Reader {
                 match w {
                     "pngblip" => self.pict_kind = 1,
                     "jpegblip" => self.pict_kind = 2,
-                    "picwgoal" => self.pict_w = Some(pv.clamp(1, 31_680) as f32 / 20.0),
-                    "pichgoal" => self.pict_h = Some(pv.clamp(1, 31_680) as f32 / 20.0),
+                    // The part shown has the limit of a page: the whole picture can be larger.
+                    "picwgoal" => self.pict_w = Some(pv.clamp(1, 10_000_000) as f32),
+                    "pichgoal" => self.pict_h = Some(pv.clamp(1, 10_000_000) as f32),
+                    "piccropl" => self.pict_crop[0] = pv.clamp(0, 10_000_000) as f32,
+                    "piccropt" => self.pict_crop[1] = pv.clamp(0, 10_000_000) as f32,
+                    "piccropr" => self.pict_crop[2] = pv.clamp(0, 10_000_000) as f32,
+                    "piccropb" => self.pict_crop[3] = pv.clamp(0, 10_000_000) as f32,
                     "picscalex" => self.pict_sx = pv.clamp(1, 1000) as f32,
                     "picscaley" => self.pict_sy = pv.clamp(1, 1000) as f32,
                     _ => {}

@@ -27,7 +27,7 @@ use localwriter_doc::{Align, Document, RevisionKind, Rgb, SectionProps};
 use quick_xml::XmlVersion;
 use quick_xml::events::{BytesStart, Event};
 
-use crate::model::{self, Cell, FBlock, FTable, Flow, Fmt, Inline, Kind, ListInfo, Meta, Para, RevMark, make_img, mime_of};
+use crate::model::{self, Cell, FBlock, FTable, Flow, Fmt, Inline, Kind, ListInfo, Meta, Para, RevMark, make_cropped_img, mime_of};
 
 /// Largest zip entry we inflate.
 const MAX_ENTRY: u64 = 256 << 20;
@@ -110,6 +110,8 @@ struct Writer {
     master: Option<SecStart>,
     /// Cell styles by (shading, vertical-alignment).
     cell_styles: Vec<(Option<Rgb>, Option<VAlign>)>,
+    /// The `fo:clip` of each style of cropped pictures (`Crop1`, `Crop2`…).
+    crop_styles: Vec<String>,
     pictures: Vec<(String, std::sync::Arc<Vec<u8>>, String)>,
     /// `text:changed-region` elements written so far.
     regions: Vec<String>,
@@ -257,6 +259,25 @@ impl Writer {
         let name = format!("Pictures/image{}.{}", self.pictures.len() + 1, ext);
         self.pictures.push((name.clone(), img.data.clone(), mime_of(&img.ext).to_string()));
         name
+    }
+
+    /// The style attribute of a cropped picture's frame: the picture goes whole, and the crop is a
+    /// `fo:clip` (ODF 1.3 §20.179), measured on the picture's own size.
+    fn crop_style(&mut self, img: &model::Img) -> String {
+        if img.crop.iter().all(|v| *v <= 0.0) {
+            return String::new();
+        }
+        let (w, h) = model::natural_size(&img.data).unwrap_or_else(|| img.whole_size());
+        let [left, top, right, bottom] = img.crop;
+        let clip = format!("rect({:.3}pt, {:.3}pt, {:.3}pt, {:.3}pt)", top * h, right * w, bottom * h, left * w);
+        let n = match self.crop_styles.iter().position(|c| *c == clip) {
+            Some(n) => n,
+            None => {
+                self.crop_styles.push(clip);
+                self.crop_styles.len() - 1
+            }
+        };
+        format!(" draw:style-name=\"Crop{}\"", n + 1)
     }
 
     /// A new `text:changed-region` of `kind` by `m` with `body` after its change info; its id.
@@ -440,8 +461,9 @@ impl Writer {
                 Inline::Image(img) => {
                     let href = self.picture(img);
                     let n = self.pictures.len();
+                    let style = self.crop_style(img);
                     out.push_str(&format!(
-                        "<draw:frame draw:name=\"Image{n}\" text:anchor-type=\"as-char\" svg:width=\"{}\" svg:height=\"{}\" draw:z-index=\"0\"><draw:image xlink:href=\"{href}\" xlink:type=\"simple\" xlink:show=\"embed\" xlink:actuate=\"onLoad\"/>",
+                        "<draw:frame{style} draw:name=\"Image{n}\" text:anchor-type=\"as-char\" svg:width=\"{}\" svg:height=\"{}\" draw:z-index=\"0\"><draw:image xlink:href=\"{href}\" xlink:type=\"simple\" xlink:show=\"embed\" xlink:actuate=\"onLoad\"/>",
                         pt(img.w),
                         pt(img.h)
                     ));
@@ -743,6 +765,12 @@ impl Writer {
             };
             s.push_str(&format!(
                 "<style:style style:name=\"Cell{}\" style:family=\"table-cell\"><style:table-cell-properties fo:padding=\"4pt\" fo:border=\"0.5pt solid #000000\"{bg}{va_str}/></style:style>",
+                i + 1
+            ));
+        }
+        for (i, clip) in self.crop_styles.iter().enumerate() {
+            s.push_str(&format!(
+                "<style:style style:name=\"Crop{}\" style:family=\"graphic\"><style:graphic-properties fo:clip=\"{clip}\"/></style:style>",
                 i + 1
             ));
         }
@@ -1145,6 +1173,15 @@ struct StyleInfo {
     page_number: Option<Option<u32>>,
     /// `style:columns` of a section style.
     columns: Option<Columns>,
+    /// `fo:clip` of a graphic style: what is cropped away at the top, right, bottom and left, in points.
+    clip: Option<[f32; 4]>,
+}
+
+/// What a `fo:clip` crops away at the top, right, bottom and left, in points (`auto` is nothing).
+fn clip_of(v: &str) -> Option<[f32; 4]> {
+    let inner = v.trim().strip_prefix("rect(")?.strip_suffix(')')?;
+    let mut sides = inner.split([',', ' ']).filter(|s| !s.is_empty()).map(|s| length(s).unwrap_or(0.0).max(0.0));
+    Some([sides.next()?, sides.next()?, sides.next()?, sides.next()?])
 }
 
 /// Columns of a `style:columns` element (ODF 1.3 §17.12): count and gap, clamped as the RTF and
@@ -1423,6 +1460,11 @@ impl Styles {
                         s.column_width = Some(w);
                     }
                 }
+                "graphic-properties" => {
+                    if let Some((_, s)) = &mut cur {
+                        s.clip = get(&a, "fo:clip").and_then(clip_of);
+                    }
+                }
                 "table-cell-properties" => {
                     if let Some((_, s)) = &mut cur {
                         if let Some(c) = get(&a, "fo:background-color").and_then(model::parse_color) {
@@ -1562,6 +1604,11 @@ impl Styles {
         self.chain(name).iter().find_map(|(_, s)| s.column_width)
     }
 
+    /// The `fo:clip` of a graphic style (whole chain).
+    fn clip(&self, name: &str) -> Option<[f32; 4]> {
+        self.chain(name).iter().find_map(|(_, s)| s.clip)
+    }
+
     /// Background colour of a table-cell style (whole chain).
     fn cell_background(&self, name: &str) -> Option<Rgb> {
         self.chain(name).iter().find_map(|(_, s)| s.cell_background)
@@ -1687,6 +1734,8 @@ struct Body<'a> {
     depth: usize,
     /// `(width, height, picture bytes, alt text, equation read from an embedded `draw:object`)`.
     frame: Option<(Option<f32>, Option<f32>, Option<Vec<u8>>, String, Option<(String, bool)>)>,
+    /// The `fo:clip` of that frame.
+    clip: Option<[f32; 4]>,
     in_desc: bool,
     /// The master pages' page setups.
     pages: &'a Pages,
@@ -1737,6 +1786,7 @@ impl<'a> Body<'a> {
             skip: 0,
             depth: 0,
             frame: None,
+            clip: None,
             in_desc: false,
             pages,
             sec: page.clone(),
@@ -2214,6 +2264,7 @@ impl Body<'_> {
                 let w = get(a, "svg:width").and_then(length);
                 let h = get(a, "svg:height").and_then(length);
                 self.frame = Some((w, h, None, String::new(), None));
+                self.clip = get(a, "draw:style-name").and_then(|n| self.styles.clip(n));
             }
             "image" => {
                 if let Some(href) = get(a, "xlink:href")
@@ -2504,7 +2555,13 @@ impl Body<'_> {
                 if let Some((w, h, img, alt, eq)) = self.frame.take() {
                     let inline = match eq {
                         Some((linear, display)) => Some(Inline::Equation { linear, display }),
-                        None => img.and_then(|data| make_img(data, w, h, alt.trim())).map(Inline::Image),
+                        None => img.and_then(|data| {
+                            let crop = match (self.clip.take(), model::natural_size(&data)) {
+                                (Some([top, right, bottom, left]), Some((nw, nh))) => [left / nw, top / nh, right / nw, bottom / nh],
+                                _ => [0.0; 4],
+                            };
+                            make_cropped_img(data, w, h, crop, alt.trim()).map(Inline::Image)
+                        }),
                     };
                     if let Some(inline) = inline {
                         if self.para.is_none() {
