@@ -562,7 +562,7 @@ impl Merge<'_> {
 /// and footers (those aren't compared). A break only one of them has stays.
 fn section(a: Option<&SectionProps>, b: Option<&SectionProps>) -> Option<Box<SectionProps>> {
     let s = match (a, b) {
-        (Some(a), Some(b)) => SectionProps { headers: a.headers.clone(), footers: a.footers.clone(), title_page: a.title_page, ..b.clone() },
+        (Some(a), Some(b)) => SectionProps { headers: a.headers, footers: a.footers, title_page: a.title_page, ..b.clone() },
         (a, b) => a.or(b)?.clone(),
     };
     Some(Box::new(s))
