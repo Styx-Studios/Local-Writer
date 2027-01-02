@@ -9859,7 +9859,8 @@ fn a_rejected_comparison_keeps_the_current_versions() {
     s.path = Some(std::path::PathBuf::from("original.docx"));
     s.file_name = Some("original.docx".into());
     s.run("file.versions", &json!({"save": "snapshot"})).unwrap();
-    let end = s.doc.end_of(StoryRef::Body);
+    // Only "Editable." may be edited: a comparison keeps that range, so one all inside it is allowed.
+    let end = localwriter_doc::Pos::body(0, "Editable.".len());
     s.doc.insert_object(&end, InlineObject::PermEnd { id: 1 }, &CharProps::default()).unwrap();
     let start = s.doc.start_of(StoryRef::Body);
     s.doc.insert_object(&start, InlineObject::PermStart { id: 1, group: String::new(), editor: s.author.clone() }, &CharProps::default()).unwrap();
