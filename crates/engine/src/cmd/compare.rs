@@ -57,6 +57,7 @@ pub(super) fn compare(doc: &mut Document, revised: &Document, opts: &CompareOpti
             author,
             date,
             plain,
+            last: &doc.last_section,
             ins,
             del,
             revisions: draft.revisions.clone(),
@@ -281,6 +282,8 @@ struct Merge<'a> {
     author: &'a str,
     date: &'a str,
     plain: bool,
+    /// The original's last section, which no paragraph carries.
+    last: &'a SectionProps,
     ins: u32,
     del: u32,
     /// The draft's, with the formatting changes found.
@@ -435,6 +438,9 @@ impl Merge<'_> {
             }
             (i, j, k) = (i + dels, j + inss, k + run);
         }
+        if depth == 0 {
+            self.keep_headers(&mut out);
+        }
         self.last_mark(&mut out);
         out.into_iter().map(|(b, _)| b).collect()
     }
@@ -478,6 +484,36 @@ impl Merge<'_> {
             p.touch();
         });
         (b, how)
+    }
+
+    /// A section that only the revised document has comes without its headers and footers (those
+    /// aren't compared), and cuts one of the original's in two: the pages before the break keep
+    /// showing that one's. The next ones that cut it are linked to the first, and one after a break
+    /// that was deleted is to the section that ended there. Rejected, it has nothing to leave: the
+    /// section it joins has the same ones.
+    fn keep_headers(&self, out: &mut [(Arc<Block>, How)]) {
+        let section = |b: &Arc<Block>| b.as_para().and_then(|p| p.section.as_deref()).map(|s| (s.headers, s.footers, s.title_page));
+        let mut first = true;
+        for at in 0..out.len() {
+            let Some(how) = out.get(at).filter(|(b, _)| section(b).is_some()).map(|(_, how)| *how) else { continue };
+            if how != How::Ins {
+                first = how != How::Del;
+                continue;
+            }
+            if !std::mem::take(&mut first) {
+                continue;
+            }
+            let after = out.get(at + 1..).unwrap_or_default();
+            let cut = after.iter().filter(|(_, how)| *how != How::Ins).find_map(|(b, _)| section(b));
+            let (headers, footers, title_page) = cut.unwrap_or((self.last.headers, self.last.footers, self.last.title_page));
+            if let Some((b, _)) = out.get_mut(at)
+                && let Block::Para(p) = Arc::make_mut(b)
+                && let Some(s) = p.section.as_deref_mut()
+            {
+                (s.headers, s.footers, s.title_page) = (headers, footers, title_page);
+                p.touch();
+            }
+        }
     }
 
     /// The last paragraph of a list has no mark that can go. Blocks there that are all deleted (or

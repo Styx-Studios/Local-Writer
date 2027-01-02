@@ -338,6 +338,66 @@ fn a_deleted_section_break_leaves_the_next_paragraph_alone() {
     }
 }
 
+/// The pages before a section break that only the revised document has keep the header, the footer
+/// and the different first page they had: the first break in a section takes them, the next ones are
+/// linked to it. Rejected, the original's sections are as they were.
+#[test]
+fn a_new_section_break_keeps_the_headers() {
+    use localwriter_doc::section::HeaderSet;
+    let with = |d: &mut Document, name: &str| {
+        let mut part = |kind| Some(d.add_part(kind, vec![para_block(plain(name))]));
+        let headers = HeaderSet { default: part(PartKind::Header), first: part(PartKind::Header), ..Default::default() };
+        let footers = HeaderSet { default: part(PartKind::Footer), ..Default::default() };
+        SectionProps { headers, footers, title_page: true, ..Default::default() }
+    };
+    let ends = |text: &str, section: SectionProps| {
+        let mut p = plain(text);
+        p.section = Some(Box::new(section));
+        Block::Para(p)
+    };
+    let text = |t: &str| Block::Para(plain(t));
+    // What each section shows, those linked to the one before included.
+    let shown = |d: &Document| -> Vec<(HeaderSet, HeaderSet, bool, bool)> {
+        let own = paras(d).into_iter().filter_map(|p| p.section.map(|s| *s)).chain([d.last_section.clone()]);
+        let or = |a: HeaderSet, b: HeaderSet| HeaderSet { default: a.default.or(b.default), first: a.first.or(b.first), even: a.even.or(b.even) };
+        let mut before = (HeaderSet::default(), HeaderSet::default());
+        own.map(|s| {
+            before = (or(s.headers, before.0), or(s.footers, before.1));
+            (before.0, before.1, s.title_page, s.landscape)
+        })
+        .collect()
+    };
+    let wide = || SectionProps { landscape: true, ..Default::default() };
+    // One section, and a wide page in the middle of it.
+    let mut a = doc_of(vec![text("One"), text("Two"), text("Three")]);
+    a.last_section = with(&mut a, "ours");
+    let mut b = doc_of(vec![ends("One", SectionProps::default()), ends("Two", wide()), text("Three")]);
+    b.last_section = with(&mut b, "theirs");
+    let (ours, feet) = (a.last_section.headers, a.last_section.footers);
+    let (s, r) = compared(&a, &b);
+    assert_ne!(r["changes"], 0);
+    let want = vec![(ours, feet, true, false), (ours, feet, false, true), (ours, feet, true, false)];
+    assert_eq!(shown(&s.doc), want);
+    let [accepted, rejected] = both_ways(&s.doc);
+    assert_eq!(shown(&accepted), want);
+    assert_eq!((shape(&rejected), &rejected.last_section), (shape(&a), &a.last_section));
+    // Two sections, each with its own: the break in the second takes the second's.
+    let mut a = doc_of(vec![text("One"), text("Two"), text("Three")]);
+    let first = with(&mut a, "first");
+    a.body[0] = Arc::new(ends("One", first.clone()));
+    a.last_section = with(&mut a, "second");
+    let mut b = a.clone();
+    b.body[1] = Arc::new(ends("Two", wide()));
+    let (s, _) = compared(&a, &b);
+    let [accepted, rejected] = both_ways(&s.doc);
+    let second = (a.last_section.headers, a.last_section.footers);
+    assert_eq!(
+        shown(&accepted),
+        vec![(first.headers, first.footers, true, false), (second.0, second.1, true, true), (second.0, second.1, true, false)]
+    );
+    assert_eq!((shape(&rejected), shown(&rejected)), (shape(&a), shown(&a)));
+}
+
 /// The bookmark of a text that both documents have, in paragraphs that don't go together: one is
 /// left either way, where that document has it. What refers to it shows the first.
 #[test]
@@ -391,6 +451,22 @@ fn a_link_that_leads_elsewhere_is_a_change() {
         assert_eq!((links(&accepted), links(&rejected)), (links(b), links(a)));
     }
     assert_same(&one, &one, "a link");
+    // A picture leads somewhere too.
+    let of = |link: Option<&str>| {
+        let mut d = picture_doc("text", 10);
+        let Block::Para(p) = Arc::make_mut(&mut d.body[0]) else { panic!("a paragraph") };
+        p.format(1, 4, &|c| c.link = link.map(str::to_string)).unwrap();
+        d
+    };
+    let (one, other, none) = (of(Some("https://example.com/a")), of(Some("https://example.com/b")), of(None));
+    for (a, b) in [(&one, &other), (&one, &none), (&none, &one)] {
+        let (s, r) = compared(a, b);
+        assert_eq!(r["changes"], 1);
+        let [accepted, rejected] = both_ways(&s.doc);
+        assert_eq!((links(&accepted), links(&rejected)), (links(b), links(a)));
+        assert_eq!((shown(&accepted), shown(&rejected)), (vec![Some(10)], vec![Some(10)]));
+    }
+    assert_same(&one, &one, "the link of a picture");
 }
 
 /// Changes that were pending in either document: accepting all gives what accepting all gives in
@@ -434,7 +510,8 @@ fn changes_that_were_there_already_are_respected() {
     assert_same(&a, &b, "a pending change of formatting");
 }
 
-/// A protected document refuses the comparison and keeps nothing of it.
+/// A protected document refuses the comparison and keeps nothing of it. A guard: it was so before
+/// these comparisons worked in a draft, and has to stay so.
 #[test]
 fn a_protected_document_is_not_compared() {
     let mut s = Session::new(rich_doc("Ana", 10));
